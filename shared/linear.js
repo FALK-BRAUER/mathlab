@@ -487,35 +487,58 @@ const Linear = (() => {
    *   one    — one equation needs multiplying
    *   both   — both need multiplying (3 and 4, say)
    */
-  function elimPair({ shape = pick(['match', 'one', 'both']), range = 7, maxCo = 7 } = {}) {
-    // never 0: multiplying by 0 hides exactly the mistakes the traps are there to show
-    const x0 = rndNonZero(-range, range);
-    const y0 = rndNonZero(-range, range);
-    const target = pick(['x', 'y']);
-    const other = target === 'x' ? 'y' : 'x';
+  function elimPair({ shape = pick(['match', 'one', 'both']), range = 6, maxCo = 6, maxW = 12, maxK = 60 } = {}) {
+    for (let tries = 0; tries < 500; tries++) {
+      // never 0: multiplying by 0 hides exactly the mistakes the traps are there to show
+      const x0 = rndNonZero(-range, range);
+      const y0 = rndNonZero(-range, range);
+      const target = pick(['x', 'y']);
+      const other = target === 'x' ? 'y' : 'x';
+      const t0 = target === 'x' ? x0 : y0, w0 = target === 'x' ? y0 : x0;
 
-    let s1, s2;
-    if (shape === 'match') { s1 = rnd(1, 6); s2 = pick([s1, -s1]); }
-    else if (shape === 'one') { s1 = rnd(1, 3); s2 = s1 * rnd(2, 3) * pick([1, -1]); }
-    else {
-      const pairs = [[2, 3], [3, 4], [2, 5], [3, 5], [4, 5], [3, 2], [5, 3], [4, 3], [5, 2]];
-      [s1, s2] = pick(pairs);
-      s2 *= pick([1, -1]);
-    }
-    if (Math.random() < 0.5) [s1, s2] = [s2, s1];
+      let s1, s2;
+      if (shape === 'match') { s1 = rnd(1, 5); s2 = pick([s1, -s1]); }
+      else if (shape === 'one') { s1 = rnd(1, 3); s2 = s1 * rnd(2, 3) * pick([1, -1]); }
+      else {
+        const pairs = [[2, 3], [3, 4], [2, 5], [3, 5], [4, 5], [3, 2], [5, 3], [4, 3], [5, 2]];
+        [s1, s2] = pick(pairs);
+        s2 *= pick([1, -1]);
+      }
+      if (Math.random() < 0.5) [s1, s2] = [s2, s1];
+      const plan = planFor(s1, s2);
+      const same = Math.sign(s1) === Math.sign(s2);
 
-    // the other coefficients: anything non-zero that keeps the two lines from being parallel
-    const options = [];
-    for (let o1 = -maxCo; o1 <= maxCo; o1++) for (let o2 = -maxCo; o2 <= maxCo; o2++) {
-      if (!o1 || !o2) continue;
-      if (s1 * o2 - s2 * o1 === 0) continue;
-      if (Math.abs(o1) === Math.abs(s1) && Math.abs(o2) === Math.abs(s2)) continue;   // nothing to choose between
-      options.push([o1, o2]);
+      // the other coefficients: the numbers she meets on the way stay small enough to work
+      // out in her head, the letter she is meant to remove is the quicker one, and the
+      // final division is a real one (never ÷ 1)
+      const options = [];
+      for (let o1 = -maxCo; o1 <= maxCo; o1++) for (let o2 = -maxCo; o2 <= maxCo; o2++) {
+        if (!o1 || !o2) continue;
+        if (s1 * o2 - s2 * o1 === 0) continue;
+        if (!easier(plan, planFor(o1, o2))) continue;
+        const cw = same ? o1 * plan.f1 - o2 * plan.f2 : o1 * plan.f1 + o2 * plan.f2;
+        if (Math.abs(cw) < 2 || Math.abs(cw) > maxW) continue;
+        const k1 = s1 * t0 + o1 * w0, k2 = s2 * t0 + o2 * w0;
+        if ([k1, k2, k1 * plan.f1, k2 * plan.f2, cw * w0].some((k) => Math.abs(k) > maxK)) continue;
+        options.push([o1, o2]);
+      }
+      if (!options.length) continue;
+      const [o1, o2] = pick(options);
+      const mk = (s, o) => E({ [target]: s, [other]: o }, s * t0 + o * w0);
+      return { e1: mk(s1, o1), e2: mk(s2, o2), sol: { x: Q(x0), y: Q(y0) }, target };
     }
-    const [o1, o2] = pick(options);
-    const mk = (s, o) => E({ [target]: s, [other]: o }, s * (target === 'x' ? x0 : y0) + o * (target === 'x' ? y0 : x0));
-    return { e1: mk(s1, o1), e2: mk(s2, o2), sol: { x: Q(x0), y: Q(y0) }, target };
+    throw new Error('elimPair: nothing fits ' + shape);
   }
+
+  /** What making a letter's terms the same size costs: ① × f1 and ② × f2 reach ±L. */
+  function planFor(a1, a2) {
+    a1 = Math.abs(a1); a2 = Math.abs(a2);
+    const L = lcm(a1, a2);
+    const f1 = L / a1, f2 = L / a2;
+    return { f1, f2, L, mults: (f1 !== 1) + (f2 !== 1) };
+  }
+  /** Quicker = fewer equations to multiply; then the smaller matched number. */
+  const easier = (p, q) => p.mults < q.mults || (p.mults === q.mults && p.L < q.L);
 
   /** y = mx + c (or x = my + c) and a general line, through a whole-number point. */
   function subPair({ range = 6, solved = pick(['y', 'y', 'x']) } = {}) {
@@ -602,14 +625,63 @@ const Linear = (() => {
    * into the working.
    */
   function eliminationScript(e1, e2, target) {
+    const plans = { x: planFor(num(coef(e1, 'x')), num(coef(e2, 'x'))), y: planFor(num(coef(e1, 'y')), num(coef(e2, 'y'))) };
+    const best = easier(plans.x, plans.y) ? 'x' : easier(plans.y, plans.x) ? 'y' : null;
+    if (best) target = best;                                   // always teach the quicker way
     const [u, w] = target === 'x' ? ['x', 'y'] : ['y', 'x'];   // u disappears, w is solved first
     const s1 = coef(e1, u), s2 = coef(e2, u);
-    const L = lcm(Math.abs(s1.n), Math.abs(s2.n));
-    const f1 = Q(L / Math.abs(s1.n)), f2 = Q(L / Math.abs(s2.n));
+    const { L, f1: n1, f2: n2 } = plans[u];
+    const f1 = Q(n1), f2 = Q(n2);
     const steps = [];
     const order = ['x', 'y'];
+    const termsOf = (v) => MathLab.mathHTML(sideHTML([T(coef(e1, v), v)])) + ' and ' + MathLab.mathHTML(sideHTML([T(coef(e2, v), v)]));
+    const mulLabel = (g1, g2) => [g1 !== 1 && '① × ' + g1, g2 !== 1 && '② × ' + g2].filter(Boolean).join(' and ');
+    /** What a plan does, in words: "Multiply ① by 5 and ② by 3. Then both are 15y." */
+    const planText = (v) => {
+      const p = plans[v];
+      if (!p.mults) return 'The ' + v + '-terms are already the same size. Nothing to multiply.';
+      return 'Multiply ' + [p.f1 !== 1 && '① by ' + p.f1, p.f2 !== 1 && '② by ' + p.f2].filter(Boolean).join(' and ') +
+        '. Then the ' + v + '-terms are ' + qText(sign(coef(e1, v)) * p.L) + v + ' and ' + qText(sign(coef(e2, v)) * p.L) + v + '.';
+    };
 
-    let A = e1, B = e2;
+    // 1. which letter to remove — the decision the worksheet never asks out loud
+    if (best) {
+      const o = u === 'x' ? 'y' : 'x';
+      steps.push({
+        kind: 'pick',
+        prompt: 'Which letter is quicker to get rid of? The ' + u + '-terms are ' + termsOf(u) + '. The ' + o + '-terms are ' + termsOf(o) + '.',
+        options: [
+          { value: u, label: 'Get rid of ' + u, ok: true,
+            because: 'Quicker. ' + planText(u) + ' For ' + o + ' you would ' +
+              (plans[o].mults > plans[u].mults ? 'multiply ' + (plans[o].mults === 2 ? 'both equations' : 'an equation') : 'need bigger numbers (' + plans[o].L + o + ')') + '.' },
+          { value: o, label: 'Get rid of ' + o, ok: false, trap: 'elim-letter',
+            why: 'That works, but it is more work. ' + planText(o) + ' Quicker: get rid of ' + u + '. ' + planText(u) },
+        ],
+      });
+    }
+
+    // 2. how to make them the same size
+    if (plans[u].mults) {
+      const a1 = Math.abs(num(s1)), a2 = Math.abs(num(s2));
+      const tryG = [[n2, n1], [L, L], [n1, 1], [1, n2], [a2, a1]];
+      const traps = [];
+      for (const [g1, g2] of tryG) {
+        if (a1 * g1 === a2 * g2) continue;                    // that one works too, so it is no trap
+        const label = mulLabel(g1, g2);
+        if (!label || label === mulLabel(n1, n2) || traps.some((t) => t.label === label)) continue;
+        traps.push({ value: label, label, ok: false, trap: 'elim-multiplier',
+          why: 'Then the ' + u + '-terms are ' + (a1 * g1) + u + ' and ' + (a2 * g2) + u + '. Not the same size. ' + planText(u) });
+      }
+      steps.push({
+        kind: 'pick',
+        prompt: 'How do you make the ' + u + '-terms the same size? They are ' + termsOf(u) + '.',
+        options: [{ value: mulLabel(n1, n2), label: mulLabel(n1, n2), ok: true,
+          because: planText(u) + (n1 === Math.abs(num(s2)) && n2 === Math.abs(num(s1)) ? ' Each equation gets the other one\'s number.' : '') }, ...traps.slice(0, 3)],
+      });
+    }
+
+    let A = e1, B = e2, nameA = '①', nameB = '②';
+    let fresh = 3;
     const scaleTraps = (e, f) => [
       { value: E(scale(e, f).co, e.k), trap: 'scale-not-rhs', why: 'You missed the number on the right. Multiply every term, that one too.' },
       { value: E({ ...e.co, [order[0]]: mul(coef(e, order[0]), f) }, e.k), trap: 'scale-first-only', why: 'You only multiplied the first term. Multiply every term in the line.' },
@@ -618,17 +690,19 @@ const Linear = (() => {
     for (const [idx, e, f] of [[1, e1, f1], [2, e2, f2]]) {
       if (eq(f, 1)) continue;
       const right = scale(e, f);
+      const name = fresh === 3 ? '③' : '④';
+      fresh++;
       steps.push({
         kind: 'eq',
-        prompt: 'Multiply equation ' + (idx === 1 ? '①' : '②') + ' by ' + qText(f) + '. Then the ' + u + '-terms match. What do you get?',
-        tag: (idx === 1 ? '①' : '②') + ' × ' + qText(f),
+        prompt: 'Multiply ' + (idx === 1 ? '①' : '②') + ' by ' + qText(f) + '. What do you get? Call it ' + name + '.',
+        tag: name + ' = ' + (idx === 1 ? '①' : '②') + ' × ' + qText(f),
         because: 'Multiply every term by ' + qText(f) + '. The number on the right too. Now the ' + u + '-term is ' + qText(coef(right, u)) + u + '. That is the same size as in the other equation.',
         answer: right,
         mustMatch: { [u]: coef(right, u) },
         options: choices({ value: right }, scaleTraps(e, f), sameEq),
         layout: (x) => layoutStd(x, order),
       });
-      if (idx === 1) A = right; else B = right;
+      if (idx === 1) { A = right; nameA = name; } else { B = right; nameB = name; }
     }
 
     // add or subtract?
@@ -670,8 +744,8 @@ const Linear = (() => {
     }
     steps.push({
       kind: 'eq',
-      prompt: (same ? 'Subtract ② from ①' : 'Add ① and ②') + '. What is left?',
-      tag: same ? '① − ②' : '① + ②',
+      prompt: (same ? 'Subtract ' + nameB + ' from ' + nameA : 'Add ' + nameA + ' and ' + nameB) + '. What is left?',
+      tag: nameA + (same ? ' − ' : ' + ') + nameB,
       because: 'The ' + u + '-terms cancel. Then ' + qText(coef(A, w)) + w + (same ? ' − (' : ' + (') + qText(coef(B, w)) + w + ') = ' + qText(coef(one, w)) + w +
         '. On the right, ' + qText(A.k) + (same ? ' − (' : ' + (') + qText(B.k) + ') = ' + qText(one.k) + '. Only one letter is left.',
       answer: one,

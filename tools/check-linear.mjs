@@ -208,6 +208,81 @@ for (let i = 0; i < N; i++) {
   checkScript('substitution-as-elimination', L.eliminationScript(q.eS, q.eO, MathLab.pick(['x', 'y'])), q.sol, [q.eS, q.eO]);
 }
 
+/* ---------------- elimination: the method, and numbers a kid can work in her head ---------------- */
+
+/** Independent cost of removing letter v: equations to multiply, then the matched size. */
+function cost(e1, e2, v) {
+  const a = Math.abs(f(L.coef(e1, v))), b = Math.abs(f(L.coef(e2, v)));
+  let m = Math.max(a, b);
+  while (m % a || m % b) m++;                 // smallest common multiple, by counting up
+  return [(m !== a) + (m !== b), m];
+}
+const cheaper = (p, q) => p[0] < q[0] || (p[0] === q[0] && p[1] < q[1]);
+/** a·x + b·y = k as floats, for comparing two lines without Linear's own arithmetic. */
+const vec = (e) => [f(L.coef(e, 'x')), f(L.coef(e, 'y')), f(e.k)];
+const sameLine = (p, q) => {
+  const i = p.findIndex((v) => Math.abs(v) > 1e-12);
+  if (i < 0 || Math.abs(q[i]) < 1e-12) return false;
+  const r = q[i] / p[i];
+  return p.every((v, j) => close(v * r, q[j]));
+};
+
+function checkElim(name, p, caps) {
+  const { e1, e2 } = p;
+  const o = p.target === 'x' ? 'y' : 'x';
+  ok(cheaper(cost(e1, e2, p.target), cost(e1, e2, o)), name, 'the letter to remove is the quicker one',
+    txt(e1) + ' | ' + txt(e2) + ' target ' + p.target);
+  const script = L.eliminationScript(e1, e2, p.target);
+  const steps = script.steps.map(L.present);
+  // the first decision is the letter, the second the multipliers — asked, not told
+  const first = steps[0];
+  ok(first.kind === 'pick' && first.options.find((x) => x.ok).value === p.target, name, 'first she picks which letter to remove', first.prompt);
+  const [n1, n2] = cost(e1, e2, p.target)[0] ? (() => { const c = cost(e1, e2, p.target)[1]; return [c / Math.abs(f(L.coef(e1, p.target))), c / Math.abs(f(L.coef(e2, p.target)))]; })() : [1, 1];
+  if (n1 !== 1 || n2 !== 1) {
+    const st = steps[1];
+    ok(st.kind === 'pick', name, 'then she picks the multipliers', st.prompt);
+    const mult = (label) => [1, 2].map((k) => { const m = new RegExp((k === 1 ? '①' : '②') + ' × (\\d+)').exec(label); return m ? Number(m[1]) : 1; });
+    const a1 = Math.abs(f(L.coef(e1, p.target))), a2 = Math.abs(f(L.coef(e2, p.target)));
+    for (const opt of st.options) {
+      const [g1, g2] = mult(opt.label);
+      ok((a1 * g1 === a2 * g2) === !!opt.ok, name, opt.ok ? 'the right multipliers make the terms match' : 'a multiplier trap leaves them unequal', opt.label);
+    }
+  }
+  // every tag tells the truth: ③ = ① × 5 is ① times 5, and ③ + ④ is those two added
+  const named = { '①': vec(e1), '②': vec(e2) };
+  for (const st of steps.filter((x) => x.kind === 'eq')) {
+    let m;
+    if ((m = /^(③|④) = (①|②) × (\d+)$/.exec(st.tag))) {
+      const want = named[m[2]].map((v) => v * Number(m[3]));
+      ok(sameLine(want, vec(st.answer)) && close(vec(st.answer)[2], want[2]), name, 'the scaled line is what its tag says', st.tag);
+      named[m[1]] = want;
+    } else if ((m = /^(\S) ([+−]) (\S)$/.exec(st.tag))) {
+      const A = named[m[1]], B = named[m[3]];
+      ok(A && B, name, 'a combine step names lines that exist', st.tag);
+      if (!A || !B) continue;
+      const want = A.map((v, j) => (m[2] === '+' ? v + B[j] : v - B[j]));
+      ok(sameLine(want, vec(st.answer)), name, 'the combined line is what its tag says', st.tag + ': ' + txt(st.answer));
+      const iu = p.target === 'x' ? 0 : 1;
+      ok(close(want[iu], 0), name, 'the combine removes the chosen letter', st.tag);
+      ok(Math.abs(want[1 - iu]) >= 2 && Math.abs(want[1 - iu]) <= caps.maxW, name, 'the last division is real and small', st.tag + ' leaves ' + want[1 - iu]);
+      ok(Math.abs(want[2]) <= caps.maxK, name, 'the number on the right stays small', String(want[2]));
+      for (const v of Object.values(named)) ok(v.every((x) => Math.abs(x) <= caps.maxK), name, 'no number on the way is too big', v.join(', '));
+    }
+  }
+}
+
+for (let i = 0; i < N; i++) {
+  for (const shape of ['match', 'one', 'both']) checkElim('elim-method/' + shape, L.elimPair({ shape }), { maxW: 12, maxK: 60 });
+  // a pair from elsewhere, with a random letter asked for: the script still teaches the quicker one
+  const q = L.subPair({});
+  const asked = MathLab.pick(['x', 'y']);
+  const cx = cost(q.eS, q.eO, 'x'), cy = cost(q.eS, q.eO, 'y');
+  const quick = cheaper(cx, cy) ? 'x' : cheaper(cy, cx) ? 'y' : asked;
+  ok(L.eliminationScript(q.eS, q.eO, asked).target === quick, 'elim-method/any-pair', 'removes the quicker letter, whatever was asked',
+    txt(q.eS) + ' | ' + txt(q.eO) + ' asked ' + asked);
+  checkElim('elim-method/spicy', L.elimPair({ shape: 'both', range: 8, maxCo: 8, maxW: 20, maxK: 120 }), { maxW: 20, maxK: 120 });
+}
+
 /* ---------------- word problems ---------------- */
 
 for (const fam of Object.keys(Stories.FAMILY)) {

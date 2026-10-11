@@ -972,7 +972,7 @@ MathLab.app('two-equations', {
       const p = L.subPair({});
       return { kind, e1: p.eS, e2: p.eO, sol: p.sol, show1: L.dispHTML(L.layoutFor(p.eS, p.solved)), show2: L.dispHTML(L.layoutStd(p.eO, ORDER)), p };
     }
-    const p = L.elimPair(kind === 'spicy' ? { shape: 'both', range: 9, maxCo: 9 } : {});
+    const p = L.elimPair(kind === 'spicy' ? { shape: 'both', range: 8, maxCo: 8, maxW: 20, maxK: 120 } : {});
     return { kind: 'elim', e1: p.e1, e2: p.e2, sol: p.sol, show1: L.dispHTML(L.layoutStd(p.e1, ORDER)), show2: L.dispHTML(L.layoutStd(p.e2, ORDER)), p };
   }
 
@@ -983,12 +983,14 @@ MathLab.app('two-equations', {
 
   /** The whole solution, every line with the reason it is allowed — the "How it works" panel. */
   function explainScript(pr, script, steps) {
-    const lines = steps.filter((st) => st.kind !== 'pick').map((st) =>
-      '<li><span class="m">' + st.writtenHTML + '</span><br>' + (st.because || '') + '</li>');
-    const pickStep = steps.find((st) => st.kind === 'pick');
+    const lines = steps.map((st) => {
+      if (st.kind !== 'pick') return '<li><span class="m">' + (st.tag ? st.tag + ' &nbsp;' : '') + st.writtenHTML + '</span><br>' + (st.because || '') + '</li>';
+      const right = st.options.find((o) => o.ok);
+      return '<li><b>' + right.html + '</b><br>' + (right.why || '') + '</li>';
+    });
     const intro = script.method === 'substitution'
       ? 'Substitution (swapping in): one equation already says what one letter equals. Put that into the other equation.'
-      : 'Elimination (making a letter disappear): first make one letter\'s terms the same size. Then ' + (pickStep ? 'add or subtract the equations. That letter disappears.' : 'combine the equations. That letter disappears.');
+      : 'Elimination (making a letter disappear): pick the letter that is quicker to remove. Make its terms the same size. Then add or subtract the equations. That letter disappears.';
     return intro + '<ol>' + lines.join('') + '<li>Check your answer in both equations: <div class="checks">' +
       L.checkHTML(pr.e1, pr.sol, ORDER, '①') + L.checkHTML(pr.e2, pr.sol, ORDER, '②') + '</div></li></ol>';
   }

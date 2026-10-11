@@ -35,7 +35,7 @@ given, and a wrong answer always shows the right one.
 - After changing any app: `node tools/bundle.mjs` (regenerates `index.html`, `dist/`,
   `shared/all-apps.js`).
 
-Before trusting any new assertion, break the thing it covers and watch it fail. Twenty-six
+Before trusting any new assertion, break the thing it covers and watch it fail. Thirty-four
 mutations have been bitten so far; two real defects were found only because a mutation
 that should have gone red did not.
 
