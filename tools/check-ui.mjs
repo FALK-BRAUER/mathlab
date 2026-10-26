@@ -1,7 +1,7 @@
 /**
  * Play every app in a real (headless) Chrome at iPhone size and look for breakage.
  *
- *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR]
+ *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR] [--seed N]
  *
  * The node checkers prove the maths. They cannot see a button that is off-screen, a page
  * that scrolls sideways on a phone, or a click handler that throws. This drives the pages
@@ -12,6 +12,9 @@
  *   - horizontal page scroll (the page wider than the phone)
  *   - a visible tap target under 44 px tall
  *   - a level that never reaches "Next question" (a round she cannot finish)
+ *
+ * Every page gets a seeded Math.random, so the questions and the taps come from the seed.
+ * The seed is printed; rerun with --seed N to replay a red run. Timer races can still differ.
  *
  * No dependencies: it speaks the Chrome DevTools Protocol over Node's built-in WebSocket.
  */
@@ -29,6 +32,8 @@ const shots = shotsAt >= 0 ? args.splice(shotsAt, 2)[1] : null;
 // --base https://…/mathlab/ tests the DEPLOYED site instead of the local files
 const darkAt = args.indexOf('--dark');
 const dark = darkAt >= 0 && args.splice(darkAt, 1);
+const seedAt = args.indexOf('--seed');
+const SEED = seedAt >= 0 ? Number(args.splice(seedAt, 2)[1]) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
 const baseAt = args.indexOf('--base');
 const base = baseAt >= 0 ? args.splice(baseAt, 2)[1].replace(/\/?$/, '/') : null;
 const ROUNDS = Number(args.find((a) => /^\d+$/.test(a)) || 6);
@@ -90,6 +95,18 @@ await send('Runtime.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+// mulberry32, mixed with the page path so each app draws its own stream from the one seed
+await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+  let a = ${SEED};
+  for (const ch of location.pathname) a = Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0;
+  Math.random = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+})();` });
+console.log(`seed ${SEED}`);
 if (dark) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
 
 async function load(url) {
@@ -181,7 +198,14 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 let failed = false;
 for (const f of files) {
+  const beforeLoad = errors.length;
   await load(base ? base + 'apps/' + f + '?nocache=' + Date.now() : pathToFileURL(join(appsDir, f)).href);
+  // an error while the page loads belongs to no level, so it is reported on its own line
+  if (errors.length > beforeLoad) {
+    failed = true;
+    console.log(`✗ ${f.padEnd(22)} page load`);
+    for (const e of [...new Set(errors.slice(beforeLoad))].slice(0, 5)) console.log('     ' + String(e).split('\n').slice(0, 3).join(' / '));
+  }
   const nLevels = await evaluate(() => document.querySelectorAll('.levels button').length);
   for (let i = 0; i < nLevels; i++) {
     const name = await evaluate((k) => document.querySelectorAll('.levels button')[k].textContent, i);
@@ -212,6 +236,7 @@ for (const f of files) {
   }
 }
 
+if (failed) console.log(`\nreplay: node tools/check-ui.mjs ${process.argv.slice(2).filter((a, i, all) => a !== '--seed' && all[i - 1] !== '--seed').join(' ')} --seed ${SEED}`.replace(/  +/g, ' '));
 ws.close();
 chrome.kill();
 process.exit(failed ? 1 : 0);
