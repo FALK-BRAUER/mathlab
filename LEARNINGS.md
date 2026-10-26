@@ -138,3 +138,12 @@ Falk: never jump on when it is right — say why it is right. Multi-step rounds 
 after a right pick, so the reason flashed past unread. Now a right pick shows its reason and
 waits for Continue, every question carries a worked "How it works" panel, and the checker
 fails on any step without a reason (seen red with one reason removed).
+
+## 2026-10-26 — An error on page load belonged to no level, so it never failed
+`check-ui.mjs` counted console errors per level, from the moment a level was clicked. An error
+thrown while the app page loaded happened before any level, so it was in the log and in no
+count: a planted `console.error` on load ran green across every level. Found while proving the
+new seed and replay line on a red run. Load errors are now their own `✗ page load` line, seen
+red with the plant and green without it. Same day, the new pre-push gate first checked only
+`index.html` and `shared/all-apps.js` for a stale bundle; an edited shared file whose `?v=`
+stamp in `apps/*.html` was out of date went green until the check covered every tracked file.
