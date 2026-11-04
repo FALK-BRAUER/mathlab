@@ -479,36 +479,6 @@ a.tile p { margin: 0; color: var(--muted); font-size: .9rem; }
   overflow-x: auto;
 }
 
-/* ---------- the one idea, stated once on the hub ---------- */
-
-.idea {
-  background: var(--card);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  border-left: 5px solid var(--brand);
-  padding: 18px 22px;
-  margin-bottom: 18px;
-}
-
-.idea b {
-  display: block;
-  font-size: .72rem;
-  text-transform: uppercase;
-  letter-spacing: .09em;
-  color: var(--brand);
-  margin-bottom: 8px;
-}
-
-.idea p { margin: 0 0 8px; max-width: 62ch; }
-.idea p:last-child { margin-bottom: 0; }
-.idea em { font-style: italic; }
-
-.idea .op {
-  font-weight: 800;
-  color: var(--warn);
-  padding: 0 1px;
-}
-
 /* ---------- step builder ---------- */
 
 .chip-label {
@@ -736,7 +706,7 @@ button.option:disabled { opacity: 1; }
   ol.working li { font-size: 1.15rem; padding: 4px 10px; }
   ol.working li.now { font-size: clamp(1.4rem, 7vw, 1.9rem); }
 
-  .bridge, .banned, .predict, .idea { padding: 14px 16px; }
+  .bridge, .banned, .predict { padding: 14px 16px; }
   .bridge .written { font-size: 1.05rem; }
 
   .feedback, .hint { padding: 13px 16px; }

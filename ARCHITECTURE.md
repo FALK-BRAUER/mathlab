@@ -69,7 +69,7 @@ feedback carries a "How it works" panel — that question worked through with it
 numbers — open after a miss, one tap away after a hit (`round.explain`, `round.rightWhy`).
 `check-linear.mjs` fails if any step or story equation lacks its reason. Each chapter app
 opens on a **📖 Worked example** level (revealed one step at a time), then ① ② ③, then
-Mixed; five right in a row offers the next level. The hub states the learning path.
+Mixed; five right in a row offers the next level.
 
 **Finishing is a rule, not a hope.** Rounds in the equations chapter end only when the
 question actually asked is answered — both x and y, every derived quantity, the "hence" part.

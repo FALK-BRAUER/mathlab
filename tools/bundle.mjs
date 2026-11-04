@@ -59,15 +59,6 @@ const appFiles = readdirSync(join(root, 'apps'))
   .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 const registrations = appFiles.map(registration).join('\n\n');
 
-const PATH = `<div class="idea path">
-    <b>Your path: lines and simultaneous equations</b>
-    <p>Go in order: <strong>1 📈 Line Lab</strong> → <strong>2 ✖️ Crossing Point</strong> →
-    <strong>3 ⚖️ Two Equations</strong> → <strong>4 🧾 Story Solver</strong>.</p>
-    <p>In each game, start with <strong>📖 Worked example</strong>. Then do levels ① ② ③, then <strong>Mixed</strong>.</p>
-    <p>Five right in a row? You get offered the next level. Get one wrong and <strong>How it works</strong> shows that question step by step.</p>
-    <p><strong>🎯 Daily Mix</strong>: ten minutes a day, a bit of everything. This is what makes it stick.</p>
-  </div>`;
-
 const page = `<title>mathlab</title>
 <style>
 ${css}
@@ -111,15 +102,6 @@ button.tile p { margin: 0; color: var(--muted); font-size: .9rem; }
       <h1>🧪 mathlab</h1>
       <p class="tagline">Little games for the algebra chapter. Pick one and start.</p>
     </div>
-    ${PATH}
-    <div class="idea">
-      <b>The big idea of chapter 1 (expressions)</b>
-      <p>Each term is a block, like <em>3x</em> or <em>5y</em>. The <span class="op">+</span> and <span class="op">−</span>
-      signs sit between blocks. They are not orders to do something.</p>
-      <p>Blocks of the same shape can join: 3x + 2x = 5x. Different shapes never join, even with a
-      <span class="op">+</span> between them. Most mistakes in this topic come from forgetting this.</p>
-    </div>
-
     <ul class="grid" id="hub-grid"></ul>
   </section>
 
@@ -265,16 +247,6 @@ const rootHub = `<!doctype html>
   <div class="topbar">
     <h1>🧪 mathlab</h1>
     <p class="tagline">Little games for the algebra chapter. Pick one and start.</p>
-  </div>
-
-  ${PATH}
-
-  <div class="idea">
-    <b>The big idea of chapter 1 (expressions)</b>
-    <p>Each term is a block, like <em>3x</em> or <em>5y</em>. The <span class="op">+</span> and <span class="op">−</span>
-    signs sit between blocks. They are not orders to do something.</p>
-    <p>Blocks of the same shape can join: 3x + 2x = 5x. Different shapes never join, even with a
-    <span class="op">+</span> between them. Most mistakes in this topic come from forgetting this.</p>
   </div>
 
   <div class="grid">
