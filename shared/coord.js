@@ -80,6 +80,15 @@ const Coord = (() => {
   const QP = (p) => ({ x: Q(p.x), y: Q(p.y) });
   const inside = (p, r = 5) => Math.abs(p.x) <= r && Math.abs(p.y) <= r;
 
+  /* ---------- Stuck? ladders ----------
+     Every question carries `rungs`: three { look, say }. Rung 1 says where to look (`look` names the part of the
+     card the app lights: question, options, grid, AB, tri, tracks, sq, guide, work), rung 2 asks a question with her
+     numbers, rung 3 does the step and gives its answer in <b>. At most 25 words each, none of them the answer
+     before rung 3. Stage 3 draws no picture, so its rung 1 points at the words of the question. Built from the
+     round's own numbers, so tools/check-coord.mjs can read them and test them against its own maths. */
+  const ladder = (a, b, c) => [a, b, c].map(([look, say]) => ({ look, say }));
+  const upDown = (v) => (v > 0 ? 'up' : 'down');
+
   /** Two points with B − A = (dx, dy), both inside the grid. */
   function pair(dx, dy, r = 5) {
     const xs = [], ys = [];
@@ -155,6 +164,28 @@ const Coord = (() => {
         { text: len.r + '√' + k2, val: len.r * len.r * k2, trap: 'surd-swapped', why: 'The square number comes out. √' + k2 + ' = ' + len.k + ' goes in front, ' + len.r + ' stays under the root.' },
       ], sameNum) });
     }
+    const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
+    const pic = stage < 3;
+    if (byId.xstep) byId.xstep.rungs = ladder(
+      ['AB', 'Look at A and B. Start at A and walk along the floor until you are straight below or above B.'],
+      ['question', 'Count the jumps from x = ' + n(A.x) + ' to x = ' + n(B.x) + '. Count the gaps between the lines, not the dots.'],
+      ['question', a ? 'From x = ' + n(A.x) + ' to x = ' + n(B.x) + ' is <b>' + a + '</b> jumps ' + (dx > 0 ? 'right' : 'left') + '. The x-step is ' + a + '.' : 'B is straight above or below A, so you go <b>0</b> across.']);
+    if (byId.ystep) byId.ystep.rungs = ladder(
+      ['AB', 'Now go from the end of that walk up or down to B. Look at the y-values of A and B.'],
+      ['question', 'Count the jumps from y = ' + n(A.y) + ' to y = ' + n(B.y) + '. Count the gaps between the lines, not the dots.'],
+      ['question', b ? 'From y = ' + n(A.y) + ' to y = ' + n(B.y) + ' is <b>' + b + '</b> jumps ' + upDown(dy) + '. The y-step is ' + b + '.' : 'B is level with A, so you go <b>0</b> up or down.']);
+    const shownLen = twoSteps && stage === 3 ? surdText(len) : shown;
+    byId.length.rungs = ladder(
+      pic ? ['tri', 'Look at the triangle. AB is the long side. The x-step and the y-step are the two short sides.']
+        : ['question', 'Look at A and B. The x-step and the y-step are the two short sides of a right-angled triangle. AB is the long side.'],
+      stage === 1 ? ['question', 'Use Pythagoras: AB² = x-step² + y-step². That is ' + a + '² + ' + b + '². Work out each square, then add.']
+        : ['question', 'x-step: ' + n(B.x) + ' − ' + br(A.x) + '. y-step: ' + n(B.y) + ' − ' + br(A.y) + '. Square each step and add. That is AB².'],
+      ['options', 'Add the squares. AB² = ' + a + '² + ' + b + '² = ' + N + '. ' + (twoSteps && stage === 3 ? '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + ', so AB = <b>' + shownLen + '</b>.'
+        : len.r === 1 ? '√' + N + ' = <b>' + shownLen + '</b>.' : 'So AB = <b>' + shownLen + '</b>.')]);
+    if (byId.simplify) byId.simplify.rungs = ladder(
+      ['sq', 'Look at the big square. Its area is ' + N + '. √' + N + ' is the length of its side.'],
+      ['question', 'Find a square number (4, 9, 16, 25…) that goes into ' + N + ' exactly. Write ' + N + ' as that number × something.'],
+      ['options', 'Take out the square number. ' + N + ' = ' + (len.k * len.k) + ' × ' + len.r + '. √' + (len.k * len.k) + ' = ' + len.k + ', so √' + N + ' = <b>' + surdText(len) + '</b>.']);
     return { level: 'distance', stage, A, B, dx, dy, a, b, N, len, twoSteps, qs,
       answer: rootText(N) + (twoSteps ? ' = ' + surdText(len) : '') };
   }
@@ -192,6 +223,24 @@ const Coord = (() => {
       { text: pt(M), val: QP(M), ok: true, why: 'x: (' + plus(A.x, B.x) + ') ÷ 2 = ' + n(M.x) + '. y: (' + plus(A.y, B.y) + ') ÷ 2 = ' + n(M.y) + '.' },
       ...traps.map((t) => ({ text: pt(t.p), val: QP(t.p), trap: t.trap, why: t.why })),
     ], samePoint) });
+    const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
+    if (byId.midx) byId.midx.rungs = ladder(
+      ['AB', 'Look at the x-values only: ' + n(A.x) + ' and ' + n(B.x) + '. Forget y for now. You want the number halfway between them.'],
+      ['question', 'Add the two x-values: ' + plus(A.x, B.x) + '. Then halve the total. What number is that?'],
+      ['question', '(' + plus(A.x, B.x) + ') ÷ 2 = <b>' + n(M.x) + '</b>. So M is at x = ' + n(M.x) + '.']);
+    if (byId.midy) byId.midy.rungs = ladder(
+      ['AB', 'Now the y-values only: ' + n(A.y) + ' and ' + n(B.y) + '. You want the number halfway between them.'],
+      ['question', 'Add the two y-values: ' + plus(A.y, B.y) + '. Then halve the total. What number is that?'],
+      ['question', '(' + plus(A.y, B.y) + ') ÷ 2 = <b>' + n(M.y) + '</b>. So M is at y = ' + n(M.y) + '.']);
+    byId.mid.rungs = stage === 1 ? ladder(
+      ['tracks', 'Look at the two dashed lines you drew. M is the spot where they cross.'],
+      ['grid', 'One line says how far across. The other says how far up. Find the spot that is on both lines.'],
+      ['grid', 'The lines cross at x = ' + n(M.x) + ' and y = ' + n(M.y) + '. M is <b>' + pt(M) + '</b>. Tap it.'])
+      : ladder(
+        stage === 2 ? ['AB', 'Look at the line from A to B. M is on it, exactly halfway between the two ends.']
+          : ['question', 'Look at A and B in the question. M is exactly halfway between them, in x and in y.'],
+        ['question', 'x: add ' + plus(A.x, B.x) + ' and halve. y: add ' + plus(A.y, B.y) + ' and halve. Then write the pair as (x, y).'],
+        [stage === 2 ? 'grid' : 'options', 'x = ' + n(M.x) + ' and y = ' + n(M.y) + '. So M is <b>' + pt(M) + '</b>.' + (stage === 2 ? ' Tap it.' : '')]);
     return { level: 'middle', stage, A, B, M, s, qs, answer: 'M = ' + pt(M) };
   }
 
@@ -233,6 +282,17 @@ const Coord = (() => {
         { text: pt(goal), val: QP(goal), ok: true, why },
         ...traps.map((t) => ({ text: pt(t.p), val: QP(t.p), trap: t.trap, why: t.why })),
       ], samePoint) });
+    const [g1, g2] = quarter ? [given.A, given.E] : [given.P, given.M];
+    qs[0].rungs = quarter ? ladder(
+      stage < 3 ? ['AB', 'Look at the line from A to E. It is cut into 4 equal parts. You want the end of the first part.']
+        : ['question', 'Look at A and E in the question. The trip from A to E is cut into 4 equal parts. You want the first cut.'],
+      ['question', 'From A to E you go ' + n(4 * s.x) + ' across and ' + n(4 * s.y) + ' up or down. Divide each by 4. That is one part.'],
+      [stage < 3 ? 'grid' : 'options', 'One part is ' + n(s.x) + ' across and ' + n(s.y) + ' up. From A ' + pt(g1) + ' that lands on <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')])
+      : ladder(
+        stage < 3 ? ['AB', 'Look at the arrow from P to M. It is half of the trip from P to Q. Q is further on.']
+          : ['question', 'Look at P and M in the question. M is halfway, so P to M is half of the trip to Q.'],
+        ['question', 'P to M is ' + n(s.x) + ' across and ' + n(s.y) + ' up or down. Take the same steps again, starting from M. Where do you land?'],
+        [stage < 3 ? 'grid' : 'options', 'From M ' + pt(g2) + ' go ' + n(s.x) + ' across and ' + n(s.y) + ' up. Q is <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')]);
     return { level: 'steps', stage, quarter, P, s, given, goal, qs, A: P, B: quarter ? given.E : given.M, answer: (quarter ? '' : 'Q = ') + pt(goal) };
   }
 
@@ -281,6 +341,30 @@ const Coord = (() => {
       ];
     }
     qs.push({ id: 'gradient', kind: 'gradient', title: stage === 1 ? 'So the gradient is…' : 'Gradient of AB?', truth: g, opts: options(opts, sameGradient) });
+    const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
+    const pic = stage < 3;
+    if (byId.xstep) byId.xstep.rungs = ladder(
+      ['AB', 'Look at A and B. Start at A and walk along the floor until you are straight below or above B.'],
+      ['question', 'Do you go right or left? Count the jumps from x = ' + n(A.x) + ' to x = ' + n(B.x) + '. Right is positive, left is negative.'],
+      ['question', n(B.x) + ' − ' + br(A.x) + ' = <b>' + n(dx) + '</b>. ' + (dx < 0 ? 'You go left, so it is negative.' : dx > 0 ? 'You go right, so it is positive.' : 'You do not go across at all.')]);
+    if (byId.ystep) byId.ystep.rungs = ladder(
+      ['AB', 'Now go from the end of that walk up or down to B. Look at the y-values of A and B.'],
+      ['question', 'Do you go up or down? Count the jumps from y = ' + n(A.y) + ' to y = ' + n(B.y) + '. Up is positive, down is negative.'],
+      ['question', n(B.y) + ' − ' + br(A.y) + ' = <b>' + n(dy) + '</b>. ' + (dy < 0 ? 'You go down, so it is negative.' : dy > 0 ? 'You go up, so it is positive.' : 'You do not go up or down at all.')]);
+    byId.gradient.rungs = kind === 'vertical' ? ladder(
+      pic ? ['AB', 'Look at the line AB. Does it lean, or does it go straight up?'] : ['question', 'Look at A and B. Compare their x-values. Are they the same?'],
+      ['question', 'Gradient = y-step ÷ x-step. What is the x-step here? Can you divide by it?'],
+      ['options', 'The x-step is 0. You cannot divide by 0, so the gradient is <b>undefined</b>.'])
+      : kind === 'flat' ? ladder(
+        pic ? ['AB', 'Look at the line AB. Does it go up or down at all?'] : ['question', 'Look at A and B. Compare their y-values. Are they the same?'],
+        ['question', 'Gradient = y-step ÷ x-step. How far up does the line go? What is nothing divided by the x-step, ' + n(dx) + '?'],
+        ['options', 'The y-step is 0. 0 ÷ ' + br(dx) + ' = <b>0</b>. A flat line has gradient 0.'])
+        : ladder(
+          pic ? ['tri', 'Look at the triangle. The y-step is how far the line goes up or down. The x-step is how far across.']
+            : ['question', 'Look at A and B. You need the y-step (up or down) and the x-step (across), going from A to B.'],
+          stage === 1 ? ['question', 'Gradient = y-step ÷ x-step. The y-step goes on top: ' + n(dy) + ' ÷ ' + br(dx) + '. Going right, does the line go up or down?']
+            : ['question', 'Gradient = y-step ÷ x-step. Top: ' + n(B.y) + ' − ' + br(A.y) + '. Bottom: ' + n(B.x) + ' − ' + br(A.x) + '. Work out both, then divide.'],
+          ['options', n(dy) + ' ÷ ' + br(dx) + ' = <b>' + L.qText(g) + '</b>. ' + (L.sign(g) < 0 ? 'Down to the right, so it is negative.' : 'Up to the right, so it is positive.')]);
     return { level: 'steep', stage, kind, A, B, dx, dy, g, qs, answer: 'gradient ' + (isUndef(g) ? 'undefined' : L.qText(g)) };
   }
 
@@ -339,6 +423,33 @@ const Coord = (() => {
         ? 'y-step = ' + mText + ' × ' + br(dx) + ' = ' + n(dy) + '. k = ' + n(A.y) + ' + ' + br(dy) + ' = ' + n(B.y) + '.'
         : 'y-step = ' + mText + ' × ' + br(dx) + ' = ' + n(dy) + '. k = ' + n(B.y) + ' − ' + br(dy) + ' = ' + n(A.y) + '.';
     qs.push({ id: 'a', kind: 'typed', title: 'So k = ?', truth: Q(truth), typed, why: say });
+    const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
+    const posNeg = L.sign(m) > 0 ? 'positive' : 'negative';
+    const coord = unknown === 'x2' ? 'x' : 'y', haveK = unknown === 'x2' ? A.x : unknown === 'y2' ? A.y : B.y;
+    const hiddenName = unknown === 'y1' ? 'A' : 'B';
+    if (byId.direction) {
+      const dirTrue = byId.direction.truth, ref = unknown === 'y1' ? 'B' : 'A';
+      const goesUp = (L.sign(m) > 0) === (dx > 0);                   // the way the line goes when you move from A to B
+      byId.direction.rungs = ladder(
+        ['question', 'Look at the gradient in the question: ' + mText + '. Is it positive or negative?'],
+        ['question', 'A positive gradient climbs like a hill. A negative gradient drops like a slide. Which kind is this?'],
+        ['question', unknown === 'x2'
+          ? 'B is ' + (dy > 0 ? 'higher' : 'lower') + ' than A. With a ' + posNeg + ' gradient, going ' + upDown(dy) + ' means going ' + ((L.sign(m) > 0) === (dy > 0) ? 'right' : 'left') + '. So B is to the <b>' + dirTrue + '</b> of A.'
+          : 'Going ' + (dx > 0 ? 'right' : 'left') + ' from A to B with a ' + posNeg + ' gradient, the line goes ' + (goesUp ? 'up' : 'down') + '. So ' + hiddenName + ' is <b>' + dirTrue + '</b> than ' + ref + '.']);
+    }
+    if (byId.step) {
+      byId.step.rungs = ladder(
+        ['question', 'Look at the sum in the question. You know the gradient and one step. The other step is the question mark.'],
+        unknown === 'x2' ? ['question', 'The gradient ' + mText + ' means ' + Math.abs(m.n) + ' ' + (m.n > 0 ? 'up' : 'down') + ' for every ' + m.d + ' across. How many lots of ' + Math.abs(m.n) + ' are in ' + Math.abs(dy) + '?']
+          : ['question', 'The gradient ' + mText + ' means ' + Math.abs(m.n) + ' ' + (m.n > 0 ? 'up' : 'down') + ' for every ' + m.d + ' across. How many lots of ' + m.d + ' are in ' + Math.abs(dx) + '?'],
+        ['question', 'Work it out. ' + (unknown === 'x2' ? 'x-step = ' + n(dy) + ' ÷ ' + br(m) + ' = <b>' + n(dx) + '</b>.' : 'y-step = ' + mText + ' × ' + br(dx) + ' = <b>' + n(dy) + '</b>.')]);
+    }
+    byId.a.rungs = ladder(
+      stage < 3 ? ['guide', 'Look at the dashed line. ' + hiddenName + ' is somewhere on it. The dot is the point you know.']
+        : ['question', 'Look at the question. Which point has k in it? Which coordinate of the other point do you know?'],
+      stage === 1 ? ['question', 'The ' + coord + '-step is ' + n(step) + '. ' + (unknown === 'y1' ? 'Go from B back to A, so take the step away from ' : 'Add the step to ') + n(haveK) + '. What do you get?']
+        : ['question', 'Find the step first: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(haveK) + '.'],
+      ['question', 'Work it out. ' + say.slice(0, say.lastIndexOf('= ') + 2) + '<b>' + n(truth) + '</b>.']);
     return { level: 'find', stage, A, B, m, dx, dy, unknown, showA, showB, qs, say,
       statement: 'A(' + showA.x + ', ' + showA.y + ') and B(' + showB.x + ', ' + showB.y + '). The gradient of AB is ' + mText + '. Find k.',
       answer: 'k = ' + n(truth) };
@@ -401,6 +512,22 @@ const Coord = (() => {
       qs.push({ id: 'corner', kind: 'tag', title: 'Where is the right angle?', truth: t.rightAt, opts: ['A', 'B', 'C'].map((c) => (c === t.rightAt
         ? { text: 'at ' + c, val: c, ok: true, why: 'The longest side is ' + longest + '. The right angle is opposite it, at ' + c + '.' }
         : { text: 'at ' + c, val: c, trap: 'right-angle-on-longest', why: c + ' is at one end of the longest side, ' + longest + '. The right angle is opposite the longest side.' })) });
+    }
+    const pic = stage < 3, labelled = stage === 1;
+    const sorted = [s.AB, s.BC, s.CA].sort((x, y) => x - y);
+    qs[0].rungs = ladder(
+      labelled ? ['sq', 'Look at the three squares written on the sides: AB², BC² and CA². Are any two the same?']
+        : pic ? ['grid', 'Look at the triangle. Work out AB², BC² and CA² from the steps. Are any two the same?']
+          : ['question', 'Work out AB², BC² and CA² from the three points. Are any two the same?'],
+      labelled ? ['sq', 'The biggest square is ' + big + '. Add the other two: ' + rest[1] + ' + ' + rest[0] + '. Is the total the same as ' + big + '?']
+        : ['question', 'Now add the two smaller squares. Is the total the same as the biggest square? If yes, there is a right angle.'],
+      ['options', 'Squares: ' + sorted.join(', ') + '. ' + (t.right ? big + ' = ' + rest[1] + ' + ' + rest[0] + '.' : (t.isosceles ? 'Two are equal' : 'No two are equal') + ' and ' + big + ' ≠ ' + rest[1] + ' + ' + rest[0] + '.') + ' Pick <b>' + KINDS[truth] + '</b>.']);
+    if (qs[1]) {
+      const longestName = { C: 'AB', A: 'BC', B: 'CA' }[t.rightAt];
+      qs[1].rungs = ladder(
+        pic ? [labelled ? 'sq' : 'grid', 'Look at the three sides. Which one is the longest?'] : ['question', 'Which of the three sides is the longest? Use the squares you worked out.'],
+        ['question', 'The right angle is opposite the longest side. Which corner is not on that side?'],
+        ['options', 'The longest side is ' + longestName + '. The right angle is opposite it, <b>at ' + t.rightAt + '</b>.']);
     }
     return { level: 'triangle', stage, A, B, C, t, truth, qs, answer: KINDS[truth] + (t.right ? ', right angle at ' + t.rightAt : '') };
   }
@@ -484,7 +611,36 @@ const Coord = (() => {
         lines = [st, line(sgn > 0 ? 'add' : 'subf', [base, step], claim, err === 'stopped-at-step' ? 'k = ' + n(step) : 'k = ' + n(base) + sym + br(step) + ' = ' + n(claim))];
       }
     }
-    return { level: 'mistake', topic, err, title, lines };
+    // Stuck? for Find the mistake: read all the lines, then what kind of slip to look for, then the line itself
+    const FIND = {
+      'minus-negative': 'Find the line that works out a step. Look for a minus in front of a negative number. Was it turned into a plus?',
+      'forgot-root': 'Find the line for AB. The line before gives AB², the square. Did this line take the square root?',
+      'added-before-squaring': 'Find the line for AB². Square each step. Then add the squares. Did this line do that?',
+      'half-difference': 'Find the line for the middle. You add the two values, then halve. Did a line take them away instead?',
+      'no-halve': 'Find the line for the middle. You add the two values, then halve. Did every line halve?',
+      flipped: 'Find the line for the gradient. The y-step goes on top. Which number did this line put on top?',
+      'step-sign:gradient': 'Find the line for a step. A step is B minus A. Up and right are positive. Does the sign fit the picture?',
+      'step-sign:find': 'Find the line that gives k. The step goes on to the number you know. Was it added the right way round?',
+      'stopped-at-step': 'Find the line that gives k. The step is not k yet. Did that line add it to the number you know?',
+    };
+    const FIX = {
+      'minus-negative': 'Taking away a negative adds.',
+      'forgot-root': 'Take the square root.',
+      'added-before-squaring': 'Square each step, then add.',
+      'half-difference': 'Add the values, then halve.',
+      'no-halve': 'Halve the total.',
+      flipped: 'The y-step goes on top.',
+      'step-sign:gradient': 'Do B minus A and mind the sign.',
+      'step-sign:find': 'Add the step the other way round.',
+      'stopped-at-step': 'Add the step to the number you know.',
+    };
+    const key = err === 'step-sign' ? 'step-sign:' + (topic === 'find' ? 'find' : 'gradient') : err;
+    const wrong = lines.find((l) => !lineRight(l));
+    const rungs = ladder(
+      ['work', 'Read the lines one at a time. Does each line follow from the line before it?'],
+      ['work', FIND[key]],
+      ['work', 'The wrong line is: ' + wrong.text + '. ' + FIX[key]]);
+    return { level: 'mistake', topic, err, title, lines, rungs };
   }
 
   /** Is this one worked line right, given what it starts from? Used by the app for the fix text. */

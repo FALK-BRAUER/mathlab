@@ -386,24 +386,26 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
   }
 }
 
+/** The wrong lines of a Point Lab "find the mistake", recomputed here with floats only. */
+const coordWrongLines = (r) => r.lines.filter((l) => {
+  const [a, b] = l.args.map(f);
+  const c = Array.isArray(l.claim) ? null : f(l.claim);
+  switch (l.op) {                                                    // recomputed here, floats only
+    case 'sub': return !close(c, a - b);
+    case 'subf': return !close(c, a - b);
+    case 'add': return !close(c, a + b);
+    case 'sqsum': return !close(c, a * a + b * b);
+    case 'root': return !close(c, a);                                // the claim is the length squared
+    case 'half': return !close(c, (a + b) / 2);
+    case 'div': case 'divq': return !close(c, a / b);
+    case 'mulq': return !close(c, a * b);
+    case 'point': return false;
+    default: return true;
+  }
+});
 for (let i = 0; i < N * 3; i++) {
   const r = C.mistakeRound();
-  const wrong = r.lines.filter((l) => {
-    const [a, b] = l.args.map(f);
-    const c = Array.isArray(l.claim) ? null : f(l.claim);
-    switch (l.op) {                                                  // recomputed here, floats only
-      case 'sub': return !close(c, a - b);
-      case 'subf': return !close(c, a - b);
-      case 'add': return !close(c, a + b);
-      case 'sqsum': return !close(c, a * a + b * b);
-      case 'root': return !close(c, a);                              // the claim is the length squared
-      case 'half': return !close(c, (a + b) / 2);
-      case 'div': case 'divq': return !close(c, a / b);
-      case 'mulq': return !close(c, a * b);
-      case 'point': return false;
-      default: return true;
-    }
-  });
+  const wrong = coordWrongLines(r);
   ok(wrong.length === 1, `mistake ${r.topic}`, `${wrong.length} wrong lines in: ${r.title} | ${r.lines.map((l) => l.text).join(' | ')}`);
   ok(r.lines.filter((l) => !C.lineRight(l)).length === 1, `mistake ${r.topic}`, 'Coord.lineRight disagrees on which line is wrong');
 }
@@ -943,6 +945,114 @@ const EXPECTED_RULES = ['not-halved', 'add-not-pythagoras', 'quartered', 'lost-m
   'said-always', 'said-sometimes', 'when-double', 'when-bigger', 'half-not-root', 'product-sign', 'added', 'x-positive-parallel'];
 for (const t of EXPECTED_RULES) ok(rfTraps.has(t), 'rule-finder traps', `trap "${t}" never offered`);
 for (const t of rfTraps) ok(EXPECTED_RULES.includes(t), 'rule-finder traps', `trap "${t}" offered but not on the list here`);
+
+/* ---------------- Point Lab: the Stuck? ladders ----------------
+   Every question of every round at every stage carries three rungs (look, think, do): words, at most 25 of them,
+   a `look` that names a part of the card. Rungs 1 and 2 must not give the answer away, rung 3 must state it, and
+   its last bold move must BE the answer. The answer is worked out here, from the round's points, in floats, and
+   written as text by code of its own (a brute-force surd, a search for a small denominator): nothing of Coord's
+   text or maths is reused. A number she can already see (a given point, the title, an earlier answer) may be
+   quoted in rungs 1 and 2. At stage 3 no picture is drawn, so every rung points at the words and none talks about
+   a picture. */
+const PL_LOOKS = new Set(['question', 'options', 'grid', 'AB', 'tri', 'tracks', 'sq', 'guide', 'work']);
+const PL_PICTURE = new Set(['grid', 'AB', 'tri', 'tracks', 'sq', 'guide']);
+const KIND_TEXT = { 'right-iso': 'Right-angled and isosceles', right: 'Right-angled (no equal sides)', iso: 'Isosceles (no right angle)', scalene: 'Scalene: no equal sides, no right angle' };
+const surdOf = (M) => {                                              // brute force: biggest square factor
+  let k = 1;
+  for (let j = 1; j * j <= M; j++) if (M % (j * j) === 0) k = j;
+  const r = M / (k * k);
+  return r === 1 ? String(k) : (k === 1 ? '' : String(k)) + '√' + r;
+};
+const ptTextOf = (p) => `(${asFraction(p.x)}, ${asFraction(p.y)})`;
+/** The right answer of a question as text, from the round's points and nothing else. */
+function plAnswer(r, q, stage) {
+  if (q.kind === 'typed') {                                          // k, from the gradient and the known end
+    const m = f(r.m), dX = r.B.x - r.A.x, dY = r.B.y - r.A.y;
+    return asFraction(r.unknown === 'y2' ? r.A.y + m * dX : r.unknown === 'x2' ? r.A.x + dY / m : r.B.y - m * dX);
+  }
+  const t = truthOf(r, q);
+  switch (`${r.level}:${q.id}`) {
+    case 'distance:length': return stage < 3 && /^\d+√/.test(surdOf(t)) ? '√' + t : surdOf(t);
+    case 'distance:simplify': return surdOf(t);
+    case 'middle:mid': case 'steps:goal': return ptTextOf(t);
+    case 'steep:gradient': return t === 'undef' ? 'undefined' : asFraction(t);
+    case 'triangle:kind': return KIND_TEXT[t];
+    case 'triangle:corner': return 'at ' + t;
+    case 'find:direction': return t;
+    default: return asFraction(t);
+  }
+}
+/** What she can already see when she asks: the given points, the question, the titles so far, her earlier answers. */
+function plSeen(r, stage, upTo) {
+  const out = new Set(tokensOf(r.statement || ''));
+  const pts = r.given ? Object.values(r.given) : [r.A, r.B, r.C];
+  for (const p of pts) if (p) { out.add(asFraction(p.x)); out.add(asFraction(p.y)); out.add(ptTextOf(p)); }
+  r.qs.slice(0, upTo + 1).forEach((q) => tokensOf(q.title).forEach((x) => out.add(x)));
+  r.qs.slice(0, upTo).forEach((q) => out.add(plAnswer(r, q, stage)));
+  for (const x of [...out]) if (x.includes('/')) x.split('/').forEach((part) => out.add(part));   // a fraction on screen shows its top and bottom
+  for (const x of [...out]) if (x.startsWith('-')) out.add(x.slice(1));                              // and a number with a sign shows its size
+  return out;
+}
+const reEscape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Is the answer in the text as a thing of its own, not inside a longer number, a power or a word? */
+const plStands = (text, ans) => new RegExp('(?<![\\d./√²A-Za-z-])' + reEscape(ans) + '(?![\\d/²]|\\.\\d|[A-Za-z])').test(text.replace(/\s*,\s*/g, ', '));
+const plLastBold = (h) => { const m = [...String(h).matchAll(/<b>(.*?)<\/b>/g)]; return m.length ? normText(m[m.length - 1][1]) : null; };
+const plTrouble = new Set();
+
+function checkPointLadder(where, r, stage) {
+  r.qs.forEach((q, qi) => {
+    const w = `${where} ${q.id}`;
+    ok(Array.isArray(q.rungs) && q.rungs.length === 3, w, 'not exactly 3 rungs');
+    if (!Array.isArray(q.rungs) || q.rungs.length !== 3) return;
+    const ans = plAnswer(r, q, stage), seen = plSeen(r, stage, qi);
+    q.rungs.forEach((x, i) => {
+      const t = normText(sayOf(x));
+      ok(t.split(' ').filter((y) => /^[A-Za-z]{2,}[.,:?]?$/.test(y)).length >= (i < 2 ? 3 : 2), w, `rung ${i + 1} has no words in it: "${t}"`);
+      ok(wordsOf(sayOf(x)) <= 25, w, `rung ${i + 1} has ${wordsOf(sayOf(x))} words: "${t}"`);
+      ok(!/\b(simply|just|obviously)\b/i.test(t), w, `rung ${i + 1} says simply/just/obviously`);
+      ok(PL_LOOKS.has(x.look), w, `rung ${i + 1} looks at "${x.look}", which is not a part of the card`);
+      if (stage === 3) ok(!PL_PICTURE.has(x.look), w, `rung ${i + 1} lights "${x.look}" but stage 3 draws no picture`);
+      if (x.look === 'tracks') ok(stage === 1, w, 'only stage 1 draws the tracks');
+      if (i === 0 && stage === 3) ok(!/\b(picture|dashed|drawn|grid|arrow)\b/i.test(t), w, 'rung 1 talks about a picture at stage 3: "' + t + '"');
+      if (i < 2) {
+        let gives;
+        if (q.kind === 'tag') {
+          const others = q.opts.filter((o) => !o.ok).map((o) => normText(o.text));
+          const has = (s) => new RegExp(q.id === 'direction' ? '\\b' + s + '\\b' : reEscape(s), 'i').test(t);
+          gives = has(ans) && !others.some(has);
+        } else gives = !seen.has(ans) && plStands(t, ans);
+        ok(!gives, w, `rung ${i + 1} gives the answer "${ans}" away: "${t}"`);
+      } else {
+        const has = q.kind === 'tag' ? new RegExp(q.id === 'direction' ? '\\b' + ans + '\\b' : reEscape(ans), 'i').test(t) : plStands(t, ans);
+        ok(has, w, `rung 3 does not hold the answer "${ans}": "${t}"`);
+        ok(plLastBold(x.say) === ans, w, `the bold move in rung 3 is "${plLastBold(x.say)}", not "${ans}"`);
+      }
+    });
+    plTrouble.add(`${r.level}:${q.id}` + (r.level === 'steep' && q.id === 'gradient' ? ':' + r.kind : '') + (r.level === 'find' ? ':' + r.unknown : ''));
+  });
+}
+for (const [level, make] of Object.entries(C.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) {
+  checkPointLadder(`point ladder ${level} stage ${stage}`, make(stage), stage);
+}
+for (let i = 0; i < N * 3; i++) {
+  const r = C.mistakeRound(), w = `point ladder mistake ${r.topic} ${r.err}`, bad = coordWrongLines(r)[0];
+  ok(Array.isArray(r.rungs) && r.rungs.length === 3, w, 'not exactly 3 rungs');
+  if (!Array.isArray(r.rungs)) continue;
+  r.rungs.forEach((x, k) => {
+    const t = normText(sayOf(x));
+    ok(wordsOf(sayOf(x)) <= 25 && t.split(' ').filter((y) => /[A-Za-z]{3,}/.test(y)).length >= 3, w, `rung ${k + 1}: ${wordsOf(sayOf(x))} words: "${t}"`);
+    ok(x.look === 'work', w, `rung ${k + 1} looks at "${x.look}", not the lines`);
+    if (k < 2) {
+      ok(!t.includes(normText(bad.text)), w, `rung ${k + 1} shows the wrong line: "${t}"`);
+      ok(!/\b(first|second|third|fourth|last|[1-6](st|nd|rd|th))\b/i.test(t.replace(/^Read the lines one at a time\./, '')), w, `rung ${k + 1} says which line: "${t}"`);
+    } else ok(t.includes(normText(bad.text)), w, `rung 3 does not show the wrong line "${bad.text}": "${t}"`);
+  });
+}
+for (const need of ['distance:xstep', 'distance:ystep', 'distance:length', 'distance:simplify', 'middle:midx', 'middle:midy', 'middle:mid', 'steps:goal',
+  'steep:xstep', 'steep:ystep', 'steep:gradient:slope', 'steep:gradient:vertical', 'steep:gradient:flat', 'find:direction:x2', 'find:direction:y2', 'find:direction:y1',
+  'find:step:x2', 'find:step:y2', 'find:step:y1', 'find:a:x2', 'find:a:y2', 'find:a:y1', 'triangle:kind', 'triangle:corner']) {
+  ok(plTrouble.has(need), 'point ladder', `no ladder was checked for ${need}`);
+}
 
 ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);
 ok(ladderSkips < ladderChecks * 0.1, 'rule-finder ladders', `${ladderSkips} of ${ladderChecks} ladders skipped the leak check`);
