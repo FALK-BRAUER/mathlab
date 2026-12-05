@@ -1,0 +1,459 @@
+/* mathlab writer — the equation of a straight line: the rounds of Line Writer (textbook 17E–G).
+
+   Pure: no DOM, so tools/check-coord.mjs plays every round in node. Depends on MathLab, Linear,
+   Coord and Turn. Same contract as Coord's and Turn's rounds: each question lists its options
+   with a `val`, exactly one marked ok; every wrong option names the mistake (`trap`) and says why.
+
+   Every round is built backwards: pick the line first (gradient m, crossing c), then the points,
+   the equation text or the story that lead to it. A question of kind 'line' has an equation
+   { co, k } as its value and is judged as a line (any equivalent equation counts); kind 'form'
+   asks for one exact way of writing it (general form ax + by = d with a positive, or y = mx + c). */
+
+const Writer = (() => {
+  const { rnd, pick } = MathLab;
+  const L = Linear, C = Coord, T = Turn;
+  const { Q, MINUS } = L;
+  const { n, pt, br, inside, options, rndNZ, sameNum, samePoint, sameTag, sameGradient } = C;
+  const gHTML = C.gradientHTML;
+  const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+  const qn = (q) => (typeof q === 'object' ? q : Q(q));
+
+  /* ---------- writing lines ---------- */
+
+  /** "7x", "−x", "x", "5/2x" — a coefficient in front of a letter. */
+  function term(k, v) {
+    k = qn(k);
+    if (L.eq(k, 1)) return v;
+    if (L.eq(k, -1)) return MINUS + v;
+    return L.qText(k) + v;
+  }
+  /** " + 3" / " − 3" for a term after the first. */
+  const then = (k, v) => (L.sign(qn(k)) < 0 ? ' ' + MINUS + ' ' : ' + ') + term(L.abs(qn(k)), v);
+  const thenNum = (k) => (L.sign(qn(k)) < 0 ? ' ' + MINUS + ' ' : ' + ') + L.qText(L.abs(qn(k)));
+
+  /** y = mx + c as plain text (the checker parses it) and as HTML (the kid reads it). */
+  const mcText = (m, c, y = 'y', x = 'x') => y + ' = ' + (L.isZero(qn(m)) ? L.qText(qn(c))
+    : term(m, x) + (L.isZero(qn(c)) ? '' : thenNum(c)));
+  const mcLine = (m, c) => L.lineMC(qn(m), qn(c));
+  const mcHTML = (m, c) => L.show(mcLine(m, c), 'mc');
+  /** ax + by = d as written, signs and all (the form trap needs −5x − 2y = −6 shown as it is). */
+  const genText = (a, b, d) => term(a, 'x') + then(b, 'y') + ' = ' + L.qText(qn(d));
+  const genHTML = (a, b, d) => genText(a, b, d);
+  /** Integer, reduced, a positive: the general form of a line. */
+  function general(e) {
+    const s = L.normal(e);
+    return { a: s.co.x.n, b: s.co.y.n, d: s.k.n };
+  }
+
+  const lineOpt = (e, more) => ({ text: L.show(e, 'mc'), val: e, ...more });
+  const sameLine = (e, f) => L.equivalent(e, f);
+  const sameForm = (u, v) => u.shape === v.shape && (u.shape === 'general'
+    ? u.a === v.a && u.b === v.b && u.d === v.d
+    : L.eq(u.m, v.m) && L.eq(u.c, v.c));
+  const numOpt = (v, more) => ({ text: L.qHTML(qn(v)), val: qn(v), ...more });
+
+  /** A gradient p/q (q ≤ 3 or whole) with room on the grid. */
+  function slope(whole = 0.5) {
+    if (Math.random() < whole) return Q(rndNZ(3));
+    for (;;) {
+      const p = rndNZ(3), q = rnd(2, 3);
+      if (gcd(p, q) === 1) return Q(p, q);
+    }
+  }
+  /** A grid point on y = mx + c with whole coordinates, or null. */
+  function latticeOn(m, c, avoid = []) {
+    const xs = [];
+    for (let x = -5; x <= 5; x++) {
+      const y = L.add(L.mul(m, x), c);
+      if (L.isInt(y) && Math.abs(L.num(y)) <= 5 && !avoid.some((p) => p.x === x)) xs.push({ x, y: L.num(y) });
+    }
+    return xs.length ? pick(xs) : null;
+  }
+
+  /* ================= ① Read m and c ================= */
+
+  /** y = mx + c in the shapes the test uses: c first, a bracket, no c, both sides scaled. */
+  function readRound(stage = 1) {
+    const shape = pick(['c-first', 'bracket', 'no-c', 'scaled', 'c-first', 'scaled']);
+    let m, c, k = 1, h = 0, text;
+    const mTraps = [], cTraps = [];
+    if (shape === 'c-first') {
+      m = rndNZ(5); c = rndNZ(5);
+      text = 'y = ' + n(c) + then(m, 'x');
+      mTraps.push(numOpt(c, { trap: 'first-number', why: 'The gradient is the number in front of x, wherever it stands. ' + n(c) + ' has no x.' }));
+      cTraps.push(numOpt(m, { trap: 'c-is-m', why: n(m) + ' is in front of x: that is the gradient. c is the number on its own.' }));
+    } else if (shape === 'bracket') {
+      do { k = pick([2, -2, 3, -3]); h = rndNZ(2); } while (Math.abs(k * h) > 6);
+      m = k; c = k * h;
+      text = 'y = ' + n(k) + '(x' + thenNum(h) + ')';
+      cTraps.push(numOpt(h, { trap: 'bracket-not-expanded', why: 'Multiply out the bracket first: ' + n(k) + ' × ' + br(h) + ' = ' + n(c) + '.' }));
+    } else if (shape === 'no-c') {
+      m = rndNZ(5); c = 0;
+      if (Math.abs(m) === 1) m *= rnd(2, 5);
+      text = 'y = ' + term(m, 'x');
+      cTraps.push(numOpt(m, { trap: 'c-is-m', why: 'There is no number on its own, so c = 0. The line goes through (0, 0).' }));
+      cTraps.push(numOpt(1, { trap: 'zero-c-as-1', why: 'Nothing added means c = 0, not 1. The line goes through (0, 0).' }));
+    } else {
+      k = rnd(2, 4); m = rndNZ(3); c = rndNZ(3);
+      text = k + 'y = ' + term(k * m, 'x') + thenNum(k * c);
+      mTraps.push(numOpt(k * m, { trap: 'not-divided', why: 'Get y on its own first: divide every term by ' + k + '. ' + n(k * m) + ' ÷ ' + k + ' = ' + n(m) + '.' }));
+      cTraps.push(numOpt(k * c, { trap: 'not-divided', why: 'Divide every term by ' + k + ', the number too: ' + n(k * c) + ' ÷ ' + k + ' = ' + n(c) + '.' }));
+    }
+    mTraps.push(numOpt(-m, { trap: 'gradient-sign', why: 'The sign belongs to the x-term. Read it with its sign: ' + n(m) + '.' }));
+    if (c !== 0) cTraps.push(numOpt(-c, { trap: 'c-sign', why: 'Take the sign in front of the number with it: c = ' + n(c) + '.' }));
+    const qs = [
+      { id: 'm', kind: 'num', title: 'Gradient m?', truth: Q(m), opts: options([numOpt(m, { ok: true, why: 'm = ' + n(m) + ': the number in front of x.' }), ...mTraps], sameNum) },
+      { id: 'c', kind: 'num', title: 'y-intercept c? (Where the line crosses the y-axis.)', truth: Q(c), opts: options([numOpt(c, { ok: true, why: 'c = ' + n(c) + '. The line crosses the y-axis at (0, ' + n(c) + ').' }), ...cTraps], sameNum) },
+    ];
+    // predict, then see: c slides the line, m turns it
+    const change = pick(['c', 'm']);
+    if (stage === 1) qs.push({ id: 'change', kind: 'tag', title: change === 'c' ? 'Guess: if c gets bigger, what does the line do?' : 'Guess: if m changes, what does the line do?',
+      truth: change === 'c' ? 'slides' : 'turns', opts: options([
+        { text: 'It slides up', val: 'slides', ok: change === 'c', trap: change === 'c' ? undefined : 'm-slides', why: change === 'c' ? 'Yes. c moves the crossing point up. The slope stays the same.' : 'm is the gradient: the line gets steeper or less steep. It turns around (0, ' + n(c) + ').' },
+        { text: 'It turns', val: 'turns', ok: change === 'm', trap: change === 'm' ? undefined : 'c-turns', why: change === 'm' ? 'Yes. It turns around (0, ' + n(c) + '), where it crosses the y-axis.' : 'c only moves the crossing point. Same gradient, so the line slides.' },
+      ], sameTag) });
+    return { level: 'read', stage, shape, m, c, k, h, text, change, qs, answer: 'm = ' + n(m) + ', c = ' + n(c) };
+  }
+
+  /* ================= ② General form ↔ y = mx + c ================= */
+
+  function formRound(stage = 1) {
+    const dir = pick(['toGeneral', 'toGeneral', 'toMC']);
+    let text, html, work, truth, opts;
+    if (dir === 'toGeneral') {
+      let p, q;
+      do { p = rndNZ(5); q = rnd(2, 4); } while (gcd(p, q) !== 1);
+      const c = rndNZ(4), m = Q(p, q);
+      text = mcText(m, c); html = mcHTML(m, c);
+      const s = -p > 0 ? 1 : -1;                                     // make a positive
+      const right = { shape: 'general', a: s * -p, b: s * q, d: s * q * c };
+      truth = right;
+      const F = (a, b, d) => ({ shape: 'general', a, b, d });
+      const fopt = (f, more) => ({ text: genHTML(f.a, f.b, f.d), val: f, ...more });
+      opts = options([
+        fopt(right, { ok: true, why: '×' + q + ' every term, then move the x-term across: ' + genText(right.a, right.b, right.d) + '.' }),
+        fopt(F(s * -p, s * q, s * c), { trap: 'fraction-one-term', why: 'Multiply EVERY term by ' + q + ', the number ' + n(c) + ' too: ' + n(q * c) + '.' }),
+        fopt(F(-right.a, -right.b, -right.d), { trap: 'x-negative', why: 'Right line, wrong form. General form starts with a positive x-term: ×(−1) to get ' + genText(right.a, right.b, right.d) + '.' }),
+        fopt(F(Math.abs(p), Math.abs(p) === p ? q : -q, Math.abs(p) === p ? q * c : -q * c), { trap: 'rearrange-sign', why: 'Moving ' + term(p, 'x') + ' to the other side changes its sign.' }),
+      ], sameForm);
+      work = [text, q + 'y = ' + term(p, 'x') + thenNum(q * c) + '   {×' + q + ' every term}',
+        genText(-p, q, q * c) + '   {' + (p > 0 ? MINUS : '+') + term(Math.abs(p), 'x') + ' both sides}',
+        s < 0 ? genText(right.a, right.b, right.d) + '   {×(−1): a positive}' : null].filter(Boolean);
+    } else {
+      let a, b;
+      do { a = rnd(1, 5); b = rndNZ(5); } while (gcd(a, Math.abs(b)) !== 1 || Math.abs(b) === 1 && a === 1);
+      const d = rndNZ(9);
+      text = genText(a, b, d); html = text;
+      const m = Q(-a, b), c = Q(d, b);
+      truth = { shape: 'mc', m, c };
+      const fopt = (mm, cc, more) => ({ text: mcHTML(mm, cc), val: { shape: 'mc', m: mm, c: cc }, ...more });
+      opts = options([
+        fopt(m, c, { ok: true, why: 'Move ' + term(a, 'x') + ' across, then ÷ ' + br(b) + ' every term: ' + mcText(m, c) + '.' }),
+        fopt(Q(a, b), c, { trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' to the other side makes it ' + MINUS + term(a, 'x') + '.' }),
+        Math.abs(b) !== 1 && fopt(Q(-a), Q(d), { trap: 'not-divided', why: 'y must be on its own. Divide every term by ' + br(b) + '.' }),
+        fopt(Q(-b, a), c, { trap: 'b-over-a', why: 'Upside down. The gradient is the x-number divided by the y-number, with the sign changed.' }),
+        fopt(m, Q(-d, b), { trap: 'c-sign', why: 'The number stays on its side: it keeps its sign. Then ÷ ' + br(b) + '.' }),
+      ], sameForm);
+      work = [text, term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + '   {' + MINUS + term(a, 'x') + ' both sides}',
+        Math.abs(b) !== 1 || b === -1 ? mcText(m, c) + '   {÷ ' + br(b) + ' every term}' : null].filter(Boolean);
+    }
+    const qs = [{ id: dir, kind: 'form', title: dir === 'toGeneral' ? 'In general form? (ax + by = d, whole numbers, a positive)' : 'In gradient-intercept form? (y = mx + c)', truth, opts }];
+    return { level: 'form', stage, dir, text, html, work, qs, answer: work[work.length - 1].replace(/\s+\{.*\}$/, '') };
+  }
+
+  /* ================= ③ Intercepts ================= */
+
+  function interceptRound(stage = 1) {
+    let a, b, d;
+    for (;;) {
+      a = rnd(1, 5); b = rndNZ(5);
+      const l = (a * Math.abs(b)) / gcd(a, Math.abs(b));
+      d = l * rndNZ(3);
+      if (gcd(gcd(a, Math.abs(b)), Math.abs(d)) === 1 && Math.abs(d / a) <= 5 && Math.abs(d / b) <= 5 && a !== Math.abs(b)) break;
+    }
+    const X = d / a, Y = d / b, text = genText(a, b, d);
+    const popt = (p, more) => ({ text: pt(p), val: { x: Q(p.x), y: Q(p.y) }, ...more });
+    const xq = { id: 'xint', kind: 'point', title: 'x-intercept? (Where it crosses the x-axis: y = 0.)', truth: { x: Q(X), y: Q(0) }, opts: options([
+      popt({ x: X, y: 0 }, { ok: true, why: 'Cover the y-term: ' + term(a, 'x') + ' = ' + n(d) + ', so x = ' + n(X) + '.' }),
+      popt({ x: 0, y: X }, { trap: 'coords-swapped', why: 'On the x-axis y is 0, so the point is (' + n(X) + ', 0).' }),
+      popt({ x: Y, y: 0 }, { trap: 'intercepts-swapped', why: 'For the x-intercept cover the y-term, not the x-term.' }),
+      popt({ x: -X, y: 0 }, { trap: 'intercept-sign', why: 'Keep the signs: ' + n(d) + ' ÷ ' + br(a) + ' = ' + n(X) + '.' }),
+    ], (u, v) => samePoint(u, v)) };
+    const yq = { id: 'yint', kind: 'point', title: 'y-intercept? (Where it crosses the y-axis: x = 0.)', truth: { x: Q(0), y: Q(Y) }, opts: options([
+      popt({ x: 0, y: Y }, { ok: true, why: 'Cover the x-term: ' + term(b, 'y') + ' = ' + n(d) + ', so y = ' + n(Y) + '.' }),
+      popt({ x: Y, y: 0 }, { trap: 'coords-swapped', why: 'On the y-axis x is 0, so the point is (0, ' + n(Y) + ').' }),
+      popt({ x: 0, y: X }, { trap: 'intercepts-swapped', why: 'For the y-intercept cover the x-term, not the y-term.' }),
+      popt({ x: 0, y: -Y }, { trap: 'intercept-sign', why: 'Keep the sign of ' + term(b, 'y') + ': ' + n(d) + ' ÷ ' + br(b) + ' = ' + n(Y) + '.' }),
+    ], (u, v) => samePoint(u, v)) };
+    const qs = [xq, yq];
+    return { level: 'intercepts', stage, a, b, d, X, Y, text, qs, answer: '(' + n(X) + ', 0) and (0, ' + n(Y) + ')' };
+  }
+
+  /* ---------- the line question, shared by ④ to ⑦ ---------- */
+
+  /** Find c from a point, and the line, with her substitution mistakes as traps. */
+  function cQuestion(m, P, title) {
+    const c = L.sub(Q(P.y), L.mul(m, P.x));
+    return { id: 'c', kind: 'num', title: title || 'Put in (' + n(P.x) + ', ' + n(P.y) + '): ' + n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So c =',
+      truth: c, opts: options([
+        numOpt(c, { ok: true, why: 'c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + ' = ' + L.qText(c) + '.' }),
+        numOpt(L.add(Q(P.y), L.mul(m, P.x)), { trap: 'c-sign', why: 'Take ' + L.qText(L.mul(m, P.x)) + ' away from both sides: c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + '.' }),
+        numOpt(L.sub(Q(P.x), L.mul(m, P.y)), { trap: 'swapped-xy', why: 'x goes with x: put ' + n(P.x) + ' in for x and ' + n(P.y) + ' in for y.' }),
+        numOpt(P.y, { trap: 'c-is-y', why: 'c is where the line meets the y-axis, at x = 0. The point has x = ' + n(P.x) + '.' }),
+      ], sameNum) };
+  }
+  function lineQuestion(m, c, extra = [], title = 'The equation of the line?') {
+    const right = mcLine(m, c);
+    return { id: 'line', kind: 'line', title, truth: right, opts: options([
+      lineOpt(right, { ok: true, why: mcText(m, c) + '.' }),
+      ...extra,
+      !L.isZero(c) && !L.eq(m, c) && lineOpt(mcLine(c, m), { trap: 'm-c-swapped', why: 'm goes in front of x, c stands on its own: ' + mcText(m, c) + '.' }),
+      lineOpt(mcLine(L.mul(m, -1), c), { trap: 'gradient-sign', why: 'Keep the sign of the gradient: ' + L.qText(m) + '.' }),
+    ], sameLine) };
+  }
+
+  /* ================= ④ Line from m and a point ================= */
+
+  function pointRound(stage = 1) {
+    let m, P, c;
+    do {
+      m = slope(0.6);
+      P = { x: m.d * rndNZ(Math.floor(5 / m.d)), y: rnd(-5, 5) };
+      c = L.sub(Q(P.y), L.mul(m, P.x));
+    } while (!L.isInt(c) || Math.abs(L.num(c)) > 5 || L.isZero(c));
+    const cq = cQuestion(m, P);
+    const qs = [];
+    if (stage < 3) qs.push(cq);
+    qs.push(lineQuestion(m, c, cq.opts.filter((o) => !o.ok && o.trap !== 'c-is-y').map((o) => lineOpt(mcLine(m, o.val), { trap: o.trap, why: o.why }))));
+    return { level: 'point', stage, m, P, c, qs, answer: mcText(m, c),
+      statement: 'Find the equation of the line with gradient ' + L.qText(m) + ' through (' + n(P.x) + ', ' + n(P.y) + ').' };
+  }
+
+  /* ================= ⑤ Line from two points ================= */
+
+  function twoPoints(wholeShare = 0.5) {
+    for (;;) {
+      const m = slope(wholeShare), c = Q(rnd(-4, 4));
+      const A = latticeOn(m, c);
+      if (!A) continue;
+      const B = latticeOn(m, c, [A]);
+      if (!B || Math.abs(B.x - A.x) < 2 && L.isInt(m)) continue;
+      return B.x < A.x ? { m, c, A: B, B: A } : { m, c, A, B };
+    }
+  }
+
+  function gradientQuestion(A, B, m) {
+    const dx = B.x - A.x, dy = B.y - A.y;
+    return { id: 'grad', kind: 'gradient', title: 'Gradient? (y-step ÷ x-step)', truth: m, opts: options([
+      { text: gHTML(m), val: m, ok: true, why: 'y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.' },
+      { text: gHTML(L.div(Q(dx), Q(dy))), val: L.div(Q(dx), Q(dy)), trap: 'run-over-rise', why: 'Upside down. The y-step goes on top.' },
+      { text: gHTML(L.mul(m, -1)), val: L.mul(m, -1), trap: 'subtraction-order', why: 'Take away in the same order on top and bottom: (' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ') ÷ (' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ').' },
+    ], sameGradient) };
+  }
+
+  function twoRound(stage = 1) {
+    const { m, c, A, B } = twoPoints();
+    const qs = [];
+    if (stage < 3) qs.push(gradientQuestion(A, B, m));
+    if (stage === 1) qs.push(cQuestion(m, A.x === 0 ? B : A));            // at x = 0 there is nothing to work out
+    const flipped = L.div(Q(B.x - A.x), Q(B.y - A.y));
+    qs.push(lineQuestion(m, c, [
+      lineOpt(mcLine(m, L.add(Q(A.y), L.mul(m, A.x))), { trap: 'c-sign', why: 'c = y ' + MINUS + ' mx: ' + n(A.y) + ' ' + MINUS + ' ' + br(L.mul(m, A.x)) + ' = ' + L.qText(c) + '.' }),
+      lineOpt(mcLine(flipped, L.sub(Q(A.y), L.mul(flipped, A.x))), { trap: 'run-over-rise', why: 'Gradient = y-step ÷ x-step = ' + L.qText(m) + '. Then put a point in to find c.' }),
+    ]));
+    return { level: 'two', stage, m, c, A, B, qs, answer: mcText(m, c),
+      statement: 'Find the equation of the line through A(' + n(A.x) + ', ' + n(A.y) + ') and B(' + n(B.x) + ', ' + n(B.y) + ').' };
+  }
+
+  /* ================= ⑥ Line from a graph ================= */
+
+  function graphRound(stage = 1) {
+    const { m, c, A, B } = twoPoints(0.6);
+    const on = (p) => L.eq(L.add(L.mul(m, p.x), c), Q(p.y));
+    const popt = (p, more) => ({ text: pt(p), val: { x: Q(p.x), y: Q(p.y) }, ...more });
+    const near = [{ x: A.x + 1, y: A.y + Math.round(L.num(m)) }, { x: A.x, y: A.y + 1 }, { x: A.x + 1, y: A.y }, { x: B.x - 1, y: B.y }]
+      .filter((p) => !on(p));
+    const qs = [];
+    if (stage === 1) qs.push({ id: 'on', kind: 'onpoint', title: 'Read a point where the line goes exactly through a grid corner:', truth: { m, c }, opts: options([
+      popt(A, { ok: true, why: 'The line passes exactly through (' + n(A.x) + ', ' + n(A.y) + ').' }),
+      ...near.filter((p) => inside(p)).slice(0, 2).map((p) => popt(p, { trap: 'not-on-line', why: 'The line passes close to it, not through it. Pick points where the line crosses a grid corner exactly.' })),
+    ], samePoint) });
+    if (stage < 3) qs.push(gradientQuestion(A, B, m));
+    if (stage < 3) qs.push({ id: 'c', kind: 'num', title: 'y-intercept c? (Read where it crosses the y-axis.)', truth: c, opts: options([
+      numOpt(c, { ok: true, why: 'It crosses the y-axis at (0, ' + L.qText(c) + ').' }),
+      !L.isZero(m) && L.isInt(L.div(L.mul(c, -1), m)) && !L.isZero(c) && numOpt(L.div(L.mul(c, -1), m), { trap: 'x-intercept-read', why: 'That is where it crosses the x-axis. c is on the y-axis.' }),
+      !L.isZero(c) && numOpt(L.mul(c, -1), { trap: 'c-sign', why: 'Look again: it crosses ' + (L.sign(c) > 0 ? 'above' : 'below') + ' the x-axis.' }),
+      numOpt(L.add(c, 1), { trap: 'misread', why: 'Count the squares from 0 on the y-axis.' }),
+    ], sameNum) });
+    qs.push(lineQuestion(m, c));
+    return { level: 'graph', stage, m, c, A, B, qs, answer: mcText(m, c), statement: 'Find the equation of the line on the graph.' };
+  }
+
+  /* ================= ⑦ Parallel, perpendicular, bisector ================= */
+
+  function throughRound(stage = 1) {
+    const kind = pick(['perpendicular', 'perpendicular', 'parallel', 'bisector']);
+    const qs = [];
+    let w, P, c, text = '', A, B, M, g, a = 0, b = 0, d = 0;
+    if (kind === 'bisector') {
+      for (;;) {
+        M = { x: rnd(-3, 3), y: rnd(-3, 3) };
+        const dx = rndNZ(2), dy = rndNZ(2);
+        A = { x: M.x - dx, y: M.y - dy }; B = { x: M.x + dx, y: M.y + dy };
+        g = Q(dy, dx); w = C.perpendicular(g);
+        c = L.sub(Q(M.y), L.mul(w, M.x));
+        if (M.x !== 0 && L.isInt(c) && Math.abs(L.num(c)) <= 5 && inside(A) && inside(B)) break;
+      }
+      P = M;
+      if (stage < 3) qs.push({ id: 'mid', kind: 'point', title: 'First: the midpoint M of AB?', truth: { x: Q(M.x), y: Q(M.y) }, opts: options([
+        { text: pt(M), val: { x: Q(M.x), y: Q(M.y) }, ok: true, why: 'Halfway: ((' + n(A.x) + ' + ' + br(B.x) + ') ÷ 2, (' + n(A.y) + ' + ' + br(B.y) + ') ÷ 2) = ' + pt(M) + '.' },
+        { text: pt({ x: (B.x - A.x) / 2, y: (B.y - A.y) / 2 }), val: { x: Q(B.x - A.x, 2), y: Q(B.y - A.y, 2) }, trap: 'half-difference', why: 'Add the coordinates, then halve. Taking away gives half the step, not the middle.' },
+        { text: pt({ x: M.y, y: M.x }), val: { x: Q(M.y), y: Q(M.x) }, trap: 'coords-swapped', why: 'x first, then y: ' + pt(M) + '.' },
+        { text: pt({ x: A.x + B.x, y: A.y + B.y }), val: { x: Q(A.x + B.x), y: Q(A.y + B.y) }, trap: 'not-halved', why: 'Add, then halve: the middle is half of the sum.' },
+      ], samePoint) });
+      if (stage < 3) qs.push({ ...gradientQuestion(A, B, g), id: 'gradL', title: 'Next: the gradient of AB?' });
+    } else {
+      for (;;) {
+        w = slope(0.5);
+        g = kind === 'perpendicular' ? C.perpendicular(w) : w;
+        if (C.isUndef(g) || L.isZero(g)) continue;
+        P = { x: w.d * rndNZ(Math.floor(4 / w.d)), y: rnd(-4, 4) };
+        c = L.sub(Q(P.y), L.mul(w, P.x));
+        if (!L.isInt(c) || Math.abs(L.num(c)) > 5) continue;
+        // L: ax + by = d with gradient g = −a/b, not through P
+        a = Math.abs(g.n); b = g.n > 0 ? -g.d : g.d; d = rndNZ(9);
+        if (a * P.x + b * P.y !== d) break;
+      }
+      text = genText(a, b, d);
+      if (stage < 3) qs.push({ id: 'gradL', kind: 'gradient', title: 'First: the gradient of L?', truth: g, opts: options([
+        { text: gHTML(g), val: g, ok: true, why: 'y on its own: the gradient is ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.' },
+        { text: gHTML(Q(a, b)), val: Q(a, b), trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' across changes its sign: the gradient is ' + L.qText(g) + '.' },
+        { text: gHTML(Q(-b, a)), val: Q(-b, a), trap: 'b-over-a', why: 'Upside down: the x-number over the y-number, sign changed.' },
+      ], sameGradient) });
+    }
+    if (stage < 3) qs.push({ id: 'want', kind: 'gradient', title: 'So the new line has gradient…', truth: w,
+      opts: kind === 'parallel' ? T.parallelOptions(g) : T.perpOptions(g) });
+    if (stage === 1) qs.push(cQuestion(w, P));
+    const extra = [];
+    if (kind !== 'parallel') extra.push(lineOpt(mcLine(g, L.sub(Q(P.y), L.mul(g, P.x))), { trap: 'kept-L-numbers', why: 'That line has the old gradient ' + L.qText(g) + '. Perpendicular: flip it and change the sign.' }));
+    if (kind === 'bisector') extra.push(lineOpt(mcLine(w, L.sub(Q(A.y), L.mul(w, A.x))), { trap: 'not-through-midpoint', why: 'The bisector goes through the midpoint M ' + pt(M) + ', not through A.' }));
+    if (kind === 'parallel') extra.push(lineOpt(mcLine(w, L.div(Q(d), Q(b))), { trap: 'same-line', why: 'That is L itself. The new line goes through (' + n(P.x) + ', ' + n(P.y) + '): find its own c.' }));
+    qs.push(lineQuestion(w, c, extra));
+    const statement = kind === 'bisector'
+      ? 'A(' + n(A.x) + ', ' + n(A.y) + '), B(' + n(B.x) + ', ' + n(B.y) + '). Find the equation of the perpendicular bisector of AB.'
+      : 'Line L: ' + text + '. Find the equation of the line ' + kind + ' to L through (' + n(P.x) + ', ' + n(P.y) + ').';
+    return { level: 'through', stage, kind, w, g, P, c, A, B, M, a, b, d, text, qs, answer: mcText(w, c), statement };
+  }
+
+  /* ================= ⑧ Story lines ================= */
+
+  const STORIES = [
+    { id: 'tank', x: 't', y: 'V', sign: -1, start: () => 40 * rnd(5, 15), rate: () => rnd(4, 12),
+      say: (S, R) => 'A tank holds ' + S + ' litres of water. It drains at ' + R + ' litres per minute. V litres are left after t minutes.',
+      read: (t1, v1, t2, v2) => 'A tank is draining at a steady rate. After ' + t1 + ' minutes it holds ' + v1 + ' litres. After ' + t2 + ' minutes it holds ' + v2 + ' litres. V litres are left after t minutes.',
+      startWord: 'litres at the start', rateWord: 'litres per minute' },
+    { id: 'candle', x: 't', y: 'h', sign: -1, start: () => rnd(20, 30), rate: () => rnd(2, 3),
+      say: (S, R) => 'A candle is ' + S + ' cm tall. It burns down ' + R + ' cm every hour. h cm is its height after t hours.',
+      read: (t1, v1, t2, v2) => 'A candle burns down steadily. After ' + t1 + ' hours it is ' + v1 + ' cm tall. After ' + t2 + ' hours it is ' + v2 + ' cm tall. h cm is its height after t hours.',
+      startWord: 'cm at the start', rateWord: 'cm per hour' },
+    { id: 'taxi', x: 'd', y: 'C', sign: 1, start: () => rnd(3, 6), rate: () => rnd(2, 4),
+      say: (S, R) => 'A taxi costs $' + S + ' to start, plus $' + R + ' for every km. C dollars is the cost for d km.',
+      read: (t1, v1, t2, v2) => 'A taxi has a fixed start price and a price per km. ' + t1 + ' km costs $' + v1 + '. ' + t2 + ' km costs $' + v2 + '. C dollars is the cost for d km.',
+      startWord: 'dollars to start', rateWord: 'dollars per km' },
+    { id: 'plant', x: 'w', y: 'h', sign: 1, start: () => rnd(4, 12), rate: () => rnd(2, 5),
+      say: (S, R) => 'A plant is ' + S + ' cm tall. It grows ' + R + ' cm every week. h cm is its height after w weeks.',
+      read: (t1, v1, t2, v2) => 'A plant grows steadily. After ' + t1 + ' weeks it is ' + v1 + ' cm tall. After ' + t2 + ' weeks it is ' + v2 + ' cm tall. h cm is its height after w weeks.',
+      startWord: 'cm at the start', rateWord: 'cm per week' },
+  ];
+
+  /** y-letter = rate·x-letter + start, as an equation in the story's letters. */
+  const storyLine = (s, rate, start) => L.E({ [s.x]: rate, [s.y]: -1 }, -start);
+  const storyHTML = (s, e) => L.dispHTML(L.layoutFor(e, s.y, true));
+
+  function storyRound(stage = 1) {
+    const s = pick(STORIES);
+    const S = s.start(), rate = s.sign * s.rate();
+    const readings = stage === 3 || (stage === 2 && Math.random() < 0.5);
+    let t1 = 0, t2 = 0, v1 = 0, v2 = 0, text;
+    if (readings) {
+      t1 = rnd(1, 3); t2 = t1 + rnd(2, 4);
+      v1 = S + rate * t1; v2 = S + rate * t2;
+      text = s.read(t1, v1, t2, v2);
+    } else text = s.say(S, Math.abs(rate));
+    const startTraps = readings
+      ? [numOpt(v1, { trap: 'start-is-first-reading', why: 'That is after ' + t1 + '. At the start ' + s.x + ' = 0: go back ' + t1 + ' steps of ' + n(rate) + '.' })]
+      : [numOpt(S + rate, { trap: 'start-at-1', why: 'That is after 1. The start is at ' + s.x + ' = 0: ' + S + '.' })];
+    const rateTraps = [numOpt(-rate, { trap: 'rate-sign', why: rate < 0 ? 'It goes DOWN, so the rate is negative: ' + n(rate) + '.' : 'It goes UP, so the rate is positive: ' + n(rate) + '.' })];
+    if (readings && t2 - t1 > 1) rateTraps.push(numOpt(v2 - v1, { trap: 'rate-not-divided', why: 'That change took ' + (t2 - t1) + ' steps. Divide: ' + n(v2 - v1) + ' ÷ ' + (t2 - t1) + ' = ' + n(rate) + ' each.' }));
+    const qs = [
+      { id: 'start', kind: 'num', title: 'Start value? (' + s.startWord + ', when ' + s.x + ' = 0: this is c)', truth: Q(S), opts: options([numOpt(S, { ok: true, why: 'At ' + s.x + ' = 0 it is ' + S + '. That is c.' }), ...startTraps], sameNum) },
+      { id: 'rate', kind: 'num', title: 'Rate? (' + s.rateWord + ', with its sign: this is m)', truth: Q(rate), opts: options([numOpt(rate, { ok: true, why: (rate < 0 ? 'Going down ' : 'Going up ') + Math.abs(rate) + ' each time: m = ' + n(rate) + '.' }), ...rateTraps], sameNum) },
+    ];
+    if (stage === 3) qs.length = 0;
+    const right = storyLine(s, rate, S);
+    const lopt = (e, more) => ({ text: storyHTML(s, e), val: e, ...more });
+    qs.push({ id: 'line', kind: 'line', title: 'The equation?', truth: right, opts: options([
+      lopt(right, { ok: true, why: s.y + ' = start + rate × ' + s.x + '.' }),
+      lopt(storyLine(s, -rate, S), { trap: 'rate-sign', why: rate < 0 ? 'It goes down, so the ' + s.x + '-term is negative.' : 'It goes up, so the ' + s.x + '-term is positive.' }),
+      lopt(storyLine(s, S, rate), { trap: 'm-c-swapped', why: 'The rate goes with ' + s.x + '. The start value stands on its own.' }),
+      lopt(storyLine(s, rate, readings ? v1 : S + rate), { trap: readings ? 'start-is-first-reading' : 'start-at-1', why: 'The number on its own is the value at ' + s.x + ' = 0: ' + S + '.' }),
+    ], sameLine) });
+    return { level: 'story', stage, story: s.id, x: s.x, y: s.y, S, rate, readings, t1, t2, v1, v2, text, qs,
+      answer: s.y + ' = ' + S + (rate < 0 ? ' ' + MINUS + ' ' : ' + ') + term(Math.abs(rate), s.x) };
+  }
+
+  /* ================= Find the mistake ================= */
+
+  /** Each line: { text, op, args, claim }. Exactly one line does not follow; later lines build on it. */
+  function mistakeRound() {
+    const topic = pick(['point', 'general']);
+    let lines, title, err;
+    if (topic === 'point') {
+      let m, P;
+      do { m = rndNZ(4); P = { x: rndNZ(4), y: rnd(-5, 5) }; } while (P.y - m * P.x === P.y + m * P.x);
+      err = pick(['times-sign', 'c-sign', 'final-swapped']);
+      const p1 = err === 'times-sign' ? -m * P.x : m * P.x;
+      const c1 = err === 'c-sign' ? P.y + p1 : P.y - p1;
+      if (err === 'final-swapped' && (c1 === m || c1 === 0)) return mistakeRound();
+      title = 'Find the equation of the line with gradient ' + n(m) + ' through (' + n(P.x) + ', ' + n(P.y) + ').';
+      const fm = err === 'final-swapped' ? c1 : m, fc = err === 'final-swapped' ? m : c1;
+      lines = [
+        { text: n(m) + ' × ' + br(P.x) + ' = ' + n(p1), op: 'mul', args: [m, P.x], claim: p1 },
+        { text: 'c = ' + n(P.y) + ' ' + MINUS + ' ' + br(p1) + ' = ' + n(c1), op: 'sub', args: [P.y, p1], claim: c1 },
+        { text: mcText(fm, fc), op: 'final', args: [m, c1], claim: [fm, fc] },
+      ];
+    } else {
+      let p, q, c;
+      do { p = rndNZ(5); q = rnd(2, 4); c = rndNZ(4); } while (gcd(Math.abs(p), q) !== 1);
+      err = pick(p < 0 ? ['fraction-one-term', 'rearrange-sign'] : ['fraction-one-term', 'rearrange-sign', 'sign-kept']);
+      title = 'Write ' + mcText(Q(p, q), c) + ' in general form.';
+      const k1 = err === 'fraction-one-term' ? c : q * c;
+      const a2 = err === 'rearrange-sign' ? p : -p;
+      lines = [
+        { text: q + 'y = ' + term(p, 'x') + thenNum(k1) + '   {×' + q + '}', op: 'mul', args: [c, q], claim: k1 },
+        { text: genText(a2, q, k1), op: 'neg', args: [p], claim: a2 },
+      ];
+      if (a2 < 0) {
+        const k3 = err === 'sign-kept' ? k1 : -k1;
+        lines.push({ text: genText(-a2, -q, k3) + '   {×(−1)}', op: 'neg', args: [k1], claim: k3 });
+      } else if (err === 'sign-kept') return mistakeRound();
+    }
+    return { topic, err, title, lines };
+  }
+
+  /** Does this line follow from its own inputs? (The app needs it; the checker recomputes it.) */
+  function lineRight(l) {
+    const [a, b] = l.args;
+    switch (l.op) {
+      case 'mul': return l.claim === a * b;
+      case 'sub': return l.claim === a - b;
+      case 'neg': return l.claim === -a;
+      case 'final': return l.claim[0] === a && l.claim[1] === b;
+      default: return false;
+    }
+  }
+
+  const ROUNDS = { read: readRound, form: formRound, intercepts: interceptRound, point: pointRound, two: twoRound, graph: graphRound, through: throughRound, story: storyRound };
+
+  return { ROUNDS, mistakeRound, lineRight, mcText, mcHTML, genText, general, term, STORIES };
+})();

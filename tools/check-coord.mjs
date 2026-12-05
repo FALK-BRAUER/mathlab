@@ -1,6 +1,6 @@
 /**
- * Check of the coordinate-geometry chapter: shared/coord.js and shared/turn.js, every round
- * of Point Lab and of Turn It.
+ * Check of the coordinate-geometry chapter: shared/coord.js, turn.js and writer.js, every round
+ * of Point Lab, Turn It and Line Writer.
  *
  *   node tools/check-coord.mjs [samples]
  *
@@ -22,8 +22,8 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, '..', 'shared', f), 'utf8');
-const { Coord: C, Linear: L, Turn: T } = new Function(
-  src('engine.js') + '\n' + src('linear.js') + '\n' + src('coord.js') + '\n' + src('turn.js') + '\nreturn { MathLab, Linear, Coord, Turn };',
+const { Coord: C, Linear: L, Turn: T, Writer: W } = new Function(
+  ['engine.js', 'linear.js', 'coord.js', 'turn.js', 'writer.js'].map(src).join('\n') + '\nreturn { MathLab, Linear, Coord, Turn, Writer };',
 )();
 
 const N = Number(process.argv[2] || 400);
@@ -122,6 +122,80 @@ function truthOf(r, q) {
   }
 }
 
+/** Line Writer. Equations are read back from the text she sees, through the parser, then floats. */
+function fromText(text) {
+  const e = L.parseEquation(text.replace(/<[^>]+>/g, ''));
+  if (!e) throw new Error('cannot read back: ' + text);
+  return { a: f(e.co.x || 0), b: f(e.co.y || 0), d: f(e.k) };
+}
+/** Smallest whole a, b, d with the same line, a positive (a search, not the library's normal()). */
+function wholeForm({ a, b, d }) {
+  for (let k = 1; k <= 1000; k++) {
+    const v = [a * k, b * k, d * k];
+    if (!v.every((x) => close(x, Math.round(x)))) continue;
+    let [A, B, D] = v.map(Math.round);
+    let g = 0;
+    for (const x of [A, B, D]) { let y = Math.abs(x), z = g; while (y) [z, y] = [y, z % y]; g = z; }
+    [A, B, D] = [A / g, B / g, D / g];
+    if (A < 0 || (A === 0 && B < 0)) [A, B, D] = [-A, -B, -D];
+    return { shape: 'general', a: A, b: B, d: D };
+  }
+  throw new Error('no whole form');
+}
+const through = (P, m, x = 'x', y = 'y') => ({ pts: [{ [x]: P.x, [y]: P.y }, { [x]: P.x + 1, [y]: P.y + m }] });
+function writerTruth(r, q) {
+  switch (r.level) {
+    case 'read': {
+      const { a, b, d } = fromText(r.text);
+      if (q.id === 'm') return -a / b;
+      if (q.id === 'c') return d / b;
+      return r.change === 'c' ? 'slides' : 'turns';
+    }
+    case 'form': {
+      const l = fromText(r.text);
+      return q.id === 'toGeneral' ? wholeForm(l) : { shape: 'mc', m: -l.a / l.b, c: l.d / l.b };
+    }
+    case 'intercepts': {
+      const { a, b, d } = fromText(r.text);
+      return q.id === 'xint' ? { x: d / a, y: 0 } : { x: 0, y: d / b };
+    }
+    case 'point': {
+      const m = f(r.m);
+      return q.id === 'c' ? r.P.y - m * r.P.x : through(r.P, m);
+    }
+    case 'two': case 'graph': {
+      const m = (r.B.y - r.A.y) / (r.B.x - r.A.x);
+      if (q.id === 'grad') return m;
+      if (q.id === 'c') return r.A.y - m * r.A.x;
+      return { pts: [{ x: r.A.x, y: r.A.y }, { x: r.B.x, y: r.B.y }] };
+    }
+    case 'through': {
+      let g, P;
+      if (r.kind === 'bisector') {
+        P = { x: (r.A.x + r.B.x) / 2, y: (r.A.y + r.B.y) / 2 };
+        g = (r.B.y - r.A.y) / (r.B.x - r.A.x);
+        if (q.id === 'mid') return P;
+      } else {
+        const l = fromText(r.text);
+        g = -l.a / l.b; P = r.P;
+      }
+      const w = r.kind === 'parallel' ? g : -1 / g;
+      if (q.id === 'gradL') return g;
+      if (q.id === 'want') return w;
+      if (q.id === 'c') return P.y - w * P.x;
+      return through(P, w);
+    }
+    case 'story': {
+      const rate = r.readings ? (r.v2 - r.v1) / (r.t2 - r.t1) : r.rate;
+      const start = r.readings ? r.v1 - rate * r.t1 : r.S;
+      if (q.id === 'start') return start;
+      if (q.id === 'rate') return rate;
+      return { pts: [{ [r.x]: 0, [r.y]: start }, { [r.x]: 1, [r.y]: start + rate }] };
+    }
+    default: throw new Error('no independent truth for ' + r.level + ':' + q.id);
+  }
+}
+
 /** Turn It. A quarter turn by the rotation matrix, not by "flip and change the sign". */
 const slope = (dx, dy) => (dx === 0 ? 'undef' : dy / dx);
 const perpOf = (g) => (g === 'undef' ? 0 : g === 0 ? 'undef' : -1 / g);
@@ -150,13 +224,28 @@ function turnTruth(r, q) {
     case 'check:g2': return -r.a2 / r.b2;
     case 'check:product': return (-r.a1 / r.b1) * (-r.a2 / r.b2);
     case 'check:verdict': return r.a1 * r.a2 + r.b1 * r.b2 === 0 ? 'perpendicular' : r.a1 * r.b2 === r.a2 * r.b1 ? 'parallel' : 'neither';
-    default: throw new Error('no independent truth for ' + r.level + ':' + q.id);
+    default: return writerTruth(r, q);
   }
 }
 
 /** Does an option's value equal the truth? Own comparison per kind, floats only. */
 function same(kind, val, truth) {
   if (kind === 'tag') return val === truth;
+  if (kind === 'onpoint') {                                         // the point lies on the line through A and B
+    const [P0, P1] = truth.pts;
+    return close((P1.x - P0.x) * (f(val.y) - P0.y) - (P1.y - P0.y) * (f(val.x) - P0.x), 0);
+  }
+  if (kind === 'line') {                                            // both truth points satisfy it, and it is a real line
+    const vars = Object.keys(truth.pts[0]);
+    if (Object.keys(val.co).some((v) => !vars.includes(v) && f(val.co[v]) !== 0)) return false;
+    if (vars.every((v) => !val.co[v] || f(val.co[v]) === 0)) return false;
+    return truth.pts.every((p) => close(vars.reduce((acc, v) => acc + (val.co[v] ? f(val.co[v]) : 0) * p[v], 0), f(val.k)));
+  }
+  if (kind === 'form') {
+    if (val.shape !== truth.shape) return false;
+    return truth.shape === 'general' ? val.a === truth.a && val.b === truth.b && val.d === truth.d
+      : close(f(val.m), truth.m) && close(f(val.c), truth.c);
+  }
   if (kind === 'point') return close(f(val.x), truth.x) && close(f(val.y), truth.y);
   if (kind === 'gradient') return truth === 'undef' ? !!val.undef : !val.undef && close(f(val), truth);
   return close(f(val), truth);                                    // num and surd (as squares)
@@ -169,8 +258,8 @@ function gradientWith(r, a) {
   return B.x === A.x ? NaN : (B.y - A.y) / (B.x - A.x);
 }
 
-const turnTrapsSeen = new Set();
-for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen]]) for (const [level, make] of Object.entries(rounds)) {
+const turnTrapsSeen = new Set(), writerTrapsSeen = new Set();
+for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], [W.ROUNDS, writerTrapsSeen]]) for (const [level, make] of Object.entries(rounds)) {
   for (const stage of [1, 2, 3]) {
     for (let i = 0; i < N; i++) {
       const where = `${level} stage ${stage}`;
@@ -179,6 +268,7 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen]])
       ok(r.qs.length > 0, where, 'no questions');
       if (r.A) ok(!(r.A.x === r.B.x && r.A.y === r.B.y), where, 'A and B are the same point');
       if (r.P && r.dx !== undefined && level === 'parallel') ok(onGrid({ x: r.P.x + r.dx, y: r.P.y + r.dy }), where, 'the parallel step leaves the grid');
+      if (level === 'through' && r.kind === 'parallel') { const l = fromText(r.text); ok(!close(l.a * r.P.x + l.b * r.P.y, l.d), where, 'P is on L: the parallel line would be L itself'); }
       if (level === 'parallel') ok((r.P.x - r.A.x) * r.dy !== (r.P.y - r.A.y) * r.dx, where, 'P is on L: the parallel line would be L itself');
       if (level === 'check' && r.truth === 'parallel') ok(r.d2 * r.a1 !== r.d1 * r.a2, where, 'the two parallel lines are the same line');
       for (const p of [r.A, r.B, r.C, r.M, r.goal, r.P, r.T].filter(Boolean)) ok(onGrid(p), where, 'point off the grid ' + JSON.stringify(p));
@@ -251,6 +341,26 @@ for (let i = 0; i < N * 3; i++) {
   ok(r.lines.filter((l) => !T.lineRight(l)).length === 1, `turn mistake ${r.topic}`, 'Turn.lineRight disagrees on which line is wrong');
 }
 
+for (let i = 0; i < N * 3; i++) {
+  const r = W.mistakeRound();
+  const wrong = r.lines.filter((l) => {
+    const [a, b] = l.args;
+    switch (l.op) {                                                  // recomputed here, plain numbers
+      case 'mul': return l.claim !== a * b;
+      case 'sub': return l.claim !== a - b;
+      case 'neg': return l.claim !== -a;
+      case 'final': return !(l.claim[0] === a && l.claim[1] === b);
+      default: return true;
+    }
+  });
+  ok(wrong.length === 1, `writer mistake ${r.topic}`, `${wrong.length} wrong lines in: ${r.title} | ${r.lines.map((l) => l.text).join(' | ')}`);
+  ok(r.lines.filter((l) => !W.lineRight(l)).length === 1, `writer mistake ${r.topic}`, 'Writer.lineRight disagrees on which line is wrong');
+  for (const l of r.lines) if (l.op === 'final') {                  // the text must say what the line claims
+    const e = L.parseEquation(l.text);
+    ok(e && close(-f(e.co.x || 0) / f(e.co.y), l.claim[0]) && close(f(e.k) / f(e.co.y), l.claim[1]), `writer mistake ${r.topic}`, 'final line text does not match its claim: ' + l.text);
+  }
+}
+
 /* ---------------- every named trap must be reachable ---------------- */
 
 const EXPECTED = ['across-up-swapped', 'added-coords', 'counted-dots', 'added-legs', 'forgot-root', 'root-of-legs',
@@ -274,6 +384,16 @@ const EXPECTED_TURN = ['same-gradient', 'sign-only', 'flip-only', 'parallel-sign
   'direction-guess', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
 for (const t of EXPECTED_TURN) ok(turnTrapsSeen.has(t), 'turn traps', `trap "${t}" never offered`);
 for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap "${t}" offered but not on the list here`);
+
+const EXPECTED_WRITER = ['first-number', 'c-is-m', 'bracket-not-expanded', 'zero-c-as-1', 'not-divided', 'gradient-sign', 'c-sign',
+  'm-slides', 'c-turns', 'fraction-one-term', 'x-negative', 'rearrange-sign', 'b-over-a',
+  'coords-swapped', 'intercepts-swapped', 'intercept-sign', 'swapped-xy', 'c-is-y', 'm-c-swapped',
+  'run-over-rise', 'subtraction-order', 'not-on-line', 'x-intercept-read', 'misread',
+  'half-difference', 'not-halved', 'kept-L-numbers', 'not-through-midpoint', 'same-line',
+  'same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
+  'start-at-1', 'start-is-first-reading', 'rate-sign', 'rate-not-divided'];
+for (const t of EXPECTED_WRITER) ok(writerTrapsSeen.has(t), 'writer traps', `trap "${t}" never offered`);
+for (const t of writerTrapsSeen) ok(EXPECTED_WRITER.includes(t), 'writer traps', `trap "${t}" offered but not on the list here`);
 
 if (failures.length) {
   console.log(failures.join('\n'));

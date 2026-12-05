@@ -14,7 +14,7 @@ const Chapters = (() => {
     { id: 'B', title: 'B · Simultaneous equations',
       apps: ['line-lab', 'crossing', 'two-equations', 'story-solver'] },
     { id: 'C', title: 'C · Coordinate geometry',
-      apps: ['point-lab', 'turn-it', 'line-lab'] },
+      apps: ['point-lab', 'turn-it', 'line-writer', 'line-lab'] },
   ];
   const current = 'C';
   /** Apps that span every chapter: shown above the headings. */
