@@ -204,7 +204,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     // a typed field marked wrong), never from the marks, so a picture that forgets to draw her answer shows up here.
     const stageEl = () => document.querySelector('[data-stage]');
     // apps that draw her answer on the picture (Grid.mark). An app joins this list when it is wired; the others are not asked yet.
-    const DRAWS = ['point-lab', 'turn-it'].some((a) => location.pathname.endsWith('/' + a + '.html'));
+    const DRAWS = ['point-lab', 'turn-it', 'rule-finder'].some((a) => location.pathname.endsWith('/' + a + '.html'));
     const typedDrawable = (v) => /^-?\d+(\/\d+)?$/.test(v) && Math.abs(eval(v)) <= 6;
     const missSig = () => {
       const st = stageEl();

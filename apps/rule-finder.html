@@ -20,7 +20,7 @@
 <script src="../shared/linear.js?v=f5fd35e2"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
 <script src="../shared/coord.js?v=d7daf74c"></script>
-<script src="../shared/rules.js?v=68eca58e"></script>
+<script src="../shared/rules.js?v=8e796336"></script>
 <script>
 /*
  * Rule Finder — chapter C, Criterion B investigations (the school's practice tasks 1 and 2):
@@ -74,29 +74,38 @@ MathLab.app('rule-finder', {
     };
   }
 
-  function ask(host, q, done) {
-    choice(host, {
+  /**
+   * One question as a choice. With a picture context `P` (see roundPicture) every wrong option she picks is drawn on the
+   * picture, dashed and numbered, and the right one joins them when she has it.
+   */
+  function ask(host, q, done, P) {
+    const entry = P && P.begin(q);
+    const h = choice(host, {
       title: q.title,
-      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap, draw: P ? P.drawOf(q, o) : undefined })),
+      onMiss: P ? (opt) => P.yours(entry, opt.draw) : undefined,
       onDone: (m) => done(m),
     });
+    // the moment she picks the right one (the engine has marked it "hit"), the right answer joins hers on the picture
+    if (P) h.box.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => { if (b.classList.contains('hit')) P.right(entry); }));
   }
   /** Questions one after the other; `after` draws what the answer showed. A `free` guess never costs the round. */
-  function chain(host, steps, done, onStep, misses = 0) {
+  function chain(host, steps, done, onStep, P, misses = 0) {
     if (!steps.length) { done(misses); return; }
     const [first, ...rest] = steps;
-    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, onStep, misses + (first.free ? 0 : m)); };
+    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, onStep, P, misses + (first.free ? 0 : m)); };
     if (onStep) onStep(first.q);
-    if (first.typed) { typeRule(host, first.typed, first.q, next); return; }
-    ask(host, first.q, next);
+    if (first.typed) { typeRule(host, first.typed, first.q, next, P); return; }
+    ask(host, first.q, next, P);
   }
 
   /**
    * Stage 3: she types the rule. It is tested on the awkward cases first; the first case that
    * breaks it is shown to her. Any way of writing the same rule counts. A known mistake is named.
    */
-  function typeRule(host, r, q, done) {
+  function typeRule(host, r, q, done, P) {
     const ty = r.typed;
+    const entry = P && P.begin(q);
     const cases = r.inv === 1 ? R.PQ_CASES : R.AB_CASES;
     const same = (text, truth) => (ty.judge === 'line' ? R.judgeLine(text, truth, cases) : R.judgeExpr(text, truth, cases)).ok;
     let misses = 0;
@@ -105,12 +114,15 @@ MathLab.app('rule-finder', {
       keys: [...ty.keys, ...(ty.judge === 'expr' ? ['²'] : [])],
       onSubmit({ e }) {
         const j = R.judge(r, e);
-        if (j.ok) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + j.say, right: ['e'] }; }
+        if (j.ok) { if (P) P.right(entry); setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + j.say, right: ['e'] }; }
         if (j.unread) return { ok: false, why: j.say, wrong: ['e'] };
         misses++;
         const t = q.opts.find((o) => !o.ok && same(e, o.val));
         if (t) MathLab.note('trap', { trap: t.trap });
+        // her rule, drawn for the case on the picture: a named trap from its data, any other rule from its own words
+        if (P) P.yours(entry, t ? P.drawOf(q, t) : P.drawOf(q, { val: e, text: e }));
         if (misses >= 2) {
+          if (P) P.right(entry);
           setTimeout(() => done(1), 0);
           return { ok: false, lock: true, why: j.say + ' The rule: ' + q.truth + '.', wrong: ['e'] };
         }
@@ -121,10 +133,15 @@ MathLab.app('rule-finder', {
 
   /* ---------- pictures ---------- */
 
+  /** The empty window for triangle O, A(p, 0), B(0, q): 0 to 12, or 0 to 18 for a big one. */
+  function triangleGrid(host, c) {
+    // her own cases stop at 16; the stage-3 check case can be as big as 30 and 48, and B must stay on the picture
+    const big = Math.max(c.p, c.q);
+    const [top, step, every] = big <= 10 ? [12, 1, 2] : big <= 16 ? [18, 2, 1] : big <= 28 ? [30, 5, 1] : [50, 10, 1];
+    return Grid.create(host, { xMin: 0, xMax: top, yMin: 0, yMax: top, xStep: step, yStep: step, labelEvery: every, firstQuadrant: true });
+  }
   /** Triangle O, A(p, 0), B(0, q) with M and OM. */
-  function drawTriangle(host, c, { colour, steps }) {
-    const top = Math.max(c.p, c.q) <= 10 ? 12 : 18;
-    const grid = Grid.create(host, { xMin: 0, xMax: top, yMin: 0, yMax: top, xStep: top > 12 ? 2 : 1, yStep: top > 12 ? 2 : 1, labelEvery: top > 12 ? 1 : 2, firstQuadrant: true });
+  function paintTriangle(grid, c, { colour, steps }) {
     const O = { x: 0, y: 0 }, A = { x: c.p, y: 0 }, B = { x: 0, y: c.q }, M = { x: c.p / 2, y: c.q / 2 };
     Grid.arrow(grid, O, A, { head: false });
     Grid.arrow(grid, O, B, { head: false });
@@ -135,7 +152,6 @@ MathLab.app('rule-finder', {
     grid.point(c.p, 0, { cls: 'given', label: 'A' });
     grid.point(0, c.q, { cls: 'given', label: 'B' });
     grid.point(M.x, M.y, { cls: 'hot', label: 'M' });
-    return grid;
   }
 
   /** Does ax + by = d show on the ±6 grid at all? */
@@ -145,8 +161,7 @@ MathLab.app('rule-finder', {
     return Math.min(y1, y2) <= 5.8 && Math.max(y1, y2) >= -5.8;
   }
   /** L (ax + by = d) and P through (h, k), with the right angle where they cross. */
-  function drawPartners(host, c, { colour }) {
-    const grid = Grid.create(host, {});
+  function paintPartners(grid, c, { colour }) {
     const h = c.h || 0, k = c.k || 0, K = c.b * h - c.a * k;
     if (shows(c.a, c.b, c.d)) {
       Grid.line(grid, c.b ? { x: 0, y: c.d / c.b } : { x: c.d / c.a, y: 0 }, c.b, -c.a);
@@ -162,7 +177,137 @@ MathLab.app('rule-finder', {
       Grid.rightAngle(grid, X, { x: X.x + c.b, y: X.y - c.a }, { x: X.x + c.a, y: X.y + c.b });
     }
     grid.point(h, k, { cls: 'hot', label: c.h === undefined ? 'O' : '(' + n(h) + ', ' + n(k) + ')' });
-    return grid;
+  }
+
+  /* ---------- her answer on the picture ----------
+     A wrong answer is drawn dashed ("yours", numbered when she has given several), the right one joins it solid, with the
+     drawings built in shared/rules.js?v=8e796336 (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
+     (Grid.cover) and appears when the round is over with every answer on it (Grid.reveal), the page no longer sticky. */
+
+  const isStd = (grid) => grid.opts.xMin === -6 && grid.opts.xMax === 6 && grid.opts.yMin === -6 && grid.opts.yMax === 6;
+  const sayYours = (tried, d, i) => (tried.length > 1 && d.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours');
+
+  /**
+   * Grid.mark keeps every answer inside a +-6 window (its clip constants), so on the triangle's own window (0 to 12 or 18)
+   * it would call a point at 8 "off the grid". There the same marks are drawn here with Grid.arrow and Grid.label: same
+   * classes, same data-mark, so Grid.clearMarks and settle() treat them like the shared ones.
+   */
+  function markIn(grid, spec, { as = 'yours', label } = {}) {
+    if (!spec) return null;
+    if (isStd(grid)) return Grid.mark(grid, spec, { as, label });
+    const o = grid.opts, word = label === undefined ? (as === 'yours' ? 'yours' : 'right') : label, cls = as === 'yours' ? 'yours' : 'truth';
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'g-mark g-mark-' + as);
+    g.dataset.mark = as;
+    grid.layers.lines.appendChild(g);
+    const clip = (P, Q) => {                                  // the part of PQ inside the window
+      let t0 = 0, t1 = 1;
+      for (const [p, d, lo, hi] of [[P.x, Q.x - P.x, o.xMin, o.xMax], [P.y, Q.y - P.y, o.yMin, o.yMax]]) {
+        if (!d) { if (p < lo || p > hi) return null; continue; }
+        const a = (lo - p) / d, b = (hi - p) / d;
+        t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      }
+      return t0 <= t1 ? [{ x: P.x + t0 * (Q.x - P.x), y: P.y + t0 * (Q.y - P.y) }, { x: P.x + t1 * (Q.x - P.x), y: P.y + t1 * (Q.y - P.y) }] : null;
+    };
+    const off = (p) => {
+      const x = Math.min(Math.max(p.x, o.xMin + 1), o.xMax - 1), y = Math.min(Math.max(p.y, o.yMin + 1), o.yMax - 1);
+      Grid.label(grid, x, y, (word ? word + ': ' : '') + 'off the grid', { cls, parent: g, anchor: x > (o.xMin + o.xMax) / 2 ? 'end' : 'start' });
+    };
+    if (spec.kind === 'segment') {
+      const c = clip(spec.from, spec.to);
+      if (!c) off(spec.to);
+      else Grid.arrow(grid, c[0], c[1], { cls, head: false, dashed: as === 'yours', text: word, parent: g });
+    } else if (spec.kind === 'line') {
+      const far = 1e3, P = spec.through;
+      const c = clip({ x: P.x - far * spec.dx, y: P.y - far * spec.dy }, { x: P.x + far * spec.dx, y: P.y + far * spec.dy });
+      if (!c) off(P);
+      else {
+        Grid.arrow(grid, c[0], c[1], { cls, head: false, dashed: as === 'yours', parent: g });
+        if (word) {
+          const [A, B] = c[0].y > c[1].y || (c[0].y === c[1].y && c[0].x > c[1].x) ? [c[1], c[0]] : [c[0], c[1]];
+          Grid.label(grid, A.x + (B.x - A.x) * 0.84, A.y + (B.y - A.y) * 0.84, word, { cls, dx: 10, dy: -8, anchor: 'start', parent: g });
+        }
+      }
+    } else if (spec.kind === 'tag') {
+      Grid.label(grid, spec.at.x, spec.at.y, (word ? word + ': ' : '') + spec.text, { cls, parent: g });
+    }
+    grid.settle();
+    return g;
+  }
+  /** Her wrong answers (dashed, numbered) and the right one next to them. */
+  function compareIn(grid, { yours, right, rightLabel }) {
+    Grid.clearMarks(grid);
+    const tried = yours ? [].concat(yours) : [];
+    tried.forEach((y, i) => markIn(grid, y, { as: 'yours', label: sayYours(tried, y, i) }));
+    if (right) markIn(grid, right, { as: 'right', label: rightLabel !== undefined ? rightLabel : tried.length ? 'right' : 'yours: right' });
+  }
+
+  /**
+   * The picture of one explore round, and the book-keeping of what she answered on it.
+   * stage 1 and 2: a new grid for every case she builds (sticky at the top of the card, her answers drawn as she gives them);
+   * stage 3: one grid for the check case, covered while she thinks, revealed with everything on it when the round is over.
+   * It returns the context ask() and typeRule() draw through.
+   */
+  function roundPicture(stage, stg, r) {
+    const host = div(stage, '');
+    host.style.display = 'contents';                           // the grid sticks to the card, not to this wrapper
+    const P = { grid: null, c: null, ledger: [], shown: false };
+    P.show = (c, opts) => {
+      host.innerHTML = '';
+      P.c = c; P.ledger = [];
+      const grid = P.grid = r.inv === 1 ? triangleGrid(host, c) : Grid.create(host, {});
+      P.paint = (g) => (r.inv === 1 ? paintTriangle(g, c, opts) : paintPartners(g, c, opts));
+      Grid.sticky(grid, { scroll: stg < 3 && !P.shown });
+      P.shown = true;
+      if (stg === 3) Grid.cover(grid); else P.paint(grid);
+    };
+    P.drawOf = (q, o) => (q.drawFor ? q.drawFor(o, P.c) : o.draw);
+    /** A new question: the old comparison goes. */
+    P.begin = (q) => {
+      const right = P.drawOf(q, q.opts.find((o) => o.ok));
+      const entry = { q, right, tried: [] };
+      P.ledger.push(entry);
+      if (!Grid.isCovered(P.grid)) Grid.clearMarks(P.grid);
+      return entry;
+    };
+    /** Her wrong answer: dashed on the picture (at stage 3 only noted: the picture is hidden). */
+    P.yours = (entry, spec) => {
+      if (!spec) return;
+      if (!entry.tried.some((d) => Grid.sameDraw(d, spec))) entry.tried.push(spec);   // every wrong answer she gave to this question
+      if (Grid.isCovered(P.grid)) return;
+      Grid.clearMarks(P.grid, 'yours');
+      entry.tried.forEach((d, i) => markIn(P.grid, d, { as: 'yours', label: sayYours(entry.tried, d, i) }));
+    };
+    /** She has the right answer: it joins hers on the picture. */
+    P.right = (entry) => {
+      if (Grid.isCovered(P.grid) || !entry.tried.length || !entry.right) return;
+      compareIn(P.grid, { yours: entry.tried, right: entry.right });
+    };
+    /** Stage 3, round over: the picture appears, with every answer of the round on it. */
+    P.reveal = () => {
+      if (stg !== 3 || !Grid.isCovered(P.grid)) return;
+      const shown = P.grid;
+      Grid.reveal(shown, (g) => {
+        P.paint(g);
+        // questions that share a right answer are drawn once, with every wrong answer given to any of them
+        const groups = [];
+        for (const e of P.ledger) {
+          if (!e.right) continue;
+          let grp = groups.find((x) => Grid.sameDraw(x.right, e.right));
+          if (!grp) groups.push(grp = { right: e.right, tried: [] });
+          for (const d of e.tried) if (!grp.tried.some((t) => Grid.sameDraw(t, d))) grp.tried.push(d);
+        }
+        const all = groups.flatMap((x) => x.tried);
+        let i = 0;
+        for (const grp of groups) {
+          for (const d of grp.tried) markIn(g, d, { as: 'yours', label: all.length > 1 && d.kind !== 'tag' ? 'yours ' + (++i) : 'yours' });
+          markIn(g, grp.right, { as: 'right', label: grp.tried.length ? 'right' : 'yours: right' });
+        }
+      });
+      // the engine then scrolls the feedback into view; once it has, bring the picture back to the top
+      setTimeout(() => { if (shown === P.grid) shown.wrap.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 700);
+    };
+    return P;
   }
 
   /* ---------- the investigation levels ---------- */
@@ -190,7 +335,7 @@ MathLab.app('rule-finder', {
         solution: rule.truth,
         stuck: help.stuck,
         mount(stage, submit) {
-          const pic = div(stage, '');
+          const P = roundPicture(stage, stg, r);
           const wrap = div(stage, '<table class="rule-table"><thead><tr>' + K.cols.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody></tbody></table>', 'rule-table-wrap');
           const body = wrap.querySelector('tbody');
           const rows = [];
@@ -203,17 +348,20 @@ MathLab.app('rule-finder', {
             body.appendChild(tr);
           };
           const steps = () => r.qs.map((q) => ({ q, typed: q.id === 'rule' && stg === 3 && r.typed ? r : null }));
-          const done = (m) => submit(m === 0, undefined, 'The rule: ' + rule.truth + '.');
+          // the round is over: at stage 3 the picture appears now, every answer of hers on it
+          const done = (m) => { P.reveal(); submit(m === 0, undefined, 'The rule: ' + rule.truth + '.'); };
 
-          if (stg === 3) { r.rows.forEach(addRow); chain(stage, steps(), done, (q) => help.question(q, newest(r.rows))); return; }
+          if (stg === 3) {
+            // the test: the picture is of the check case, hidden while she thinks
+            P.show(r.verify, { colour: false, steps: false });
+            r.rows.forEach(addRow);
+            chain(stage, steps(), done, (q) => help.question(q, newest(r.rows)), P);
+            return;
+          }
 
           // her own cases: one number changes at a time
           let cur = { ...r.start };
-          const draw = () => {
-            pic.innerHTML = '';
-            if (r.inv === 1) drawTriangle(pic, cur, { colour: stg === 1, steps: kind !== 'half' && stg === 1 });
-            else drawPartners(pic, cur, { colour: stg === 1 });
-          };
+          const draw = () => P.show(cur, { colour: stg === 1, steps: kind !== 'half' && stg === 1 });
           // The table starts empty: the first button is "Add to table", never a greyed-out "Already in the table".
           draw();
           const tryNow = () => help.at('try', () => r.tryRungs(cur));
@@ -247,7 +395,7 @@ MathLab.app('rule-finder', {
           const lock = (on) => ctl.querySelectorAll('button').forEach((b) => { b.disabled = on; });
           const added = () => {
             addRow(cur);
-            if (rows.length >= r.need) { ctl.remove(); chain(stage, steps(), done, (q) => help.question(q, newest(rows))); return; }
+            if (rows.length >= r.need) { ctl.remove(); chain(stage, steps(), done, (q) => help.question(q, newest(rows)), P); return; }
             tryNow();
             lock(false);
             refresh();
@@ -259,7 +407,7 @@ MathLab.app('rule-finder', {
             lock(true);
             const asked = R.predict(kind, cur);
             help.at('predict:' + R.caseKey(cur), () => asked.rungs);
-            ask(guess, asked, added);                          // predict, then see: a wrong guess is free
+            ask(guess, asked, added, P);                       // predict, then see: a wrong guess is drawn on the picture, and is free
           });
         },
       };

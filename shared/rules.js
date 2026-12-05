@@ -443,7 +443,7 @@ const Rules = (() => {
           exprOpt(truth, { ok: true, why: ab ? 'From A(p, 0) to B(0, q): y-step q, x-step −p.' : 'From O to M(p/2, q/2): y-step q/2 over x-step p/2 = q/p.' }),
           exprOpt(ab ? 'q/p' : '−q/p', { trap: ab ? 'lost-minus' : 'sign-of-AB', why: ab ? 'AB goes down: its gradient is negative.' : 'OM goes up: its gradient is positive.' }),
           exprOpt(ab ? '−p/q' : 'p/q', { trap: 'upside-down', why: 'y-step on top: q over p.' }),
-          exprOpt(ab ? '−q/2p' : 'q/2p', { trap: 'halved-gradient', why: 'Halving both steps does not change the gradient.' }),
+          exprOpt(ab ? '−q/(2p)' : 'q/(2p)', { trap: 'halved-gradient', why: 'Halving both steps does not change the gradient.' }),
         ], sameExprOn(PQ_CASES)),
       };
     }
@@ -680,11 +680,88 @@ const Rules = (() => {
     return q;
   }
 
-  /** A prediction for case c, with its ladder. */
+  /* ================= her answer drawn on the picture =================
+     Every option she can pick, and every rule she can type, has a drawing: plain data (see shared/README.md,
+     "Showing her answer on the grid"), built here so tools/check-coord.mjs can read it. What is drawn is what the
+     words on the button SAY, worked out for the case on the picture:
+       a length (OM = ...)      a segment from O along OM, as long as her number
+       a gradient               the line through A (for AB) or O (for OM) with her gradient
+       a line (P: ...)          the whole line she wrote
+       a number or a claim      a tag: her words next to the true ones
+     `q.drawFor(option, case)` draws any option, or any text she types, for any case; `option.draw` is that for the
+     sample case and `q.draw` is the right one. */
+
+  const flo = (v) => (v && typeof v === 'object' ? L.num(v) : Number(v));
+  const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const O0 = { x: 0, y: 0 };
+  const plain = (v) => (v.d === 1 ? n(v.n) : n(v.n) + '/' + v.d);
+  /** OM's direction from O, `len` long: where her OM reaches. */
+  function reach(c, len) {
+    len = finite(len);
+    if (len === null || len < 0) return null;
+    const om = Math.hypot(c.p, c.q) / 2, M = { x: c.p / 2, y: c.q / 2 };
+    return { kind: 'segment', from: O0, to: { x: M.x * len / om, y: M.y * len / om } };
+  }
+  /** The line through P with gradient g. */
+  const slopeLine = (P, g) => (finite(g) === null ? null : { kind: 'line', through: P, dx: 1, dy: g });
+  /** The line ax + by = k. */
+  function eqLine(a, b, k) {
+    if ([a, b, k].some((v) => finite(v) === null) || (!a && !b)) return null;
+    return { kind: 'line', through: b ? { x: 0, y: k / b } : { x: k / a, y: 0 }, dx: b, dy: -a };
+  }
+  const eqOfE = (E) => eqLine(flo(E.co.x), flo(E.co.y), flo(E.k));
+  const numOf = (text, env) => { const e = parse(text); if (!e) return null; try { return finite(approx(e, env)); } catch { return null; } };
+  function lineOfText(text, env) {
+    const rule = parseRule(text);
+    const E = rule && lineAt(rule, env);
+    return E ? eqOfE(E) : null;
+  }
+  const tagAt = (c) => ({ x: c.p / 2, y: c.q / 2 });
+  const asText = (o) => String(o.text === undefined ? o.val : o.text).replace(/<[^>]+>/g, '');
+
+  /** What each "notice" option claims about this case, as a length, a gradient, a line or (for a "when") words. */
+  function noticeDraw(kind, o, c) {
+    const AB = Math.hypot(c.p || 0, c.q || 0), A = { x: c.p, y: 0 };
+    switch (kind) {
+      case 'half': return reach(c, { half: AB / 2, same: AB, 'minus-two': AB - 2, 'half-sum': (c.p + c.q) / 2 }[o.val]);
+      case 'grad': return slopeLine(A, { opposite: -c.q / c.p, same: c.q / c.p, flipped: c.p / c.q, 'minus-one': -c.p / c.q }[o.val]);
+      case 'product': return { kind: 'tag', at: tagAt(c), text: asText(o) };
+      case 'origin': return { 'swap-flip': eqLine(c.b, -c.a, 0), swap: eqLine(c.b, c.a, 0), keep: eqLine(c.a, c.b, 0), both: eqLine(-c.a, -c.b, 0) }[o.val] || null;
+      default: return eqLine(c.b, -c.a, { 'left-side': c.b * c.h - c.a * c.k, d: c.d, 'L-side': c.a * c.h + c.b * c.k, 'h+k': c.h + c.k }[o.val]);
+    }
+  }
+  /** The drawing of option o of question q, for case c (null when it cannot be drawn). */
+  function drawOpt(kind, q, o, c) {
+    const A = { x: c.p, y: 0 }, ab = /m\(AB\)/.test(q.title);
+    switch (q.id) {
+      case 'predict': case 'verify':
+        if (kind === 'half') return reach(c, Math.sqrt(flo(o.val)));
+        if (kind === 'grad') return slopeLine(ab ? A : O0, flo(o.val));
+        if (kind === 'product') return { kind: 'tag', at: tagAt(c), text: plain(o.val) };
+        return eqOfE(o.val);
+      case 'notice': return noticeDraw(kind, o, c);
+      case 'constant': return eqLine(c.b, -c.a, numOf(o.val, { h: c.h, k: c.k }));
+      case 'rule':
+        if (kind === 'half') return reach(c, numOf(o.val, c));
+        if (kind === 'grad') return slopeLine(ab ? A : O0, numOf(o.val, c));
+        if (kind === 'product') { const v = tryExact(parse(o.val), c); return v ? { kind: 'tag', at: tagAt(c), text: plain(v) } : null; }
+        return lineOfText(o.val, c);
+      default: return null;
+    }
+  }
+  /** Give every option of q its drawing for the sample case, and the question `draw` (the right one) and `drawFor`. */
+  function withDraw(kind, q, sample) {
+    q.drawFor = (o, c) => drawOpt(kind, q, o, c);
+    for (const o of q.opts) o.draw = q.drawFor(o, sample);
+    q.draw = q.opts.find((o) => o.ok).draw;
+    return q;
+  }
+
+  /** A prediction for case c, with its ladder and its drawings. */
   function predict(kind, c) {
     const q = predictBase(kind, c);
     q.rungs = predictRungs(kind, c, gradWhich(c));
-    return q;
+    return withDraw(kind, q, c);
   }
 
   function explore(kind, stage = 1) {
@@ -716,6 +793,9 @@ const Rules = (() => {
       else if (q.id === 'constant') withRungs(q, (c) => constantRungs(c), sample);
       else if (q.id === 'rule') withRungs(q, (c, o = {}) => ruleRungs(kind, c, which, fixed, o.pic !== false), sample);
     }
+    // her answers drawn, for the case the picture shows (her newest row; at stage 3 the check case)
+    const shown = stage < 3 ? r.start : r.verify;
+    for (const q of r.qs) if (q.id !== 'verify') withDraw(kind, q, shown);
     r.tryRungs = (c) => tryRungs(kind, c);
     // the setting in words, and its short form for the big line
     r.statement = K.inv === 1
