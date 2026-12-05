@@ -28,6 +28,21 @@ const Turn = (() => {
     }
   }
 
+  /** Gradients 0, undefined and ±1 each collapse to two distinct answers, a coin toss. Two more wrong answers
+      that mix up flat, straight up and 45° keep it a real question. */
+  function steepExtras(g) {
+    if (isUndef(g) || L.isZero(g)) {
+      return [
+        { text: '1', val: Q(1), trap: 'leans-one', why: 'A line with gradient 1 leans over at 45°. Here the line is flat or straight up.' },
+        { text: '−1', val: Q(-1), trap: 'leans-minus-one', why: 'A line with gradient −1 leans over at 45°. Here the line is flat or straight up.' },
+      ];
+    }
+    if (L.eq(g, Q(1)) || L.eq(g, Q(-1))) {
+      const why = 'A flat line has gradient 0 and a straight-up line is undefined. A line at 45° is neither.';
+      return [{ text: '0', val: Q(0), trap: 'flat-or-up', why }, { text: 'undefined', val: UNDEF, trap: 'flat-or-up', why }];
+    }
+    return [];
+  }
   /** The options for "a line perpendicular to a line with gradient g". */
   function perpOptions(g, extra = []) {
     const right = perp(g);
@@ -37,6 +52,7 @@ const Turn = (() => {
     return options([
       { text: gHTML(right), val: right, ok: true, why },
       ...extra,                                       // her own mistakes first: they name a shared value
+      ...steepExtras(g),
       { text: gHTML(g), val: g, trap: 'same-gradient', why: 'That is the same gradient. The same gradient means parallel, not perpendicular.' },
       !isUndef(g) && !L.isZero(g) && { text: gHTML(neg(g)), val: neg(g), trap: 'sign-only', why: 'You changed the sign but did not flip it. Do both: flip it and change the sign.' },
       !isUndef(g) && !L.isZero(g) && { text: gHTML(flip(g)), val: flip(g), trap: 'flip-only', why: 'You flipped it but kept the sign. Do both: flip it and change the sign.' },
@@ -48,6 +64,7 @@ const Turn = (() => {
     return options([
       { text: gHTML(g), val: g, ok: true, why: 'Parallel lines have the same gradient: ' + gText(g) + '.' },
       ...extra,
+      ...steepExtras(g),
       !isUndef(g) && !L.isZero(g) && { text: gHTML(neg(g)), val: neg(g), trap: 'parallel-sign', why: 'Parallel lines slope the same way. Keep the sign.' },
       !isUndef(g) && !L.isZero(g) && { text: gHTML(flip(g)), val: flip(g), trap: 'parallel-flipped', why: 'Parallel lines have exactly the same gradient. Do not flip it.' },
       { text: gHTML(perp(g)), val: perp(g), trap: 'parallel-is-perpendicular', why: 'That is the perpendicular gradient. Parallel means the same gradient.' },
@@ -81,6 +98,7 @@ const Turn = (() => {
         !isUndef(g) && !L.isZero(g) && { text: gHTML(neg(g)), val: neg(g), trap: 'gradient-sign', why: 'Check the sign. Up to the right is positive, down to the right is negative.' },
         isUndef(g) && { text: '0', val: Q(0), trap: 'vertical-zero', why: 'A straight-up line has no x-step. Dividing by 0 is undefined, not 0.' },
         !isUndef(g) && L.isZero(g) && { text: 'undefined', val: UNDEF, trap: 'flat-undefined', why: 'A flat line has y-step 0. 0 ÷ x-step = 0.' },
+        ...steepExtras(g),
       ], sameGradient) });
     }
     qs.push({ id: 'parallel', kind: 'gradient', title: stage === 1 ? 'So a line parallel to L has gradient…' : 'Gradient of a line parallel to L?', truth: g, opts: parallelOptions(g) });
@@ -179,9 +197,12 @@ const Turn = (() => {
     const want = pick(['perpendicular', 'perpendicular', 'perpendicular', 'parallel']);
     let a = 0, b = 0, d = 0, m = 0, c = 0, shape = '', text, g, work = [];
     const gradTraps = [];
+    // Backwards: the line is chosen first, through two grid points on screen, then the equation is built from it.
+    let A, B;
     if (form === 'general') {
       do { a = rnd(1, 5); b = rndNZ(5); } while (gcd(a, Math.abs(b)) !== 1 || a === Math.abs(b));
-      d = rndNZ(12);
+      do { A = { x: rnd(-3, 3), y: rnd(-3, 3) }; B = { x: A.x + b, y: A.y - a }; d = a * A.x + b * A.y; }
+      while (!inside(B, 5) || d === 0);                   // the step (b, −a) runs along the line
       text = general(a, b, d);
       g = Q(-a, b);
       work = [
@@ -196,8 +217,9 @@ const Turn = (() => {
         { text: gHTML(Q(d, b)), val: Q(d, b), trap: 'intercept-not-gradient', why: 'That is where the line crosses the y-axis. The gradient is the number in front of x.' },
       );
     } else {
-      m = rndNZ(5); c = rndNZ(9); shape = pick(['mx-first', 'c-first']);
-      if (Math.abs(m) === 1 && Math.abs(c) === 1) c = 4;
+      m = rndNZ(5); shape = pick(['mx-first', 'c-first']);
+      do { A = { x: rnd(-4, 4), y: rnd(-4, 4) }; B = { x: A.x + 1, y: A.y + m }; c = A.y - m * A.x; }
+      while (!inside(B, 5) || c === 0 || Math.abs(c) > 9 || Math.abs(c) === Math.abs(m));   // c apart from ±m: its trap must be a third answer
       text = slopeForm(m, c, shape);
       g = Q(m);
       work = [text, 'The number in front of x is the gradient: ' + n(m)];
@@ -208,7 +230,7 @@ const Turn = (() => {
     }
     const qs = [];
     if (stage < 3) qs.push({ id: 'gradL', kind: 'gradient', title: 'First: the gradient of L?', truth: g, opts: options([
-      { text: gHTML(g), val: g, ok: true, why: work[work.length - 1] + '.' }, ...gradTraps], sameGradient) });
+      { text: gHTML(g), val: g, ok: true, why: work[work.length - 1] + '.' }, ...gradTraps, ...steepExtras(g)], sameGradient) });
     const slip = form === 'general' ? Q(a, b) : null;               // her Q2c: the sign lost while rearranging
     const slipOpt = slip && { text: gHTML(want === 'perpendicular' ? perp(slip) : slip), val: want === 'perpendicular' ? perp(slip) : slip, trap: 'rearrange-sign',
       why: 'Check the gradient of L first. Moving ' + (a === 1 ? '' : a) + 'x across makes it −' + (a === 1 ? '' : a) + 'x: gradient ' + L.qText(g) + '.' };
@@ -216,7 +238,7 @@ const Turn = (() => {
       truth: want === 'perpendicular' ? perp(g) : g,
       opts: want === 'perpendicular' ? perpOptions(g, [slipOpt].filter(Boolean)) : parallelOptions(g, [slipOpt].filter(Boolean)) });
     const result = want === 'perpendicular' ? perp(g) : g;
-    return { level: 'equation', stage, form, want, a, b, d, m, c, g, text, work, qs, answer: 'Gradient ' + gText(result),
+    return { level: 'equation', stage, form, want, a, b, d, m, c, g, A, B, text, work, qs, answer: 'Gradient ' + gText(result),
       statement: 'Line L: ' + text + '. Find the gradient of a line ' + want + ' to L.' };
   }
 
@@ -259,11 +281,13 @@ const Turn = (() => {
         { text: gHTML(g1), val: g1, ok: true, why: 'Get y alone: gradient = ' + L.qText(g1) + '.' },
         { text: gHTML(neg(g1)), val: neg(g1), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
         { text: gHTML(flip(g1)), val: flip(g1), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
+        ...steepExtras(g1),
       ], sameGradient) });
       qs.push({ id: 'g2', kind: 'gradient', title: 'Gradient of line 2?', truth: g2, opts: options([
         { text: gHTML(g2), val: g2, ok: true, why: 'Get y alone: gradient = ' + L.qText(g2) + '.' },
         { text: gHTML(neg(g2)), val: neg(g2), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
         { text: gHTML(flip(g2)), val: flip(g2), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
+        ...steepExtras(g2),
       ], sameGradient) });
     }
     if (stage < 3) {
@@ -271,6 +295,8 @@ const Turn = (() => {
         { text: L.qText(prod), val: prod, ok: true, why: L.qText(g1) + ' × ' + br(g2) + ' = ' + L.qText(prod) + '.' },
         { text: L.qText(neg(prod)), val: neg(prod), trap: 'product-sign', why: 'Check the sign: a negative times a positive is negative, two negatives make a positive.' },
         { text: L.qText(L.add(g1, g2)), val: L.add(g1, g2), trap: 'added-gradients', why: 'Multiply the gradients, do not add them.' },
+        { text: L.qText(L.div(g1, g2)), val: L.div(g1, g2), trap: 'divided-gradients', why: 'Multiply the gradients, do not divide them.' },
+        !L.isZero(prod) && { text: L.qText(flip(prod)), val: flip(prod), trap: 'product-flipped', why: 'Upside down. Multiply top times top and bottom times bottom.' },
       ], sameNum) });
     }
     const reason = {
