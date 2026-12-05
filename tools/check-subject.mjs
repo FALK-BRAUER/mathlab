@@ -18,6 +18,10 @@
  *   - typed answers: the right one accepted, written another way still accepted, every trap
  *     and a near miss refused
  *   - Find the mistake: exactly one line loses the roots of the line before it, the one marked
+ *   - Stuck? ladders: every question and every Find-the-mistake has exactly 3 rungs with words,
+ *     at most 25 words each; rungs 1 and 2 never contain the right answer, rung 3 does (or, for a
+ *     typed lines answer, the first line); an undo rung names the step the checker finds by its own
+ *     table; the lit tile is the step being undone; the restriction rung's bottom is 0 at its value
  * Every trap the game names must turn up at least once.
  */
 
@@ -107,6 +111,37 @@ function envFor(formula, pos, letters) {
   return null;
 }
 
+/* ---------- Stuck? ladders ---------- */
+
+const flat = (t) => String(t).replace(/<[^>]*>/g, ' ').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
+const words = (t) => flat(t).split(' ').filter(Boolean).length;
+const INVERSE = { '+': '-', '-': '+', '×': '÷', '÷': '×' };
+/** What undoes a build step, from the label alone: "+ 5" → "- 5", "÷ k" → "× k", "²" → "√" (±√ when two roots). */
+const undoOf = (label, pm) => {
+  const t = flat(label);
+  return t === '²' ? (pm ? '±√' : '√') : INVERSE[t[0]] + t.slice(1);
+};
+const PULSES = /^(formula|prev|options|fwd:\d+)$/;
+
+/**
+ * q.rungs against what the checker knows. `forbid`: texts that must not be in rungs 1 and 2.
+ * `must`: what rung 3 must contain. `more`: extra checks on the rungs.
+ */
+function checkRungs(where, q, r, { forbid, must }) {
+  const id = q.id || 'round';
+  const rs = q.rungs || [];
+  ok(rs.length === 3, where + ' ladder', `${id}: ${rs.length} rungs, not 3`);
+  if (rs.length !== 3) return;
+  rs.forEach((g, i) => {
+    ok(flat(g.say).length >= 8, where + ' ladder', `${id}: rung ${i + 1} is empty or tiny: "${g.say}"`);
+    ok(words(g.say) <= 25, where + ' ladder', `${id}: rung ${i + 1} has ${words(g.say)} words: "${flat(g.say)}"`);
+    ok(!g.pulse || PULSES.test(g.pulse), where + ' ladder', `${id}: rung ${i + 1} lights "${g.pulse}", which the app cannot find`);
+  });
+  for (const f of forbid) for (const i of [0, 1]) ok(!flat(rs[i].say).includes(flat(f)), where + ' ladder', `${id}: rung ${i + 1} gives away "${flat(f)}": "${flat(rs[i].say)}"`);
+  for (const m of must) ok(flat(rs[2].say).includes(flat(m)), where + ' ladder', `${id}: rung 3 lacks "${flat(m)}": "${flat(rs[2].say)}"`);
+  ok(!/\b(simply|just|obviously)\b/i.test(rs.map((g) => g.say).join(' ')), where + ' ladder', `${id}: a rung says simply / just / obviously`);
+}
+
 /* ---------- one question ---------- */
 
 const trapsSeen = new Set();
@@ -180,6 +215,30 @@ for (let i = 0; i < N; i++) for (const level of [1, 2, 3, 4]) for (const stage o
         return values(r.rhs, e).every((v) => !Number.isFinite(v) || Math.abs(v) > 1e9);
       });
     } else ok(false, where, `question ${q.id} of unknown kind ${q.kind}`);
+    // the ladder of this question
+    const okText = q.opts.find((o) => o.ok).text;
+    if (q.kind === 'op') {
+      const idx = r.fwd.length - 1 - q.at;
+      const want = undoOf(r.fwd[idx], r.pm);               // the checker's own table, not Subject's
+      ok(flat(okText) === flat(want), where + ' ladder', `op ${q.at}: right option "${okText}" but the opposite of ${r.fwd[idx]} is ${want}`);
+      checkRungs(where, q, r, { forbid: [want], must: [want] });
+      ok(q.rungs[0].pulse === 'fwd:' + idx, where + ' ladder', `op ${q.at}: lights ${q.rungs[0].pulse}, the step being undone is fwd:${idx}`);
+      ok(/²/.test(r.fwd[idx]) ? /square/.test(q.rungs[1].say) : flat(q.rungs[1].say).includes(flat(r.fwd[idx])), where + ' ladder', `op ${q.at}: rung 2 does not name ${r.fwd[idx]}: "${q.rungs[1].say}"`);
+    } else if (q.kind === 'line') checkRungs(where, q, r, { forbid: [okText], must: [okText] });
+    else if (q.kind === 'answer' && q.typed && r.type === 'lines') checkRungs(where, q, r, { forbid: [r.answer, r.lines[0]], must: [r.lines[0]] });
+    else if (q.kind === 'answer') checkRungs(where, q, r, { forbid: [okText, r.rhs.length > 4 ? r.rhs : okText], must: [okText] });
+    else if (q.kind === 'restrict') {
+      checkRungs(where, q, r, { forbid: [okText], must: [okText] });
+      // "The bottom X is 0 when y = V. So y ≠ V.": X is 0 at V, and X is the bottom of her answer
+      const m = /^The bottom (.+) is 0 when y = (.+)\. So y ≠ (.+)\.$/.exec(flat((q.rungs[2] || {}).say || ""));
+      ok(!!m && m[2] === m[3], where + ' ladder', `restrict rung 3 has the wrong shape: "${q.rungs[2].say}"`);
+      if (m) {
+        const v = values(m[2].replace(/^-/, '-'), env)[0];
+        ok(Math.abs(values(m[1], { ...env, y: v })[0]) < 1e-9, where + ' ladder', `restrict: bottom ${m[1]} is not 0 at y = ${m[2]}`);
+        const bot = flat(m[1]);
+        ok(flat(r.answer).includes('/(' + bot + ')') || flat(r.answer).endsWith('/' + bot) || flat(r.answer).includes('/' + bot + ' '), where + ' ladder', `restrict: ${bot} is not a bottom of ${r.answer}`);
+      }
+    }
     // the op questions say which step to undo: the right one's line is the working line
     if (q.kind === 'op') ok(q.opts.find((o) => o.ok).eq === q.line, where, `op ${q.at}: right option's line "${q.opts.find((o) => o.ok).eq}" is not the working line "${q.line}"`);
   }
@@ -217,6 +276,8 @@ for (let i = 0; i < N * 3; i++) {
   ok(/^x = /.test(m.lines[m.lines.length - 1]), where, `last line "${m.lines[m.lines.length - 1]}" is not x = …`);
   ok(!!S.MISTAKE_WHY[m.err], where, `no why for ${m.err}`);
   trapsSeen.add('mistake:' + m.err);
+  checkRungs(where, m, null, { forbid: [m.lines[m.bad]], must: [m.lines[m.bad]] });
+  ok(flat(m.rungs[1].say).includes(flat(S.MISTAKE_ASK[m.err])), where + ' ladder', `rung 2 does not ask the question for ${m.err}`);
 }
 
 /* The prompt: stage 3 is the test, so it must not name the method. Stage 2 may say where the trouble is, not what to do. */

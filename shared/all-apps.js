@@ -4584,22 +4584,12 @@ MathLab.app('make-subject', {
   blurb: 'Rearrange formulas: undo chains, squares and roots, x in a fraction, x twice.',
 
   build() {
-  const { pick, choice, fields, store } = MathLab;
+  const { pick, choice, fields } = MathLab;
   const S = Subject;
 
-  /* ---------- stages: how much help a level still gives ---------- */
+  /* ---------- stages: MathLab.stages keeps the rights per level (key make-subject-stages) ---------- */
 
-  const KEY = 'make-subject-stages';
-  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
-  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
-  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
-  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
-  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
-  function record(lv, first) {
-    const all = store.read(KEY);
-    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
-    store.write(KEY, all);
-  }
+  const stages = MathLab.stages('make-subject');
 
   /* ---------- small builders ---------- */
 
@@ -4610,9 +4600,34 @@ MathLab.app('make-subject', {
     host.appendChild(d);
     return d;
   };
-  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
   /** ④ stage 1: every x stands out, so she sees x is in two places. */
   const hot = (text, on) => (on ? text.replace(/x/g, '<span class="hot-x">x</span>') : text);
+
+  /**
+   * Stuck?: the question she is on owns the ladder (q.rungs, built in Subject). A rung names the part
+   * to light as data ('formula', 'fwd:2', 'prev', 'options'); here it becomes a part of the card.
+   */
+  let cur = null;
+  const PULSE = {
+    formula: (card) => [...card.querySelectorAll('.question')],
+    prev: (card) => { const l = card.querySelectorAll('.working .p-line'); return l.length ? [l[l.length - 1]] : [...card.querySelectorAll('.question')]; },
+    options: (card) => [...card.querySelectorAll('[data-stage] button')],
+  };
+  const pulseOf = (p) => {
+    if (!p) return undefined;
+    if (p.startsWith('fwd:')) return (card) => [...card.querySelectorAll('.c-fwd .c-op')].slice(Number(p.slice(4))).slice(0, 1);
+    return PULSE[p];
+  };
+  const stuck = () => (cur ? { key: cur.id || 'round', rungs: cur.rungs.map((r) => ({ say: r.say, pulse: pulseOf(r.pulse) })) } : { key: null, rungs: [] });
+  /** A new question: the last one's rungs go, and Stuck? is ready again (the engine only clears on the next tap). */
+  function enter(q, host) {
+    cur = q;
+    const card = host.closest('.card');
+    if (!card) return;
+    const rungs = card.querySelector('[data-rungs]'), btn = card.querySelector('[data-stuck]');
+    if (rungs) rungs.innerHTML = '';
+    if (btn) { btn.disabled = false; btn.textContent = 'Stuck?'; }
+  }
 
   function ask(host, q, done, mark) {
     choice(host, {
@@ -4625,6 +4640,7 @@ MathLab.app('make-subject', {
   function chain(host, steps, done, misses = 0, missed = null) {
     if (!steps.length) { done(misses, missed); return; }
     const [first, ...rest] = steps;
+    enter(first.q, host);
     const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + m, missed || (m ? first.q : null)); };
     if (first.typed) { typeAnswer(host, first.r, first.q, next); return; }
     ask(host, first.q, next, first.mark);
@@ -4693,23 +4709,16 @@ MathLab.app('make-subject', {
 
   /* ---------- the levels ---------- */
 
-  const HINT = {
-    1: 'Read the chain: what was done to x LAST? Undo that first: + ↔ −, × ↔ ÷.',
-    2: 'Undo everything around the square first. Then √ both sides. Is x > 0 given? If not, ±.',
-    3: 'Multiply both sides by the bottom. Then get x on its own.',
-    4: 'Multiply out, x terms to the left, the rest to the right, factor out x, divide by the bracket.',
-  };
-
   function play(level) {
     return (stg) => {
       const r = S.round(level, stg);
       const restrict = r.qs.find((q) => q.id === 'restrict');
       const said = r.answer + (restrict ? ', ' + restrict.opts.find((o) => o.ok).text : '');
       return {
-        prompt: stageChip(stg) + S.prompt(level, stg),
+        prompt: S.prompt(level, stg),
         question: hot(r.formula, level === 4 && stg === 1) + (r.given ? ', ' + r.given : ''),
         solution: said,
-        hint: HINT[level],
+        stuck,
         mount(stage, submit) {
           const done = (m, q) => submit(m === 0, undefined, m === 0 ? said + '.' : missedSay(q));
           const mark = (t) => hot(t, level === 4 && stg === 1);
@@ -4763,8 +4772,9 @@ MathLab.app('make-subject', {
       prompt: 'Someone made x the subject. One line is wrong. Tap it.',
       question: r.title + (r.pos ? ', x > 0' : ''),
       solution: bad,
-      hint: 'Check each line on its own. Does it follow from the line before?',
+      stuck,
       mount(stage, submit) {
+        enter(r, stage);
         choice(stage, {
           options: r.lines.slice(1).map((l, i) => (i + 1 === r.bad
             ? { html: '<span class="work-line">' + l + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (S.MISTAKE_WHY[r.err] || '') }
@@ -4779,19 +4789,7 @@ MathLab.app('make-subject', {
 
   const LEVELS = [['① Undo the chain', play(1)], ['② Squares and roots', play(2)], ['③ x in a fraction', play(3)], ['④ x twice', play(4)]];
   /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
-  const level = ([name, fn]) => ({
-    name,
-    make(opts = {}) {
-      const stg = opts.plain ? 3 : stageOf(name);
-      const round = fn(stg);
-      const mount = round.mount;
-      round.mount = (stage, submit) => mount(stage, (ok, pts, said) => {
-        if (!opts.plain) record(name, ok);
-        submit(ok, pts, said);
-      });
-      return round;
-    },
-  });
+  const level = ([name, fn]) => stages.level(name, (stg) => fn(stg));
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },

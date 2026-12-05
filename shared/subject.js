@@ -185,6 +185,9 @@ const Subject = (() => {
   const build = (ops, subj) => ops.reduce((E, o) => apply(E, o), atom(subj));
   const line = (L, R) => L.t + ' = ' + R.t;
 
+  /** A step as she reads it in a rung: "+ 5", or "the square (²)". */
+  const named = (o) => (o.op === 'sq' ? 'the square (²)' : opLabel(o));
+
   const WHY_OP = {
     'same-op': 'That does the step again. Undo it with the opposite: + ↔ −, × ↔ ÷, ² ↔ √.',
     'wrong-kind': 'Undo a step with its own opposite: + ↔ −, × ↔ ÷, ² ↔ √.',
@@ -216,7 +219,14 @@ const Subject = (() => {
         opt(opLabel(st.o.op === 'sq' ? st.o : { op: SAME[st.o.op], k: st.o.k }), wrongStep(st.before, st.o, pm, 'same-op'), restRight, { trap: 'same-op', why: WHY_OP['same-op'] }),
         opt(st.o.op === 'sq' ? '÷ 2' : opLabel({ op: KIND[st.o.op], k: st.o.k }), wrongStep(st.before, st.o, pm, 'wrong-kind'), restRight, { trap: 'wrong-kind', why: st.o.op === 'sq' ? 'Squaring is not doubling: undo ² with √, not ÷ 2.' : WHY_OP['wrong-kind'] }),
       ];
+      const lit = at === 0 ? 'the last step done to x' : 'the last step still on x';
       return {
+        // look: the lit tile in the Build row. think: name that step. do: its opposite.
+        rungs: [
+          { say: 'Look at the Build row. The lit step is ' + lit + '.', pulse: 'fwd:' + (ops.length - 1 - at) },
+          { say: 'The lit step is ' + named(st.o) + '. What undoes it?' },
+          { say: 'Undo ' + opLabel(st.o) + ' with ' + opLabel(st.u, pm) + '.' + (st.o.op === 'sq' && pm ? ' A square has two roots: use ±.' : ' Last on, first off.') },
+        ],
         id: 'op' + at, kind: 'op', at,
         title: at === 0 ? 'What do you undo first?' : 'What do you undo next?',
         opts: options(list),
@@ -237,7 +247,15 @@ const Subject = (() => {
       ...shuffle(variants.filter((v) => v.trap === 'one-term' || v.trap === 'lost-pm')),
       ...shuffle(variants.filter((v) => v.trap !== 'one-term' && v.trap !== 'lost-pm')),
     ];
-    const ansQ = { id: 'answer', kind: 'answer', title: 'So ' + subj + ' = ?', opts: options(ansList) };
+    const ansQ = {
+      id: 'answer', kind: 'answer', title: 'So ' + subj + ' = ?', opts: options(ansList),
+      // the whole chain, in words: what was done, the last step, then the reverse with the answer
+      rungs: [
+        { say: 'Look at the formula. List what is done to x, in order: ' + ops.map(named).join(', then ') + '.', pulse: 'formula' },
+        { say: 'The last step done to x is ' + named(ops[ops.length - 1]) + '. Undo it first, then work back to the start.' },
+        { say: 'Undo in reverse: ' + right.steps.map((s) => opLabel(s.u, pm)).join(', then ') + '. So ' + answer + '.' },
+      ],
+    };
 
     const qs = stage === 1 ? [...opQs, ansQ] : stage === 2 ? [opQs[0], ansQ] : [{ ...ansQ, typed: true }];
     const letters = [res, ...ops.filter((o) => o.k && o.k.v === null).map((o) => o.k.t)];
@@ -293,6 +311,10 @@ const Subject = (() => {
             ['x = y/' + k.t, 'upside-down', 'xy = ' + k.t + ', so x = ' + k.t + ' ÷ y.'],
             ['x = ' + k.t + ' ' + M + ' y', 'subtracted', 'xy means x times y. Undo × y with ÷ y.'] ] },
         ],
+        help: [
+          ['Look at the formula. Where is x? It is on the bottom of ' + k.t + '/x.', 'To get x off the bottom, multiply. What do you multiply both sides by?'],
+          ['Look at the last line. x is multiplied by y: xy.', 'What undoes × y? Do that to both sides.'],
+        ],
         pos: false, pm: false,
         case: (env) => { env.y = val(k, env) / env.x; },
       };
@@ -314,6 +336,11 @@ const Subject = (() => {
             pos ? null : ['x = √(' + k.t + '/y)', 'lost-pm', WHY_OP['lost-pm']],
             ['x = ' + k.t + '/(2y)', 'halved-square', 'Undo ² with √, not ÷ 2.'],
             ['x = ' + (pos ? '' : '±') + '√' + k.t + '/y', 'root-top-only', 'Root the whole fraction: √(' + k.t + '/y).'] ] },
+        ],
+        help: [
+          ['Look at the formula. x is on the bottom, and it is squared.', 'Clear the whole bottom. What do you multiply both sides by?'],
+          ['Look at the last line. x² is multiplied by y.', 'What undoes × y? Do that to both sides.'],
+          ['Look at the last line. x² is on its own, but you need x.', pos ? 'What undoes a square? x > 0 is given.' : 'What undoes a square? Both 3² and (' + M + '3)² make 9.'],
         ],
         pos, pm: !pos,
         case: (env) => { env.y = val(k, env) / (env.x * env.x); },
@@ -337,7 +364,12 @@ const Subject = (() => {
             ['x = ' + k.t + '/(y' + minusB + ')', 'into-bottom', 'Only ' + k.t + '/y is a fraction. The ' + bp.t + ' goes outside it.'],
             ['x = ' + k.t + '/y' + SG(b.s) + bp.t, 'same-op', WHY_OP['same-op']] ] },
         ],
-        restrict: { ok: '0', why: 'y = 0 makes the bottom of ' + k.t + '/y zero. You cannot divide by 0.', traps: [bp.t, M + bp.t, k.t] },
+        help: [
+          ['Look at the formula. The bottom is (' + xb + '). x is inside it.', 'Multiply both sides by the whole bottom. Which bracket is that?'],
+          ['Look at the last line. The bracket (' + xb + ') is multiplied by y.', 'What undoes × y? Do that to both sides.'],
+          ['Look at the last line. x has ' + (b.s > 0 ? '+ ' : M + ' ') + bp.t + ' with it.', 'What undoes ' + (b.s > 0 ? '+ ' : M + ' ') + bp.t + '? Do that to both sides.'],
+        ],
+        restrict: { ok: '0', bottom: 'y', why: 'y = 0 makes the bottom of ' + k.t + '/y zero. You cannot divide by 0.', traps: [bp.t, M + bp.t, k.t] },
         pos: false, pm: false,
         case: (env) => { env.y = val(k, env) / (env.x + b.s * val(bp, env)); },
       };
@@ -370,7 +402,12 @@ const Subject = (() => {
       return {
         level: 3, formula: 'y = ' + k.t + '/x' + SG(b.s) + bp.t,
         lines,
-        restrict: { ok: (s1 < 0 ? '' : M) + bp.t, why: 'That value makes the bracket (' + yb + ') zero. You cannot divide by 0.', traps: ['0', (s1 < 0 ? M : '') + bp.t, k.t] },
+        help: [
+          ['Look at the formula. The fraction ' + k.t + '/x has ' + (b.s > 0 ? '+ ' : M + ' ') + bp.t + ' with it.', 'First get the fraction on its own. What undoes ' + (b.s > 0 ? '+ ' : M + ' ') + bp.t + '?'],
+          ['Look at the last line. x is on the bottom.', 'What do you multiply both sides by to clear the bottom? Use a bracket for the left.'],
+          ['Look at the last line. x is multiplied by the bracket (' + yb + ').', 'What undoes × (' + yb + ')? Do that to both sides.'],
+        ],
+        restrict: { ok: (s1 < 0 ? '' : M) + bp.t, bottom: yb, why: 'That value makes the bracket (' + yb + ') zero. You cannot divide by 0.', traps: ['0', (s1 < 0 ? M : '') + bp.t, k.t] },
         pos: false, pm: false,
         case: (env) => { env.y = val(k, env) / env.x + b.s * val(bp, env); },
       };
@@ -398,7 +435,12 @@ const Subject = (() => {
       return {
         level: 4, formula: 'xy = ' + sumT([T(1, a, 'x'), T(b.s, bp)]),
         lines,
-        restrict: { ok: a.t, why: 'y = ' + a.t + ' makes the bottom (y ' + M + ' ' + a.t + ') zero. You cannot divide by 0.', traps: ['0', M + a.t, b.s > 0 ? bp.t : M + bp.t] },
+        help: [
+          ['Look at the formula. x is in two places: in xy and in ' + a.t + 'x.', 'Get both x terms on one side. What undoes + ' + a.t + 'x on the right?'],
+          ['Look at the last line. Both x terms are on the left.', 'Take x outside a bracket. What is left of xy and ' + M + a.t + 'x?'],
+          ['Look at the last line. x is multiplied by the bracket (' + ya(2) + ').', 'What undoes × (' + ya(2) + ')? Do that to both sides.'],
+        ],
+        restrict: { ok: a.t, bottom: ya(2), why: 'y = ' + a.t + ' makes the bottom (y ' + M + ' ' + a.t + ') zero. You cannot divide by 0.', traps: ['0', M + a.t, b.s > 0 ? bp.t : M + bp.t] },
         pos: false, pm: false,
         case: (env) => { env.y = (val(a, env) * env.x + b.s * val(bp, env)) / env.x; },
       };
@@ -445,7 +487,15 @@ const Subject = (() => {
       return {
         level: 4, formula: 'y = (' + top + ')/(' + xd + ')',
         lines,
-        restrict: { ok: a.t, why: 'y = ' + a.t + ' makes the bottom (y ' + M + ' ' + a.t + ') zero. You cannot divide by 0.', traps: ['0', M + a.t, d.s > 0 ? M + dp.t : dp.t] },
+        help: [
+          ['Look at the formula. x is on the top and on the bottom.', 'Clear the bottom first. What do you multiply both sides by? Use a bracket.'],
+          ['Look at the last line. y multiplies the bracket (' + xd + ').', 'Open the bracket. y multiplies each term inside. What do you get on the left?'],
+          ['Look at the last line. x is in two places: in xy and in ' + a.t + 'x.', 'Which terms have x? They go on the left. Which sign does ' + a.t + 'x get?',
+            'Terms with x go left, the rest go right. Crossing = flips the sign.'],
+          ['Look at the last line. Both x terms are on the left.', 'Take x outside a bracket. What is left of xy and ' + M + a.t + 'x?'],
+          ['Look at the last line. x is multiplied by the bracket (' + ya(4) + ').', 'What undoes × (' + ya(4) + ')? Do that to both sides.'],
+        ],
+        restrict: { ok: a.t, bottom: ya(4), why: 'y = ' + a.t + ' makes the bottom (y ' + M + ' ' + a.t + ') zero. You cannot divide by 0.', traps: ['0', M + a.t, d.s > 0 ? M + dp.t : dp.t] },
         pos: false, pm: false,
         case: (env) => { env.y = (val(a, env) * env.x + b.s * val(bp, env)) / (env.x + d.s * val(dp, env)); },
         degenerate: (env) => Math.abs(val(a, env) * d.s * val(dp, env) - b.s * val(bp, env)) < 1e-9,
@@ -477,9 +527,19 @@ const Subject = (() => {
     const all = fam.lines;
     const last = all[all.length - 1];
     const prevText = (i) => (i === 0 ? fam.formula : all[i - 1].text);
+    /** The three rungs of one step: look (lights the line above), think (a question), do (names the move and the line). */
+    const stepRungs = (i) => {
+      const [look, think, doo] = fam.help[i];
+      return [
+        { say: look, pulse: 'prev' },
+        { say: think },
+        { say: (doo || all[i].because) + ' That gives ' + all[i].text + '.' },
+      ];
+    };
     const qs = all.map((l, i) => {
       const isAns = i === all.length - 1;
       return {
+        rungs: stepRungs(i),
         id: isAns ? 'answer' : 'line' + i, kind: isAns ? 'answer' : 'line', at: i,
         title: isAns ? 'So x = ?' : 'Next line?',
         prev: prevText(i),
@@ -491,6 +551,11 @@ const Subject = (() => {
       const r = fam.restrict;
       rq = {
         id: 'restrict', kind: 'restrict', title: 'Which value can y never be?',
+        rungs: [
+          { say: 'Look at your answer, ' + last.text + '. What is on the bottom of the fraction?', pulse: 'prev' },
+          { say: 'You cannot divide by 0. Which value of y makes the bottom ' + r.bottom + ' equal 0?' },
+          { say: 'The bottom ' + r.bottom + ' is 0 when y = ' + r.ok + '. So y ≠ ' + r.ok + '.' },
+        ],
         opts: options([
           { text: 'y ≠ ' + r.ok, val: r.ok, ok: true, why: r.why },
           ...r.traps.filter((t) => t && t !== r.ok).map((t) => ({ text: 'y ≠ ' + t, val: t, trap: 'wrong-restriction', why: 'Put y = ' + t + ' into the answer: the bottom is not 0, so that value is fine.' })),
@@ -500,7 +565,12 @@ const Subject = (() => {
     let pick_;
     if (stage === 1) pick_ = qs;
     else if (stage === 2) pick_ = [qs[0], qs[qs.length - 1]];
-    else pick_ = [{ ...qs[qs.length - 1], typed: true }];
+    else {
+      // typed, no steps on screen: the ladder starts her on the first move, then she is on her own
+      const first = stepRungs(0);
+      first[2] = { say: first[2].say + ' Then carry on from there.' };
+      pick_ = [{ ...qs[qs.length - 1], typed: true, rungs: first }];
+    }
     const letters = [res, ...P.filter((p) => p.v === null).map((p) => p.t)].filter((t, i, a) => a.indexOf(t) === i && fam.formula.includes(t));
     return {
       level, stage, type: 'lines', family: name, subj, res, formula: fam.formula,
@@ -541,7 +611,32 @@ const Subject = (() => {
     'factor-sign': 'Expand to check: the bracket must give back the same terms.',
     'divide-one-term': 'Divide by the whole bracket.',
   };
+  /** What to ask of every step, by the kind of mistake: a question, never the line. */
+  const MISTAKE_ASK = {
+    'same-op': 'Was every step undone with its opposite?',
+    'one-term': 'Was every step done to the whole side, with a bracket?',
+    'wrong-kind': 'Was every step undone with its own opposite: + and −, × and ÷?',
+    'lost-pm': 'Did the square root keep both answers, with ±?',
+    'times-one-term': 'Was the whole bracket multiplied, not only one term?',
+    'expand-one-term': 'Does y multiply every term in the bracket?',
+    'sign-not-changed': 'Did every term that crossed the = change its sign?',
+    'factor-sign': 'Expand the bracket. Does it give back what you had before?',
+    'divide-one-term': 'Was the whole side divided by the whole bracket?',
+  };
+  /** Three rungs for the whole round: how to check, what to ask, then the line. */
+  function mistakeRungs(m) {
+    return [
+      { say: 'Check the lines one by one. Each line must follow from the line above it.', pulse: 'options' },
+      { say: 'Ask of each step: ' + MISTAKE_ASK[m.err] },
+      { say: 'The wrong line is ' + m.lines[m.bad] + '. Check it against the line above.' },
+    ];
+  }
   function mistakeRound() {
+    const m = mistakeRound0();
+    m.rungs = mistakeRungs(m);
+    return m;
+  }
+  function mistakeRound0() {
     const which = pick(['chain', 'chain', 'recipPlus', 'twiceA', 'twiceB']);
     if (which === 'chain') {
       for (;;) {
@@ -696,7 +791,7 @@ const Subject = (() => {
   const prompt = (level, stage) => PROMPTS[stage][level - 1];
 
   return {
-    prompt, round, chainRound, linesRound, mistakeRound, judge, parse, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY,
+    prompt, round, chainRound, linesRound, mistakeRound, judge, parse, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY, MISTAKE_ASK,
     undo, apply, opLabel,
   };
 })();
