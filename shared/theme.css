@@ -296,6 +296,8 @@ button.ghost {
   line-height: 1.45;
 }
 .ladder button.stuck { min-height: 44px; }
+.ladder .gloss { display: block; margin-top: 6px; font-size: .88rem; color: var(--muted); }
+.ladder .gloss b { color: var(--ink); }
 .pulse { animation: rung-pulse 1.2s ease-in-out 3; }
 @keyframes rung-pulse { 50% { outline: 3px solid var(--warn); outline-offset: 3px; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; outline: 3px solid var(--warn); outline-offset: 3px; } }

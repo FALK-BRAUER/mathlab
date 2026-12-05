@@ -89,5 +89,27 @@ console.log('\n-- stages: clean rights climb, a miss never drops a stage by itse
   check('a helped right breaks the miss run too', run([...c(10), 'miss', 'miss', 'helped', 'miss']).rights, 10);
 }
 
+console.log('\n-- hints explain maths words once, in plain English --');
+{
+  const g = MathLab.gloss;
+  const count = (h, t) => h.split(t).length - 1;
+  const once = g('Find the gradient of AB. The gradient is up over across.', new Set());
+  check('first use gets its meaning', once.includes('gradient (how steep'), true);
+  check('only the first use', count(once, '(how steep'), 1);
+  check('only the first use, across tags too', count(g('The <b>A</b> gradient, then the <i>B</i> gradient.', new Set()), '(how steep'), 1);
+  const done = new Set();
+  g('Find the gradient.', done);
+  check('a word explained in rung 1 is not explained again in rung 2', g('Now the gradient again.', done), 'Now the gradient again.');
+  check('already explained in place: left alone', g('Find the gradient (how steep).', new Set()), 'Find the gradient (how steep).');
+  check('never inside a tag', g('<b class="gradient">x</b>', new Set()), '<b class="gradient">x</b>');
+  check('like terms wins over term', count(g('Collect the like terms.', new Set()), '('), 1);
+  check('a word from the question the hint does not use gets its own line',
+    g('Start with the first piece.', new Set(), 'Find the HCF of 6x and 9x.').includes('<b>HCF</b> means'), true);
+  check('a question word the question already explains is not repeated',
+    g('Go on.', new Set(), 'Find the gradient. (Gradient: how steep the line is.)'), 'Go on.');
+  check('plural is matched', g('Two gradients.', new Set()).includes('gradients (how steep'), true);
+  check('not inside another word', g('A subjective view.', new Set()), 'A subjective view.');
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED\n` : '\nall checks passed\n');
 process.exit(failed ? 1 : 0);

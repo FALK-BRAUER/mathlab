@@ -387,7 +387,7 @@ const MathLab = (() => {
       if (typeof round.stuck === 'function') return round.stuck() || { key: null, rungs: [] };
       if (Array.isArray(round.stuck)) return { key: 'round', rungs: round.stuck };
       const rungs = [{ say: round.hint }];
-      if (round.solution) rungs.push({ say: 'The answer is <b>' + round.solution + '</b>. Work back from it.' });
+      if (round.solution) rungs.push({ say: 'The answer is <b>' + round.solution + '</b>.' });
       return { key: 'round', rungs };
     };
     el.stuck.addEventListener('click', () => {
@@ -404,7 +404,11 @@ const MathLab = (() => {
       note('stuck', { rung: ladder.rung, of: rungs.length });
       const p = document.createElement('p');
       p.className = 'rung';
-      p.innerHTML = r.say;
+      // plain English: maths words in the question and the help are explained the first time
+      round.glossed = round.glossed || new Set();
+      const asked = el.rungs.children.length ? '' :
+        plain(el.prompt.innerHTML + ' ' + el.question.innerHTML + ' ' + el.given.innerHTML);
+      p.innerHTML = gloss(r.say, round.glossed, asked);
       el.rungs.appendChild(p);
       if (r.pulse) {
         const card = el.stage.closest('.card');   // the question, the given values and the stage
@@ -665,6 +669,88 @@ const MathLab = (() => {
 
   const apps = new Map();
 
+  /* ---------------- maths words in plain English ----------------
+     WRITING.md rule 3, and Falk 2026-12-05: hints are plain English and explain the maths
+     words used in the question. The first time a word below shows up in a round's help, its
+     meaning follows in brackets; a word from the question that the help does not use gets a
+     line of its own under the first rung. Longer words first, so "like terms" beats "term". */
+  const GLOSSARY = [
+    ['highest common factor', 'the biggest thing that divides exactly into both'],
+    ['like terms', 'terms with the same letters and the same powers'],
+    ['y-intercept', 'where the line crosses the y-axis, the up-and-down line'],
+    ['x-intercept', 'where the line crosses the x-axis, the left-to-right line'],
+    ['intercept', 'where a line crosses an axis'],
+    ['gradient', 'how steep a line is: how far it goes up for each 1 across'],
+    ['perpendicular', 'meeting at a right angle, like the corner of a square'],
+    ['parallel', 'going the same way, so they never meet'],
+    ['midpoint', 'the point exactly halfway between two points'],
+    ['collinear', 'all on one straight line'],
+    ['origin', 'the point (0, 0), where the axes cross'],
+    ['hypotenuse', 'the longest side, across from the right angle'],
+    ['isosceles', 'with two sides the same length'],
+    ['surd', 'a square root left as √, like √5'],
+    ['coefficient', 'the number in front of a letter'],
+    ['constant', 'a number on its own, with no letter'],
+    ['expression', 'letters and numbers with no = sign'],
+    ['equation', 'two sides with = between them'],
+    ['formula', 'a rule that links letters, like A = lw'],
+    ['subject', 'the letter on its own on one side of the ='],
+    ['substitute', 'swap a letter for its number'],
+    ['substitution', 'swapping a letter for what it equals'],
+    ['elimination', 'adding or taking away the equations so one letter disappears'],
+    ['rearrange', 'move things around so a different letter is on its own'],
+    ['simplify', 'write it in a shorter way'],
+    ['factorise', 'take out what every term shares and put the rest in a bracket'],
+    ['HCF', 'highest common factor: the biggest thing that divides exactly into both'],
+    ['factor', 'something that divides in exactly'],
+    ['term', 'one part of a sum, like 3x in 3x + 5'],
+    ['power', 'the small raised number: x² means x × x'],
+    ['reciprocal', 'the fraction turned upside down'],
+    ['numerator', 'the top of a fraction'],
+    ['denominator', 'the bottom of a fraction'],
+    ['product', 'the answer to a multiply'],
+    ['quotient', 'the answer to a divide'],
+  ].map(([word, meaning]) => ({
+    word, meaning,
+    re: new RegExp('(^|[^A-Za-z-])(' + word.replace(/-/g, '\\-') + ')(s?)(?![A-Za-z-])', 'i'),
+    // already explained where it stands: "gradient (how steep…" or "Gradient: how steep…"
+    said: new RegExp(word.replace(/-/g, '\\-') + 's?\\s*[(:]', 'i'),
+  }));
+  const plain = (html) => String(html).replace(/<[^>]*>/g, ' ');
+
+  /**
+   * gloss(html, done, asked) → html with "(meaning)" after the first use of each glossary word
+   * not yet in `done` (a Set it fills). Words found in `asked` (the question's text) that the
+   * html does not use are explained on a line of their own. Never touches text inside tags.
+   */
+  function gloss(html, done = new Set(), asked = '') {
+    const parts = String(html).split(/(<[^>]*>)/);
+    const claimed = [];   // [start, end] ranges of text already matched by a longer word
+    for (const g of GLOSSARY) {
+      if (done.has(g.word)) continue;
+      if (g.said.test(plain(html)) || g.said.test(asked)) { done.add(g.word); continue; }
+      for (let i = 0; i < parts.length; i += 2) {
+        const m = g.re.exec(parts[i]);
+        if (!m) continue;
+        const at = m.index + m[1].length, end = at + m[2].length + m[3].length;
+        if (claimed.some(([pi, a, b]) => pi === i && at < b && end > a)) continue;
+        parts[i] = parts[i].slice(0, end) + ' (' + g.meaning + ')' + parts[i].slice(end);
+        claimed.push([i, at, end + g.meaning.length + 3]);
+        done.add(g.word);
+        break;
+      }
+    }
+    let out = parts.join('');
+    const extra = GLOSSARY.filter((g) => !done.has(g.word) && g.re.test(asked));
+    for (const g of extra) {
+      // a shorter word inside a longer one already explained ("term" in "like terms") is covered
+      if (GLOSSARY.some((h) => h !== g && done.has(h.word) && h.word.includes(g.word))) { done.add(g.word); continue; }
+      out += '<span class="gloss"><b>' + g.word + '</b> means ' + g.meaning + '.</span>';
+      done.add(g.word);
+    }
+    return out;
+  }
+
   /* ---------------- stages: how much help a level still gives ----------------
      Five clean rights move a level from 1 · Step by step to 2 · Less help, ten to 3 · Like
      the test. Clean = right first time without the last Stuck? rung. A miss takes one right
@@ -763,7 +849,7 @@ const MathLab = (() => {
     formatTerm, formatSum, mathHTML, sup,
     createGame, textAnswer, choice, fields, worked,
     goto: (x) => goto(x),
-    app, run, listApps, practice, stages, stageStep,
+    app, run, listApps, practice, stages, stageStep, gloss,
     note, readLog, store,
   };
 })();
