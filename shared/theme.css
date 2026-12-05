@@ -919,6 +919,10 @@ ol.working li .tag { font-size: .7em; color: var(--muted); margin-right: 8px; fo
 .checks div { padding: 2px 0; }
 .checks .ok { color: var(--good); }
 .checks .no { color: var(--bad); }
+/* A failing line in a proof she judged correctly is the reason, not her mistake: ink, not red. */
+.checks.proof-note .proof-head { font-weight: 800; color: var(--ink); padding-bottom: 4px; }
+.checks.proof-note .proof-head.ok { color: var(--good); }
+.checks.proof-note.agrees .no { color: var(--ink); }
 .kind-blurb { display: block; font-size: .85rem; font-weight: 600; color: var(--muted); margin-top: 2px; }
 .figure { display: block; max-width: 300px; width: 100%; margin: 0 auto 12px; }
 .figure text { font: 700 15px var(--font); fill: var(--ink); }
