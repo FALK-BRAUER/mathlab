@@ -181,6 +181,11 @@ function playLevel(levelIndex, rounds, keepLast) {
           await sleep(30);
           break;
         }
+        // rungs on screen belong to the step she is on: a multi-step round that moves on clears them
+        // (MutationObserver runs as a microtask, so a sleep(0) above has let it fire)
+        const shownKey = document.querySelector('[data-ladder]').dataset.key;
+        if (typeof MathLab !== "undefined" && MathLab._stuckKey && document.querySelector('[data-rungs] .rung') && shownKey !== MathLab._stuckKey())
+          out.ladder.push('old step\'s rungs still shown on the next step');
         const stage = document.querySelector('[data-stage]');
         const buttons = [...stage.querySelectorAll('button')].filter((b) => !b.disabled && visible(b));
         const svg = stage.querySelector('svg.grid-svg.tappable');
