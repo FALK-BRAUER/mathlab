@@ -206,7 +206,8 @@ const MathLab = (() => {
     const root = document.querySelector(config.mount || '#game');
     const saved = store.read(config.key);
 
-    let level = 0;
+    // a game opens on its Mixed level when it has one (Falk 2026-12-05: "default should be mixed for all")
+    let level = Math.max(0, config.levels.findIndex((lv) => lv.name === 'Mixed'));
     let score = 0;
     let streak = 0;
     let best = saved.best || 0;
@@ -249,17 +250,20 @@ const MathLab = (() => {
       hintBtn: root.querySelector('[data-hint-btn]'),
     };
 
+    const buttons = []; // by level index; the bar's order differs (Mixed first)
     config.levels.forEach((lv, i) => {
       const btn = document.createElement('button');
       btn.textContent = lv.name;
-      btn.setAttribute('aria-pressed', String(i === 0));
+      btn.setAttribute('aria-pressed', String(i === level));
       btn.addEventListener('click', () => {
         level = i;
-        [...el.levels.children].forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+        [...el.levels.children].forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
         streak = 0;
         newRound();
       });
-      el.levels.appendChild(btn);
+      // Mixed is the default, so it sits first in the bar, where a phone shows it without scrolling
+      buttons[i] = btn;
+      if (lv.name === 'Mixed') el.levels.prepend(btn); else el.levels.appendChild(btn);
     });
 
     function paintScores() {
@@ -310,7 +314,7 @@ const MathLab = (() => {
       if (correct && streak > 0 && streak % 5 === 0 && nextLv && !/Report/.test(nextLv.name)) {
         el.feedback.insertAdjacentHTML('beforeend', '<div class="answer-row"><button type="button" class="continue" data-levelup>' +
           streak + ' in a row! Try ' + nextLv.name + ' →</button></div>');
-        el.feedback.querySelector('[data-levelup]').addEventListener('click', () => el.levels.children[level + 1].click());
+        el.feedback.querySelector('[data-levelup]').addEventListener('click', () => buttons[level + 1].click());
       }
 
       el.feedback.hidden = false;
@@ -348,7 +352,7 @@ const MathLab = (() => {
     goto = (nameOrIndex) => {
       const i = typeof nameOrIndex === 'number' ? nameOrIndex
         : config.levels.findIndex((lv) => lv.name.includes(nameOrIndex));
-      if (i >= 0 && el.levels.children[i]) el.levels.children[i].click();
+      if (i >= 0 && buttons[i]) buttons[i].click();
     };
     el.hintBtn.addEventListener('click', () => {
       el.hint.innerHTML = '<b>Hint:</b> ' + (round.hint || 'Take it one step at a time.');

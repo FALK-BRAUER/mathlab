@@ -16,7 +16,7 @@
   <div id="game"></div>
 </main>
 
-<script src="../shared/engine.js?v=ce1f93b9"></script>
+<script src="../shared/engine.js?v=ed71faea"></script>
 <script>
 MathLab.app('like-terms', {
   emoji: '🧲',
@@ -348,6 +348,7 @@ MathLab.app('like-terms', {
     { name: 'Spot the shape', make: spotRound },
     { name: 'Write it down', make: () => collectRound({ groups: 1, perGroup: [3, 3] }) },
     { name: 'Two shapes', make: () => collectRound({ groups: 2, perGroup: [2, 3] }) },
+    { name: 'Mixed', make: () => pick([joinRound, spotRound, () => collectRound({ groups: 1, perGroup: [3, 3] }), () => collectRound({ groups: 2, perGroup: [2, 3] })])() },
   ];
   },
 });
