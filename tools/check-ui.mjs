@@ -180,7 +180,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [], later: 0 };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [], later: 0, noYours: 0, noPicture: 0 };
     // Rules for a ladder that declares its answers (round.stuck → { ans }): a rung is at most 25 words,
     // and rungs 1 and 2 do not say the answer. Written apart from the apps' own `leaks` on purpose:
     // two derivations that disagree are the point.
@@ -238,6 +238,15 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
           const fwd = document.querySelector('.chain .c-fwd'), back = document.querySelector('.chain .c-back');
           if (fwd && back && back.querySelectorAll('.c-op').length !== fwd.querySelectorAll('.c-op').length) out.short++;
           out.labels.push(...clashes());
+          // Make it the subject: a wrong answer is drawn (her answer beside the right one), and a typed answer
+          // leaves the chain or the working on screen, with hers in it
+          if (typeof Subject !== 'undefined') {
+            const g = document.querySelector('#game');
+            const missed = [...g.querySelectorAll('.predict')].some((b) => b.querySelector('.option.miss') && !/never be/.test(b.textContent)) || [...g.querySelectorAll('.answer-box .why-line.bad')].some((p) => /Test it/.test(p.textContent));
+            if (missed && !g.querySelector('.c-yours, li.yours, .compare')) out.noYours++;
+            const typed = g.querySelector('.answer-box');
+            if (typed && !g.querySelector('.chain, ol.working')) out.noPicture++;
+          }
           // what she can read, sentence by sentence: none may appear twice
           const seen = new Map();
           const sentences = repeats ? document.querySelector('#game').innerText.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x.length >= 20) : [];
@@ -348,12 +357,14 @@ for (const f of files) {
     const repeated = [...new Set(res.repeats)];
     const noLater = ROUNDS >= 3 && (MULTI_STEP[f.replace('.html', '')] || []).includes(name) && !res.later;
     if (noLater) ladder.push('no later step could ask for help: Stuck? stays locked after step 1');
-    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || ladder.length || clash.length || repeated.length;
+    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || res.noYours || res.noPicture || ladder.length || clash.length || repeated.length;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
       (res.stuck ? `  STUCK ${res.stuck}` : '') +
       (res.early ? `  NEXT-BEFORE-ANSWER ${res.early}` : '') +
       (res.short ? `  UNDO-ROW-SHORT ${res.short}` : '') +
+      (res.noYours ? `  WRONG-ANSWER-NOT-DRAWN ${res.noYours}` : '') +
+      (res.noPicture ? `  NO-PICTURE-AFTER-TYPED-ANSWER ${res.noPicture}` : '') +
       (res.wide.length ? `  WIDE ${Math.max(...res.wide)}px` : '') +
       (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : '') +
       (res.later ? `  (${res.later} later-step ladders asked)` : '') +

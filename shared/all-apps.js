@@ -4864,6 +4864,23 @@ MathLab.app('make-subject', {
   };
   /** ④ stage 1: every x stands out, so she sees x is in two places. */
   const hot = (text, on) => (on ? text.replace(/x/g, '<span class="hot-x">x</span>') : text);
+  /** The part of her line that went wrong, marked: hi = [from, to) in text. */
+  const hiOf = (text, hi, on) => {
+    if (!hi) return hot(text, on);
+    return hot(text.slice(0, hi[0]), on) + '<mark class="bad-term">' + hot(text.slice(hi[0], hi[1]), on) + '</mark>' + hot(text.slice(hi[1]), on);
+  };
+  /** The numbers behind a wrong answer, one line under the reason. It goes when she gets it right. */
+  function drawSay(box, d) {
+    let p = box.querySelector('.draw-say');
+    if (!d || !d.say) { if (p) p.remove(); return; }
+    if (!p) {
+      p = document.createElement('p');
+      p.className = 'draw-say';
+      p.setAttribute('aria-live', 'polite');
+      box.querySelector('.why-line').after(p);
+    }
+    p.textContent = d.say;
+  }
 
   /**
    * Stuck?: the question she is on owns the ladder (q.rungs, built in Subject). A rung names the part
@@ -4891,12 +4908,23 @@ MathLab.app('make-subject', {
     if (btn) { btn.disabled = false; btn.textContent = 'Stuck?'; }
   }
 
-  function ask(host, q, done, mark) {
-    choice(host, {
+  /** `drawn(o)` runs for the option she tapped, wrong or right: the picture takes her answer. */
+  function ask(host, q, done, mark, drawn) {
+    const ctl = choice(host, {
       title: q.title,
-      options: q.opts.map((o) => ({ html: mark ? mark(o.text) : o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      options: q.opts.map((o) => ({ html: mark ? mark(o.text) : o.text, ok: !!o.ok, why: o.why, trap: o.trap, src: o })),
+      onMiss: (opt) => {
+        drawSay(ctl.box, opt.src.draw);
+        if (drawn) drawn(opt.src, false);
+      },
       onDone: (m) => done(m),
     });
+    // a right tap: the numbers of the last wrong one go, the picture shows the right one
+    [...ctl.box.querySelectorAll('.option')].forEach((b, i) => b.addEventListener('click', () => {
+      if (!b.classList.contains('hit')) return;
+      drawSay(ctl.box, null);
+      if (drawn) drawn(q.opts[i], true);
+    }));
   }
   /** Questions one after the other; `after` draws what the answer showed. */
   function chain(host, steps, done, misses = 0, missed = null) {
@@ -4905,7 +4933,7 @@ MathLab.app('make-subject', {
     enter(first.q, host);
     const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + m, missed || (m ? first.q : null)); };
     if (first.typed) { typeAnswer(host, first.r, first.q, next); return; }
-    ask(host, first.q, next, first.mark);
+    ask(host, first.q, next, first.mark, first.drawn);
   }
 
   /** Names the question she missed, then what the right move was (WRITING.md 7). */
@@ -4917,56 +4945,123 @@ MathLab.app('make-subject', {
     return 'The final answer went wrong.';
   }
 
-  /** Stage 3: she types the answer. Any way of writing it counts; a wrong one meets a case that breaks it. */
+  /**
+   * Stage 3: she types the answer. Any way of writing it counts; a wrong one meets a case that breaks it.
+   * The picture stays hidden while she thinks (that is the test) and comes up after every try, with her answer in it.
+   */
   function typeAnswer(host, r, q, done) {
     const norm = (t) => String(t).replace(/\s+/g, '').replace(/^x=/, '');
     let misses = 0;
+    const shown = div(host, '', 'after-pic');
     fields(host, {
       fields: [{ key: 'e', label: r.subj + ' =', long: true }],
       keys: r.keys,
       onSubmit({ e }) {
         const j = S.judge(r, e);
-        if (j.ok) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + j.say, right: ['e'] }; }
+        const mine = r.subj + ' = ' + norm(e);
+        if (j.ok) {
+          picture(shown, r, mine, S.tripOf(r, e), true);
+          setTimeout(() => done(misses ? 1 : 0), 0);
+          return { ok: true, why: 'Yes! ' + j.say, right: ['e'] };
+        }
         if (j.unread) return { ok: false, why: j.say, wrong: ['e'] };
         misses++;
         const t = q.opts.find((o) => !o.ok && norm(o.text) === norm(e));
         if (t) MathLab.note('trap', { trap: t.trap });
         if (misses >= 2) {
+          picture(shown, r, mine, j.trip, true);
           setTimeout(() => done(1), 0);
           return { ok: false, lock: true, why: j.say + ' The answer: ' + r.answer + '.', wrong: ['e'] };
         }
+        picture(shown, r, mine, j.trip, false);
         return { ok: false, why: j.say + (t ? ' ' + t.why : ''), wrong: ['e'] };
       },
     });
   }
+  /**
+   * After a stage 3 try: the working with her answer in it. Still trying: what she built and the numbers that did not
+   * come back, no answer. Finished (right, or out of tries): the whole chain or working, and hers beside it.
+   */
+  function picture(host, r, mine, trip, finished) {
+    host.innerHTML = '';
+    if (r.type === 'chain') {
+      // still trying: the Build row and her numbers only; the Undo row would be the answer
+      const pic = drawChain(host, finished ? r : { ...r, back: [] }, false);
+      if (finished) for (let i = 0; i < r.back.length; i++) pic.add(i);
+      if (trip) pic.trip(trip, mine);
+      return;
+    }
+    if (!finished) { if (trip) drawChain(host, { subj: r.subj, res: r.res, fwd: [], back: [], formula: r.formula }, false).trip(trip, mine); return; }
+    const write = working(host);
+    write(r.formula, '');
+    r.lines.forEach((l, i) => { if (i < r.lines.length - 1) write(l, ''); });
+    write(r.answer, '');
+    if (trip) write.yours(mine, null, trip.ok);
+  }
 
   /* ---------- pictures ---------- */
 
-  /** x → × 3 → + 5 → y, and under it the undo chain she builds: y → − 5 → ÷ 3 → x. */
+  /**
+   * x → × 3 → + 5 → y, and under it the undo chain she builds: y → − 5 → ÷ 3 → x. A wrong tile she tried sits dashed
+   * next to the right one ("yours"). Under that, her answer run through the formula: does the number come back?
+   */
   function drawChain(host, r, colour) {
-    const box = (t) => '<span class="c-box">' + t + '</span>';
+    const box = (t, cls) => '<span class="c-box' + (cls ? ' ' + cls : '') + '">' + t + '</span>';
     const op = (t) => '<span class="c-arr">→</span><span class="c-op">' + t + '</span>';
     const end = (t) => '<span class="c-arr">→</span>' + box(t);
     const wrap = div(host, '', 'chain' + (colour ? ' coloured' : ''));
-    div(wrap, '<span class="c-tag">Build</span>' + box(r.subj) + r.fwd.map(op).join('') + end(r.res), 'chain-row c-fwd');
-    const back = div(wrap, '<span class="c-tag">Undo</span>' + box(r.res), 'chain-row c-back');
+    if (r.fwd.length) div(wrap, '<span class="c-tag">Build</span>' + box(r.subj) + r.fwd.map(op).join('') + end(r.res), 'chain-row c-fwd');
+    const back = r.back.length ? div(wrap, '<span class="c-tag">Undo</span>' + box(r.res), 'chain-row c-back') : null;
+    const slots = [];
+    /** The slot of undo step i: made when first needed, steps come in order. */
+    const slot = (i) => {
+      if (!slots[i]) {
+        back.insertAdjacentHTML('beforeend', '<span class="c-arr">→</span><span class="c-slot"></span>');
+        slots[i] = back.lastElementChild;
+      }
+      return slots[i];
+    };
+    let tripRow = null;
     return {
       add(i) {
-        back.insertAdjacentHTML('beforeend', op(r.back[i]));
-        if (i === r.back.length - 1) back.insertAdjacentHTML('beforeend', end(r.subj));
+        const s = slot(i);
+        if (!s.querySelector('.c-op')) s.insertAdjacentHTML('afterbegin', '<span class="c-op">' + r.back[i] + '</span>');
+        if (i === r.back.length - 1 && !back.querySelector('.c-end')) back.insertAdjacentHTML('beforeend', '<span class="c-end">' + end(r.subj) + '</span>');
+      },
+      yours(i, text) {
+        const s = slot(i);
+        s.querySelectorAll('.c-yours').forEach((e) => e.remove());
+        s.insertAdjacentHTML('beforeend', '<span class="c-yours"><i>yours</i>' + text + '</span>');
+      },
+      trip(t, text) {
+        if (tripRow) tripRow.remove();
+        const good = t.ok ? ' good' : ' bad';
+        const arrow = '<span class="c-arr">→</span>';
+        tripRow = div(wrap, '<span class="c-tag">Yours</span>' + box(t.start) + arrow + '<span class="c-op">the formula</span>' + arrow + box(t.mid) + arrow +
+          '<span class="c-yours' + (t.ok ? ' good' : '') + '">' + text + '</span>' + arrow + box(r.subj + ' = ' + t.got + (t.ok ? ' ✓' : ' ✗ (not ' + t.want + ')'), good.trim()), 'chain-row c-trip');
       },
     };
   }
-  /** The working: one line under the other, the reason under each at stage 1. */
+  /** The working: one line under the other, the reason under each at stage 1. Her wrong line sits dashed under the right one. */
   function working(host) {
     const ol = document.createElement('ol');
     ol.className = 'proof working';
     host.appendChild(ol);
-    return (text, because) => {
+    let mine = null;
+    const write = (text, because) => {
       const li = document.createElement('li');
       li.innerHTML = '<div class="p-line">' + text + '</div>' + (because ? '<div class="p-why">' + because + '</div>' : '');
       ol.appendChild(li);
+      if (mine) ol.appendChild(mine);     // hers stays under the newest line
     };
+    write.yours = (text, hi, ok, on) => {
+      if (mine) mine.remove();
+      mine = document.createElement('li');
+      mine.className = 'yours' + (ok ? ' good' : '');
+      mine.innerHTML = '<div class="p-line"><span class="p-tag">yours</span>' + hiOf(text, ok ? null : hi, on) + '</div>';
+      ol.appendChild(mine);
+    };
+    return write;
   }
 
   /* ---------- the levels ---------- */
@@ -4992,9 +5087,11 @@ MathLab.app('make-subject', {
             const pic = drawChain(stage, r, stg === 1);
             const write = working(stage);
             const steps = r.qs.map((q) => {
-              if (q.kind !== 'op') return { q };
+              // her answer lands on the picture: a wrong step dashed beside the right one, a number that did not come back
+              if (q.kind !== 'op') return { q, drawn: (o) => o.draw && o.draw.kind === 'trip' && pic.trip(o.draw, o.text) };
               return {
                 q,
+                drawn: (o, right) => { if (!right) pic.yours(q.at, o.text); },
                 after: () => {
                   if (stg === 1) pic.add(q.at);
                   else for (let i = 0; i < r.back.length; i++) pic.add(i);   // stage 2: the rest of the Undo row is shown
@@ -5012,8 +5109,14 @@ MathLab.app('make-subject', {
           const upTo = (i) => { for (; shown < i; shown++) if (shown < r.lines.length - 1) write(mark(r.lines[shown]), stg === 1 ? r.because[shown] : ''); };
           const steps = r.qs.map((q) => ({
             q, mark,
+            // a wrong line sits dashed under the line above, the part that went wrong marked
+            drawn: (o, right) => {
+              if (q.kind === 'restrict' || right) return;
+              write.yours(o.text, o.draw && o.draw.hi, false, level === 4 && stg === 1);
+            },
             after: q.kind === 'line' || q.kind === 'answer' ? () => {
               upTo(q.at + 1);
+              if (q.kind === 'answer') write(mark(r.answer), '');
               // stage 2: the lines between the first and the answer are shown, not asked
               const nextAsked = [...asked].filter((a) => a > q.at).sort((a, b) => a - b)[0];
               if (nextAsked !== undefined) upTo(nextAsked);
@@ -5030,6 +5133,11 @@ MathLab.app('make-subject', {
   function mistake() {
     const r = S.mistakeRound();
     const bad = r.lines[r.bad];
+    /** After the tap: the line above, the wrong line with its wrong part marked, and the line it should have been. */
+    const compare = (host) => {
+      const row = (cls, tag, text, hi) => '<div class="row ' + cls + '"><b>' + tag + '</b><span class="p-line">' + hiOf(text, hi) + '</span></div>';
+      div(host, row('', 'The line above', r.lines[r.bad - 1]) + row('wrong', 'The wrong line', bad, r.hi) + row('right', 'It should be', r.fixed), 'compare');
+    };
     return {
       prompt: 'Someone made x the subject. One line is wrong. Tap it.',
       question: r.title + (r.pos ? ', x > 0' : ''),
@@ -5037,12 +5145,17 @@ MathLab.app('make-subject', {
       stuck,
       mount(stage, submit) {
         enter(r, stage);
-        choice(stage, {
+        const ctl = choice(stage, {
           options: r.lines.slice(1).map((l, i) => (i + 1 === r.bad
             ? { html: '<span class="work-line">' + l + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (S.MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + l + '</span>', trap: 'mistake-' + r.source, why: 'That line is right. Check the others.' })),
-          onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad + '.'),
+            : { html: '<span class="work-line">' + l + '</span>', trap: 'mistake-' + r.source, why: i + 1 > r.bad ? 'That line follows from the wrong one. The mistake is higher up.' : 'That line is right. Check the others.', line: i + 1 })),
+          onMiss: (opt) => drawSay(ctl.box, r.draws[opt.line]),
+          onDone: (m) => { compare(stage); submit(m === 0, undefined, 'The wrong line: ' + bad + '.'); },
         });
+        // the numbers of the right tap: the wrong line fails the test
+        [...ctl.box.querySelectorAll('.option')].forEach((b, i) => b.addEventListener('click', () => {
+          if (b.classList.contains('hit')) drawSay(ctl.box, r.draws[i + 1]);
+        }));
       },
     };
   }

@@ -22,6 +22,11 @@
  *     at most 25 words each; rungs 1 and 2 never contain the right answer, rung 3 does (or, for a
  *     typed lines answer, the first line); an undo rung names the step the checker finds by its own
  *     table; the lit tile is the step being undone; the restriction rung's bottom is 0 at its value
+ *   - her answer drawn: every option, right or wrong, has a `draw`. A trip (x = …): the case is a real one of the
+ *     formula, her answer run on it gives the numbers shown, and x comes back only for the right answer. A line
+ *     (a step or a line of working): the numbers put in it make both sides equal only for a right one. A
+ *     restriction: her value makes the bottom 0 only when right. A wrong line marks the part that differs from the
+ *     right one. Typed answers get the same trip, Find the mistake draws every line it can be tapped on.
  * Every trap the game names must turn up at least once.
  */
 
@@ -111,6 +116,9 @@ function envFor(formula, pos, letters) {
   return null;
 }
 
+/** The line `next` has the roots of the line `prev` (x > 0 only when pos). */
+const keepsFrom = (next, prev, env, pos) => sameRoots(roots(next, env, pos), roots(prev, env, pos));
+
 /* ---------- Stuck? ladders ---------- */
 
 const flat = (t) => String(t).replace(/<[^>]*>/g, ' ').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
@@ -140,6 +148,92 @@ function checkRungs(where, q, r, { forbid, must }) {
   for (const f of forbid) for (const i of [0, 1]) ok(!flat(rs[i].say).includes(flat(f)), where + ' ladder', `${id}: rung ${i + 1} gives away "${flat(f)}": "${flat(rs[i].say)}"`);
   for (const m of must) ok(flat(rs[2].say).includes(flat(m)), where + ' ladder', `${id}: rung 3 lacks "${flat(m)}": "${flat(rs[2].say)}"`);
   ok(!/\b(simply|just|obviously)\b/i.test(rs.map((g) => g.say).join(' ')), where + ' ladder', `${id}: a rung says simply / just / obviously`);
+}
+
+/* ---------- her answer, drawn ---------- */
+
+const num = (t) => Number(String(t).replace(/−/g, '-'));
+const uniqV = (vs) => vs.filter((v, i) => vs.findIndex((u) => Math.abs(u - v) < 1e-6 * Math.max(1, Math.abs(v))) === i);
+/** "3 or −3" against the values found here: the same set, to the 2 places the game shows. */
+const sameShown = (shown, vals) => {
+  if (shown === 'no number') return !vals.some(Number.isFinite);
+  const a = String(shown).split(' or ').map(num), u = uniqV(vals.filter(Number.isFinite));
+  return a.length === u.length && a.every((x) => u.some((v) => Math.abs(x - v) < 0.006));
+};
+/** An equation at a case: some value of the left side equals some value of the right side. */
+const holdsAt = (eq, env) => {
+  const [l, r] = String(eq).split(' = ');
+  const L = values(l, env), R = values(r, env);
+  return L.some((a) => R.some((b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b))));
+};
+const sides = (eq, env) => { const [l, r] = String(eq).split(' = '); return { L: values(l, env), R: values(r, env) }; };
+const sentences = (t) => String(t).split(/(?<=[.!?])\s+/);
+/** WRITING.md: every sentence 20 words or fewer, none of the banned words. */
+const plain = (where, t) => {
+  for (const x of sentences(t)) ok(words(x) <= 20, where, `sentence of ${words(x)} words: "${x}"`);
+  ok(!/\b(simply|just|obviously|oopsie)\b/i.test(t), where, `banned word in "${t}"`);
+};
+/** hi marks what differs from the right text: what is left outside it is the right text's own start and end. */
+function checkHi(where, text, right, hi) {
+  ok(Array.isArray(hi) && hi.length === 2 && hi[0] >= 0 && hi[0] < hi[1] && hi[1] <= text.length, where, `bad range ${hi} in "${text}"`);
+  if (!Array.isArray(hi)) return;
+  const head = text.slice(0, hi[0]), tail = text.slice(hi[1]);
+  ok(right.startsWith(head) && right.endsWith(tail) && head.length + tail.length <= right.length, where, `"${text}" outside ${hi} is not the start and end of "${right}"`);
+  ok(text !== right, where, 'a wrong text equal to the right one');
+}
+
+/**
+ * The draw of one option, read back here with the checker's own evaluator. `rightOf` is the right option of the question.
+ * Nothing is taken from Subject but the case it chose (d.env) and the text it shows.
+ */
+function checkDraw(where, r, q, o, lhs) {
+  const d = o.draw;
+  const w = where + ' draw';
+  ok(!!d, w, `${q.id}: "${o.text}" has no draw`);
+  if (!d) return;
+  ok(d.ok === !!o.ok, w, `${q.id}: "${o.text}" draw says ${d.ok ? 'right' : 'wrong'}, the option is ${o.ok ? 'right' : 'wrong'}`);
+  ok(holdsAt(r.formula, d.env), w, `${q.id}: the case ${JSON.stringify(d.env)} does not fit ${r.formula}`);
+  plain(w, d.say);
+  const right = q.opts.find((x) => x.ok);
+  if (q.kind === 'answer' && /x/.test(o.text.replace(/^x = /, ''))) {
+    // x is still on the right: nothing to run back, and it is never the right answer
+    ok(d.kind === 'still' && !o.ok, w, `${q.id}: "${o.text}" still has x on the right but is drawn as ${d.kind}`);
+  } else if (q.kind === 'answer') {
+    // trip: her answer run on the case. x comes back only when it is right
+    ok(d.kind === 'trip', w, `${q.id}: an answer is drawn as ${d.kind}, not a trip`);
+    const got = values(o.text.replace(/^x = /, ''), d.env);
+    ok(sameShown(d.got, got), w, `${q.id}: "${o.text}" shows got ${d.got}, the numbers are ${got}`);
+    const want = values(right.text.replace(/^x = /, ''), d.env);
+    ok(want.some((v) => Math.abs(v - d.env.x) < 1e-6 * Math.max(1, Math.abs(v))), w, `${q.id}: x = ${d.env.x} is not among the roots ${want}`);
+    ok(sameShown(d.want, want), w, `${q.id}: shows want ${d.want}, the roots are ${want}`);
+    const back = uniqV(got.filter(Number.isFinite)).length === uniqV(want).length && uniqV(want).every((v) => got.some((u) => Math.abs(u - v) < 1e-6 * Math.max(1, Math.abs(v))));
+    ok(back === !!o.ok, w, `${q.id}: "${o.text}" ${back ? 'gives x back' : 'does not give x back'} on its case but is marked ${o.ok ? 'right' : 'wrong'}`);
+    // the case she is shown is the case that was run: every "k = v" of the start is the env, mid is the formula's result
+    for (const m of d.start.matchAll(/([a-z]) = (\S+?)(?:,|$)/g)) ok(Math.abs(num(m[2]) - d.env[m[1]]) < 0.006, w, `${q.id}: start says ${m[1]} = ${m[2]}, the case has ${d.env[m[1]]}`);
+    ok(d.mid.startsWith(r.res + ' = ') && Math.abs(num(d.mid.split(' = ')[1]) - d.env[r.res]) < 0.006, w, `${q.id}: mid "${d.mid}" is not ${r.res} = ${d.env[r.res]}`);
+    ok(d.say.includes(d.got) && d.say.includes(d.start) && d.say.includes(d.mid), w, `${q.id}: the sentence leaves out a number of the trip: "${d.say}"`);
+    if (!o.ok) checkHi(w, o.text, right.text, d.hi);
+  } else if (q.kind === 'line' || q.kind === 'op') {
+    const text = q.kind === 'op' ? o.eq : o.text;
+    ok(d.text === text, w, `${q.id}: draws "${d.text}" for "${text}"`);
+    ok(holdsAt(text, d.env) === !!o.ok, w, `${q.id}: "${text}" ${holdsAt(text, d.env) ? 'holds' : 'fails'} on its case but is marked ${o.ok ? 'right' : 'wrong'}`);
+    const { L, R } = sides(text, d.env);
+    ok(sameShown(d.left, L) && sameShown(d.right, R), w, `${q.id}: "${text}" shows ${d.left} | ${d.right}, the sides are ${L} | ${R}`);
+    for (const m of d.given.matchAll(/([a-z]) = (\S+?)(?:,|$)/g)) ok(Math.abs(num(m[2]) - d.env[m[1]]) < 0.006, w, `${q.id}: given says ${m[1]} = ${m[2]}, the case has ${d.env[m[1]]}`);
+    ok(d.say.includes(d.left) && (o.ok || d.say.includes(d.right)), w, `${q.id}: the sentence leaves out a side: "${d.say}"`);
+    if (!o.ok) checkHi(w, text, q.kind === 'op' ? right.eq : right.text, d.hi);
+    if (q.kind === 'op') {
+      const idx = r.fwd.length - 1 - q.at, want = undoOf(r.fwd[idx], r.pm);
+      ok(d.yours === o.text, w, `op ${q.at}: the tile shows "${d.yours}", the option is "${o.text}"`);
+      ok((flat(d.yours) === flat(want)) === !!o.ok, w, `op ${q.at}: tile "${d.yours}" against the undo ${want} is ${o.ok ? 'wrong' : 'right'}`);
+    }
+  } else if (q.kind === 'restrict') {
+    const y = values(o.text.split('≠')[1], d.env)[0];
+    const at = values(d.bottom, { ...d.env, y })[0];
+    ok(Math.abs(at) < 1e-9 === !!o.ok, w, `${q.id}: y = ${y} makes ${d.bottom} ${at}, option marked ${o.ok ? 'right' : 'wrong'}`);
+    ok(Math.abs(num(d.y) - y) < 0.006 && Math.abs(num(d.at) - at) < 0.006, w, `${q.id}: shows y = ${d.y} and ${d.at}, the numbers are ${y} and ${at}`);
+    ok(flat(r.answer).includes(flat(d.bottom)), w, `${q.id}: ${d.bottom} is not in the answer ${r.answer}`);
+  }
 }
 
 /* ---------- one question ---------- */
@@ -180,6 +274,11 @@ for (let i = 0; i < N; i++) for (const level of [1, 2, 3, 4]) for (const stage o
   const { env, R } = got;
   const keeps = (eq) => sameRoots(roots(eq, env, r.pos), R);
   ok(r.pos === (r.given === 'x > 0'), where, `given "${r.given}" but pos ${r.pos}`);
+  // the cases the drawings run on are real: each fits the formula (x > 0 when that is given)
+  for (let k = 0; k < 4; k++) {
+    const e = r.sample();
+    ok(holdsAt(r.formula, e) && (!r.pos || e.x > 0), where + ' sample', `case ${JSON.stringify(e)} does not fit ${r.formula}`);
+  }
 
   // the pictures: the build chain gives the formula, the undo chain gives x back
   if (r.type === 'chain') {
@@ -239,6 +338,7 @@ for (let i = 0; i < N; i++) for (const level of [1, 2, 3, 4]) for (const stage o
         ok(flat(r.answer).includes('/(' + bot + ')') || flat(r.answer).endsWith('/' + bot) || flat(r.answer).includes('/' + bot + ' '), where + ' ladder', `restrict: ${bot} is not a bottom of ${r.answer}`);
       }
     }
+    for (const o of q.opts) checkDraw(where, r, q, o, lhs);
     // the op questions say which step to undo: the right one's line is the working line
     if (q.kind === 'op') ok(q.opts.find((o) => o.ok).eq === q.line, where, `op ${q.at}: right option's line "${q.opts.find((o) => o.ok).eq}" is not the working line "${q.line}"`);
   }
@@ -250,7 +350,11 @@ for (let i = 0; i < N; i++) for (const level of [1, 2, 3, 4]) for (const stage o
     ok(j.ok, where + ' typed', `right answer "${r.answer}" refused: ${j.say}`);
     const other = r.subj + ' = ((' + r.rhs + ')*2)/2';
     ok(S.judge(r, other).ok, where + ' typed', `"${other}" is the same answer but refused`);
+    const tr = S.tripOf(r, r.answer);
+    ok(!!tr && tr.ok && sameShown(tr.got, values(r.rhs, tr.env)), where + ' typed', `trip of the right answer: ${tr && tr.say}`);
     const near = S.judge(r, r.answer + ' + 1');
+    ok(!!near.trip && near.trip.say === near.say && !near.trip.ok, where + ' typed', `the near miss has no trip, or it is not the sentence shown: ${near.say}`);
+    if (near.trip) ok(sameShown(near.trip.got, values(r.rhs + ' + 1', near.trip.env)) && holdsAt(r.formula, near.trip.env), where + ' typed', `trip numbers of the near miss are off: ${near.say}`);
     ok(!near.ok && !near.unread && /Test it/.test(near.say), where + ' typed', `near miss "${r.answer} + 1" not refused with a case: ${near.say}`);
     for (const o of typedQ.opts.filter((x) => !x.ok)) {
       const t = S.judge(r, o.text);
@@ -276,10 +380,35 @@ for (let i = 0; i < N * 3; i++) {
   ok(/^x = /.test(m.lines[m.lines.length - 1]), where, `last line "${m.lines[m.lines.length - 1]}" is not x = …`);
   ok(!!S.MISTAKE_WHY[m.err], where, `no why for ${m.err}`);
   trapsSeen.add('mistake:' + m.err);
+  // the line it should have been follows from the line above and is not the wrong one; hi marks the difference
+  ok(keepsFrom(m.fixed, m.lines[m.bad - 1], got.env, m.pos), where, `fixed line "${m.fixed}" does not follow from "${m.lines[m.bad - 1]}"`);
+  ok(m.fixed !== m.lines[m.bad] && !keepsFrom(m.lines[m.bad], m.lines[m.bad - 1], got.env, m.pos), where, `fixed line equals the wrong line "${m.fixed}"`);
+  checkHi(where + ' draw', m.lines[m.bad], m.fixed, m.hi);
+  // every line she can tap: before the wrong line the numbers make both sides equal, on the wrong line they do not, after it
+  // the line only follows from the wrong one
+  ok(m.draws.length === m.lines.length && m.draws[0] === null, where + ' draw', 'one draw for each line after the first');
+  m.draws.forEach((d, j) => {
+    if (!j) return;
+    ok(!!d, where + ' draw', `line ${j} has no draw`);
+    if (!d) return;
+    plain(where + ' draw', d.say);
+    if (j > m.bad) { ok(d.kind === 'after', where + ' draw', `line ${j} is after the wrong line but drawn as ${d.kind}`); return; }
+    ok(d.kind === 'line' && holdsAt(m.lines[0], d.env), where + ' draw', `line ${j}: the case does not fit ${m.lines[0]}`);
+    ok(holdsAt(m.lines[j], d.env) === (j < m.bad), where + ' draw', `line ${j} "${m.lines[j]}" ${holdsAt(m.lines[j], d.env) ? 'holds' : 'fails'} on its case, the wrong line is ${m.bad}`);
+    const { L, R } = sides(m.lines[j], d.env);
+    ok(sameShown(d.left, L) && sameShown(d.right, R), where + ' draw', `line ${j} shows ${d.left} | ${d.right}, the sides are ${L} | ${R}`);
+  });
   checkRungs(where, m, null, { forbid: [m.lines[m.bad]], must: [m.lines[m.bad]] });
   ok(flat(m.rungs[1].say).includes(flat(S.MISTAKE_ASK[m.err])), where + ' ladder', `rung 2 does not ask the question for ${m.err}`);
 }
 
+/* The prompt asks, it does not tell: stage 1 is a question (the method is in the Stuck? ladder), stage 2 only says where. */
+for (let level = 1; level <= 4; level++) {
+  const p1 = S.prompt(level, 1);
+  ok(/\?$/.test(p1), 'prompt', `stage 1 level ${level} is not a question: "${p1}"`);
+  ok(!/undo|multiply|divide|factor|both sides|square root|collect|on its own|one side|first|then\b/i.test(p1), 'prompt', `stage 1 level ${level} gives the method: "${p1}"`);
+  ok(p1 !== S.prompt(level, 2), 'prompt', `stage 1 and 2 level ${level} say the same`);
+}
 /* The prompt: stage 3 is the test, so it must not name the method. Stage 2 may say where the trouble is, not what to do. */
 const METHOD = /undo|first|then|next|multiply|divide|factor|both sides|square root|last step|collect|on its own|one side/i;
 for (let level = 1; level <= 4; level++) {
@@ -289,6 +418,9 @@ for (let level = 1; level <= 4; level++) {
   ok(!/both sides|factor|multiply|undo/i.test(S.prompt(level, 2)), 'prompt', `stage 2 level ${level} gives the method: "${S.prompt(level, 2)}"`);
   ok(S.prompt(level, 1) !== p3, 'prompt', `stage 1 level ${level} teaches nothing`);
 }
+// the app must draw her answer from the options' draw, not make up its own
+const appSrc = readFileSync(join(here, '..', 'apps', 'make-subject.html'), 'utf8');
+ok(/\.draw\b/.test(appSrc) && /pic\.yours\(/.test(appSrc) && /pic\.trip\(/.test(appSrc) && /write\.yours\(/.test(appSrc) && /r\.draws\[/.test(appSrc), 'draw', 'the app does not draw the options\' draw data');
 // the app must take its prompt from here, not keep a text of its own
 ok(/S\.prompt\(level, stg\)/.test(readFileSync(join(here, '..', 'apps', 'make-subject.html'), 'utf8')), 'prompt', 'the app does not use Subject.prompt');
 
