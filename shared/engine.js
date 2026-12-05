@@ -218,15 +218,20 @@ const MathLab = (() => {
       <div class="levels" role="group" aria-label="Difficulty"></div>
       <div class="scoreboard">
         <div class="stat"><b data-score>0</b><span>Score</span></div>
-        <div class="stat"><b data-streak>0</b><span>Streak</span></div>
+        <div class="stat"><b data-streak>0</b><span>In a row</span></div>
         <div class="stat"><b data-best>0</b><span>Best</span></div>
       </div>
       <div class="hint" data-hint hidden></div>
       <div class="card">
+        <p class="progress" data-progress hidden></p>
         <p class="prompt" data-prompt></p>
         <p class="question" data-question></p>
         <ul class="given" data-given></ul>
         <div data-stage></div>
+        <div class="ladder" data-ladder hidden>
+          <div class="rungs" data-rungs aria-live="polite"></div>
+          <button type="button" class="ghost stuck" data-stuck>Stuck?</button>
+        </div>
       </div>
       <div class="feedback" data-feedback hidden></div>
       <div class="answer-row">
@@ -248,6 +253,10 @@ const MathLab = (() => {
       stage: root.querySelector('[data-stage]'),
       next: root.querySelector('[data-next]'),
       hintBtn: root.querySelector('[data-hint-btn]'),
+      progress: root.querySelector('[data-progress]'),
+      ladder: root.querySelector('[data-ladder]'),
+      rungs: root.querySelector('[data-rungs]'),
+      stuck: root.querySelector('[data-stuck]'),
     };
 
     const buttons = []; // by level index; the bar's order differs (Mixed first)
@@ -317,6 +326,8 @@ const MathLab = (() => {
         el.feedback.querySelector('[data-levelup]').addEventListener('click', () => buttons[level + 1].click());
       }
 
+      if (round.after) el.feedback.insertAdjacentHTML('beforeend', '<span class="why level-msg">' + round.after + '</span>');
+      el.ladder.hidden = true;
       el.feedback.hidden = false;
       el.next.hidden = false;
       el.next.focus({ preventScroll: true });
@@ -330,7 +341,16 @@ const MathLab = (() => {
       context = { app: config.key, level: config.levels[level].name };
       round = config.levels[level].make();
       if (round.origin) context = { ...round.origin };
-      el.hintBtn.hidden = !!config.ownHints || !!round.noHint;
+      ladder = { key: null, rung: 0 };
+      el.rungs.innerHTML = '';
+      el.stuck.disabled = false;
+      el.stuck.textContent = 'Stuck?';
+      // the in-round ladder: the round's own rungs, else the old one-line hint plus the answer
+      el.ladder.hidden = !!config.ownHints || !!round.noHint || !(round.stuck || round.hint);
+      el.hintBtn.hidden = true;
+      const pr = round.progress;
+      el.progress.hidden = !pr;
+      if (pr) el.progress.innerHTML = progressHTML(pr);
 
       el.feedback.hidden = true;
       el.hint.hidden = true;
@@ -354,9 +374,44 @@ const MathLab = (() => {
         : config.levels.findIndex((lv) => lv.name.includes(nameOrIndex));
       if (i >= 0 && buttons[i]) buttons[i].click();
     };
-    el.hintBtn.addEventListener('click', () => {
-      el.hint.innerHTML = '<b>Hint:</b> ' + (round.hint || 'Take it one step at a time.');
-      el.hint.hidden = !el.hint.hidden;
+    /*
+     * Stuck? — help on demand, never pushed (Razzaq & Heffernan 2010). Rung 1 says where to
+     * look, rung 2 asks a question with her numbers, rung 3 names the step. A rung may light a
+     * part of the picture (`pulse`: a selector inside the card, or a function given the stage).
+     * Rungs 1–2 are free; the last rung marks the round `helped`, so it does not count as a
+     * clean right towards less help. round.stuck is an array of rungs, or a function returning
+     * { key, rungs } for the step she is on — a new key starts the ladder again.
+     */
+    let ladder = { key: null, rung: 0 };
+    const rungsNow = () => {
+      if (typeof round.stuck === 'function') return round.stuck() || { key: null, rungs: [] };
+      if (Array.isArray(round.stuck)) return { key: 'round', rungs: round.stuck };
+      const rungs = [{ say: round.hint }];
+      if (round.solution) rungs.push({ say: 'The answer is <b>' + round.solution + '</b>. Work back from it.' });
+      return { key: 'round', rungs };
+    };
+    el.stuck.addEventListener('click', () => {
+      if (answered) return;
+      const { key, rungs } = rungsNow();
+      if (!rungs.length) return;
+      if (key !== ladder.key) { ladder = { key, rung: 0 }; el.rungs.innerHTML = ''; }
+      if (ladder.rung >= rungs.length) return;
+      const r = typeof rungs[ladder.rung] === 'string' ? { say: rungs[ladder.rung] } : rungs[ladder.rung];
+      ladder.rung += 1;
+      const last = ladder.rung >= rungs.length;
+      if (last) round.helped = true;
+      note('stuck', { rung: ladder.rung, of: rungs.length });
+      const p = document.createElement('p');
+      p.className = 'rung';
+      p.innerHTML = r.say;
+      el.rungs.appendChild(p);
+      if (r.pulse) {
+        const targets = typeof r.pulse === 'function' ? [].concat(r.pulse(el.stage) || []) : [...el.stage.querySelectorAll(r.pulse)];
+        targets.forEach((t) => { t.classList.remove('pulse'); void t.getBoundingClientRect(); t.classList.add('pulse'); });
+      }
+      el.stuck.textContent = last ? 'No more help' : 'More help';
+      el.stuck.disabled = last;
+      try { p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
     });
 
     paintScores();
@@ -608,6 +663,82 @@ const MathLab = (() => {
 
   const apps = new Map();
 
+  /* ---------------- stages: how much help a level still gives ----------------
+     Five clean rights move a level from 1 · Step by step to 2 · Less help, ten to 3 · Like
+     the test. Clean = right first time without the last Stuck? rung. A miss takes one right
+     back but never below the start of the stage she is in; three misses in a row on a level
+     move it back one stage, so the pictures and steps return when she needs them. */
+  const STAGE_AT = [0, 5, 10];
+  const STAGE_NAMES = { 1: 'Step by step', 2: 'Less help', 3: 'Like the test' };
+  const stageFor = (rights) => (rights < STAGE_AT[1] ? 1 : rights < STAGE_AT[2] ? 2 : 3);
+
+  /** Pure step of the stage rule: { rights, missRun } after one round. Exported for the checker. */
+  function stageStep(state, outcome) {
+    let { rights = 0, missRun = 0 } = state;
+    const floor = STAGE_AT[stageFor(rights) - 1];
+    if (outcome === 'clean') { rights += 1; missRun = 0; }
+    else if (outcome === 'helped') { missRun = 0; }
+    else {
+      missRun += 1;
+      rights = Math.max(floor, rights - 1);
+      if (missRun >= 3) { rights = STAGE_AT[Math.max(0, stageFor(rights) - 2)]; missRun = 0; }
+    }
+    return { rights, missRun };
+  }
+
+  /**
+   * stages(appKey) → { of(level), level(name, fn, opts) } for an app with stage-faded levels.
+   * level(name, fn) wraps fn(stage) into a level: round.progress feeds the pips on the card,
+   * the outcome is recorded, and a stage change is said once, after the answer.
+   * ?stage=N pins every level (phone tryouts, tools/check-ui.mjs); the Daily Mix asks plain.
+   */
+  function stages(appKey) {
+    const KEY = appKey + '-stages';
+    const pinned = Number(new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('stage')) || 0;
+    const stateOf = (lv) => {
+      const v = store.read(KEY)[lv];
+      return typeof v === 'number' ? { rights: v, missRun: 0 } : v || { rights: 0, missRun: 0 };
+    };
+    const of = (lv) => pinned || stageFor(stateOf(lv).rights);
+    function level(name, fn, { onSubmit } = {}) {
+      return {
+        name,
+        make(opts = {}) {
+          const stg = opts.plain ? 3 : of(name);
+          const round = fn(stg, opts);
+          if (!opts.plain) round.progress = { stage: stg, rights: stateOf(name).rights, pinned: !!pinned };
+          const mount = round.mount;
+          round.mount = (host, submit) => mount(host, (ok, pts, why) => {
+            if (!opts.plain && !pinned) {
+              const before = stateOf(name);
+              const outcome = !ok ? 'miss' : round.helped || round.firstTry === false ? 'helped' : 'clean';
+              const after = stageStep(before, outcome);
+              const all = store.read(KEY);
+              all[name] = after;
+              store.write(KEY, all);
+              const s0 = stageFor(before.rights), s1 = stageFor(after.rights);
+              if (s1 > s0) round.after = '⬆️ Level up: <b>' + STAGE_NAMES[s1] + '</b>. ' + (s1 === 3 ? 'Now it looks like the test.' : 'Less help from now on.');
+              else if (s1 < s0) round.after = 'More help for a while: <b>' + STAGE_NAMES[s1] + '</b>. The pictures and steps are back.';
+            }
+            submit(ok, pts, onSubmit ? onSubmit(ok, why) : why);
+          });
+          return round;
+        },
+      };
+    }
+    return { of, level, pinned, NAMES: STAGE_NAMES };
+  }
+
+  /** The line at the top of the card: stage name and pips to the next stage. */
+  function progressHTML({ stage, rights, pinned }) {
+    const name = '<b>' + stage + ' · ' + STAGE_NAMES[stage] + '</b>';
+    if (pinned || stage === 3) return name;
+    const from = STAGE_AT[stage - 1], to = STAGE_AT[stage];
+    const done = Math.max(0, Math.min(to - from, rights - from));
+    const pips = '<span class="pips" aria-hidden="true">' + '●'.repeat(done) + '○'.repeat(to - from - done) + '</span>';
+    return name + ' ' + pips + ' <span class="pips-text">' + (to - from - done) + ' more right → ' + STAGE_NAMES[stage + 1] + '</span>';
+  }
+
   /** def: { emoji, title, tagline, blurb, build() -> levels[] } */
   const app = (key, def) => { apps.set(key, def); };
 
@@ -630,7 +761,7 @@ const MathLab = (() => {
     formatTerm, formatSum, mathHTML, sup,
     createGame, textAnswer, choice, fields, worked,
     goto: (x) => goto(x),
-    app, run, listApps, practice,
+    app, run, listApps, practice, stages, stageStep,
     note, readLog, store,
   };
 })();

@@ -281,6 +281,31 @@ button.ghost {
 }
 
 .hint[hidden] { display: none; }
+
+/* ---------- Stuck? ladder: in the card, under the question ---------- */
+.ladder { margin-top: 16px; }
+.ladder[hidden] { display: none; }
+.ladder .rungs:empty { display: none; }
+.ladder .rung {
+  background: var(--warn-soft);
+  border-left: 4px solid var(--warn);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 0 0 8px;
+  font-size: .95rem;
+  line-height: 1.45;
+}
+.ladder button.stuck { min-height: 44px; }
+.pulse { animation: rung-pulse 1.2s ease-in-out 3; }
+@keyframes rung-pulse { 50% { outline: 3px solid var(--warn); outline-offset: 3px; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; outline: 3px solid var(--warn); outline-offset: 3px; } }
+
+/* ---------- stage progress: the line at the top of the card ---------- */
+.progress { margin: 0 0 10px; font-size: .8rem; color: var(--muted); }
+.progress[hidden] { display: none; }
+.progress b { color: var(--ink); font-weight: 650; }
+.progress .pips { letter-spacing: .15em; color: var(--brand); }
+.level-msg { font-weight: 600; }
 .hint b { color: var(--warn); }
 
 /* ---------- level picker ---------- */

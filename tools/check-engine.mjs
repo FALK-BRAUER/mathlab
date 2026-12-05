@@ -74,5 +74,20 @@ console.log('\n-- Daily Mix serves practice levels only --');
   check('numbered levels are served', kept.filter((n) => /^[①-⑨]/.test(n)).length > 10, true);
 }
 
+console.log('\n-- stages: clean rights climb, a miss never drops a stage by itself --');
+{
+  const run = (outcomes, from = { rights: 0, missRun: 0 }) => outcomes.reduce((st, o) => MathLab.stageStep(st, o), from);
+  const c = (n) => Array(n).fill('clean');
+  check('5 clean rights reach stage 2 (rights 5)', run(c(5)).rights, 5);
+  check('a helped right does not climb', run([...c(4), 'helped']).rights, 4);
+  check('a miss takes one right back', run([...c(3), 'miss']).rights, 2);
+  check('a miss never drops below the stage start', run([...c(5), 'miss']).rights, 5);
+  check('two misses in a row keep the stage', run([...c(7), 'miss', 'miss']).rights, 5);
+  check('three misses in a row go back one stage', run([...c(10), 'miss', 'miss', 'miss']).rights, 5);
+  check('three misses at stage 1 stay at 0', run(['miss', 'miss', 'miss']).rights, 0);
+  check('a clean right breaks the miss run', run([...c(10), 'miss', 'miss', 'clean', 'miss']).rights, 10);
+  check('a helped right breaks the miss run too', run([...c(10), 'miss', 'miss', 'helped', 'miss']).rights, 10);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED\n` : '\nall checks passed\n');
 process.exit(failed ? 1 : 0);
