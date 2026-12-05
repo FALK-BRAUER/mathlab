@@ -6,7 +6,7 @@
 #
 # Refuses the push when:
 #   - tracked files have uncommitted changes (the gate would test code that is not being pushed)
-#   - check-engine, check-algebra, check-linear or check-coord fails, hangs past 120s, or checks nothing
+#   - check-engine, check-algebra, check-linear, check-coord or check-subject fails, hangs past 120s, or checks nothing
 #   - the bundle is stale (bundle.mjs would change a tracked file: index.html, shared/all-apps.js,
 #     the ?v= stamps in apps/*.html)
 # check-ui is not in the gate: it needs Chrome and takes minutes. Run it by hand before a release.
@@ -27,6 +27,7 @@ run engine  '^all checks passed'
 run algebra '^[1-9][0-9]* generators × [1-9][0-9]* samples'
 run linear  '^[1-9][0-9]* checks — all clear'
 run coord   '^[1-9][0-9]* checks — all clear'
+run subject '^[1-9][0-9]* checks — all clear'
 
 timeout 120 node tools/bundle.mjs >/dev/null || fail "bundle.mjs failed"
 git diff --quiet || { git diff --stat >&2; git checkout -q -- .;

@@ -33,15 +33,17 @@ given, and a wrong answer always shows the right one.
   must agree, every step keeps the solution, every trap is false at the answer.
 - `node tools/check-coord.mjs [samples]` — coordinate geometry: `Coord` against independent maths,
   every option and trap of every Point Lab, Turn It, Line Writer and Rule Finder round at all three stages.
+- `node tools/check-subject.mjs [samples]` — rearranging formulas: every line and answer judged by its
+  roots in x, chains replayed, restrictions, typed judge, one wrong line per Find-the-mistake.
 - `node tools/check-ui.mjs [rounds] [app…]` — headless Chrome at iPhone size, every level; seeded, `--seed N` replays a red run.
-- `tools/gate.sh` — pre-push gate (engine, algebra, linear, coord, bundle fresh, clean tree). Install once:
+- `tools/gate.sh` — pre-push gate (engine, algebra, linear, coord, subject, bundle fresh, clean tree). Install once:
   `ln -s ../../tools/gate.sh .git/hooks/pre-push`. A push to main deploys, so never `--no-verify`.
 - After changing any app: `node tools/bundle.mjs` (regenerates `index.html`, `dist/`,
   `shared/all-apps.js`).
 
-Before trusting any new assertion, break the thing it covers and watch it fail. Forty-one
-mutations have been bitten so far; three real defects were found only because a mutation
-that should have gone red did not.
+Before trusting any new assertion, break the thing it covers and watch it fail. Sixty-nine
+mutations have been bitten so far; five gaps (three real defects, one dead guard, one blind
+spot in a checker) were found only because a mutation that should have gone red did not.
 
 ## Adding an app
 1. Copy an `apps/*.html` file.

@@ -63,6 +63,7 @@ port-forwarding, tailnet only. The mapping survives reboots; the backend does no
 | Substitution Machine | Evaluate expressions for given values | ✅ |
 | HCF Detective | Break both terms into pieces; what is in both is the answer | ✅ |
 | Chocolate Box | Word problems → expression → number | ✅ |
+| 🔁 Make it the subject | Rearrange formulas: undo the chain last step first, squares and ± roots, x in a fraction, x twice (collect, factor), the value y can never be | ✅ |
 
 ## Adding an app
 

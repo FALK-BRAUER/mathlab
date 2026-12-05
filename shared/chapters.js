@@ -10,7 +10,7 @@
 const Chapters = (() => {
   const list = [
     { id: 'A', title: 'A · Algebra',
-      apps: ['step-builder', 'like-terms', 'substitution', 'hcf-detective', 'chocolate-box'] },
+      apps: ['step-builder', 'like-terms', 'substitution', 'hcf-detective', 'chocolate-box', 'make-subject'] },
     { id: 'B', title: 'B · Simultaneous equations',
       apps: ['line-lab', 'crossing', 'two-equations', 'story-solver'] },
     { id: 'C', title: 'C · Coordinate geometry',
