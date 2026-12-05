@@ -299,7 +299,8 @@ const Rules = (() => {
   /* ---------- the prediction for one case (and the check on a new case at stage 3) ---------- */
 
   const sq = (S) => S;                                   // a length is compared by its square
-  function predict(kind, c) {
+  const gradWhich = (c) => (c.p % 4 === 0 ? 'mOM' : 'mAB');          // both columns get predicted, case by case
+  function predictBase(kind, c) {
     const t = tri(c.p !== undefined ? c : { p: 1, q: 1 });
     const say = KINDS[kind].inv === 1 ? 'A(' + n(c.p) + ', 0), B(0, ' + n(c.q) + ')' : '';
     if (kind === 'half') {
@@ -314,7 +315,7 @@ const Rules = (() => {
       };
     }
     if (kind === 'grad') {
-      const which = c.p % 4 === 0 ? 'mOM' : 'mAB';             // both columns get predicted, case by case
+      const which = gradWhich(c);
       const right = t[which];
       return {
         id: 'predict', kind: 'num', title: say + '. Predict ' + (which === 'mAB' ? 'm(AB)' : 'm(OM)') + ':', truth: right, opts: options([
@@ -398,7 +399,7 @@ const Rules = (() => {
       ]) };
     }
     return { id: 'notice', kind: 'tag', title: 'Where does the constant of P come from?', truth: 'left-side', opts: shuffle([
-      tag('Put (h, k) into the left side of P: ' + sum([[fixed.b, 'h'], [-fixed.a, 'k']]), 'left-side', { ok: true, why: 'Yes. (h, k) is on P, so it fits P\'s left side.' }),
+      tag(noticePointText(fixed), 'left-side', { ok: true, why: 'Yes. (h, k) is on P, so it fits P\'s left side.' }),
       tag('It is d, the number of L', 'd', { trap: 'carry-d', why: 'Change d in L: P stays the same. The point decides.' }),
       tag('Put (h, k) into the left side of L', 'L-side', { trap: 'L-side', why: 'P has its own left side: ' + sum([[fixed.b, 'x'], [-fixed.a, 'y']]) + '.' }),
       tag('It is h + k', 'h+k', { trap: 'add-hk', why: 'Test one row: h + k is not the constant.' }),
@@ -522,6 +523,170 @@ const Rules = (() => {
     }
   }
 
+  /* ================= Stuck? ladders =================
+     Three rungs per question, built from the numbers of the case she is on: look (where, no answer),
+     think (a question or the helper drawn, no answer), do (names the step and why, may give the
+     answer). `rungsFor(c, { pic })` makes them for any case; `rungs` is the same for the sample case,
+     so tools/check-coord.mjs can read them. `pulse` is a selector the app lights on the card. */
+
+  const par = (v) => (v < 0 ? '(' + n(v) + ')' : n(v));
+  const rg = (...rungs) => rungs.map(([say, pulse]) => (pulse ? { say, pulse } : { say }));
+  const PIC = '.grid-svg', STEPS = '.steppers', GAP = '.proof li:last-child', OPTS = '.predict .option', CARD = '.rule-card';
+  /** the header and the newest cell of table columns i, j, … */
+  const col = (...is) => is.map((k) => '.rule-table th:nth-child(' + k + '), .rule-table tbody tr:last-child td:nth-child(' + k + ')').join(', ');
+  const noticePointText = (fixed) => 'Put (h, k) into the left side of P: ' + sum([[fixed.b, 'h'], [-fixed.a, 'k']]);
+
+  /** Try: she has to make her own cases. */
+  function tryRungs(kind, c) {
+    const K = KINDS[kind];
+    const first = Object.keys(K.vary)[0];
+    const what = K.inv === 1 ? 'A is p across and B is q up.' : kind === 'origin' ? 'L is ax + by = d.' : 'P goes through the point (h, k).';
+    const now = K.inv === 1 ? 'p = ' + n(c.p) + ' and q = ' + n(c.q)
+      : kind === 'origin' ? 'a = ' + n(c.a) + ', b = ' + n(c.b) + ' and d = ' + n(c.d) : 'h = ' + n(c.h) + ' and k = ' + n(c.k);
+    return rg(
+      ['Look at the picture. ' + what + ' Press + or − under it and watch it change.', STEPS],
+      ['Right now ' + now + '. Change only <b>' + first + '</b>, so you can see what ' + first + ' does.', STEPS],
+      ['Press + next to ' + first + '. Then press <b>Add to table</b>. Do it until the table has 3 rows.', STEPS]);
+  }
+
+  /** Predict (and, at stage 3, "use your rule" on a new case). */
+  function predictRungs(kind, c, which) {
+    const t = tri(c.p !== undefined ? c : { p: 1, q: 1 });
+    if (kind === 'half') {
+      const ab = surd(t.AB2);
+      return rg(
+        ['M is the middle of AB. OM is the dashed line from O to M. Look at how long AB is first.', PIC],
+        ['First find AB: the long side of a right-angled triangle with sides ' + n(c.p) + ' and ' + n(c.q) + '. Then ask: where on AB is M?'],
+        ['AB = √(' + n(c.p) + '² + ' + n(c.q) + '²) = √' + t.AB2 + (ab === '√' + t.AB2 ? '' : ' = ' + ab) + '. M is half-way, so OM = <b>' + lenText(t.OM2) + '</b>.']);
+    }
+    if (kind === 'grad') {
+      const ab = which === 'mAB', right = t[which];
+      const up = ab ? c.q : c.q / 2, across = ab ? -c.p : c.p / 2;
+      return rg(
+        ['Gradient is the y-step ÷ the x-step. On the picture, go from ' + (ab ? 'A to B' : 'O to M') + ': how far up, how far across?', PIC],
+        ['From ' + (ab ? 'A to B' : 'O to M') + ' you go up ' + n(up) + ' and across ' + n(across) + '. Divide the up by the across.'],
+        [n(up) + ' ÷ ' + par(across) + ' = ' + L.qText(right) + '. So ' + (ab ? 'm(AB)' : 'm(OM)') + ' = <b>' + L.qText(right) + '</b>.']);
+    }
+    if (kind === 'product') {
+      return rg(
+        ['Work out each gradient first: m(AB), then m(OM). Then multiply them.', PIC],
+        ['m(AB) = ' + L.qText(t.mAB) + ' and m(OM) = ' + L.qText(t.mOM) + '. Multiply the tops, multiply the bottoms. Mind the sign.'],
+        [L.qText(t.mAB) + ' × ' + L.qText(t.mOM) + ' = ' + L.qText(t.prod) + '. So the answer is <b>' + L.qText(t.prod) + '</b>.']);
+    }
+    if (kind === 'origin') {
+      const P = lineText(line(c.b, -c.a, 0));
+      return rg(
+        ['Look at L in the question: ' + lineText(line(c.a, c.b, c.d)) + '. P is at a right angle to L and goes through O.', PIC],
+        ['m(L) = ' + L.qText(Q(-c.a, c.b)) + '. Flip it upside down and change the sign: that is m(P). Then y = m(P) × x.'],
+        ['m(P) = ' + L.qText(Q(c.b, c.a)) + ', so ' + sum([[c.a, 'y']]) + ' = ' + sum([[c.b, 'x']]) + '. That is <b>' + P + '</b>.']);
+    }
+    const K = c.b * c.h - c.a * c.k, P = lineText(line(c.b, -c.a, K));
+    return rg(
+      ['P has the same left side as before. It goes through the point (' + n(c.h) + ', ' + n(c.k) + ') on the picture.', PIC],
+      ['The left side of P is ' + sum([[c.b, 'x'], [-c.a, 'y']]) + '. Put x = ' + n(c.h) + ' and y = ' + n(c.k) + ' into it. What number do you get?'],
+      [n(c.b) + ' × ' + par(c.h) + ' − ' + n(c.a) + ' × ' + par(c.k) + ' = ' + n(K) + '. So P is <b>' + P + '</b>.']);
+  }
+  /** At stage 3 the question has no picture: the first rung points at the question. */
+  function verifyRungs(kind, c, which) {
+    const r = predictRungs(kind, c, which);
+    r[0] = { say: KINDS[kind].inv === 1 ? 'Read p and q in the question. Put them into the rule you wrote.' : 'Read the numbers in the question. Put them into the rule you wrote.' };
+    return r;
+  }
+
+  /** Notice: what do the columns have in common? `c` is the newest row in her table. */
+  function noticeRungs(kind, c, fixed) {
+    const cells = KINDS[kind].cells(c);
+    if (kind === 'half') {
+      return rg(
+        ['Look at the AB column and the OM column in your newest row. Compare the two numbers.', col(4, 5)],
+        ['Your row has AB = ' + cells[3] + ' and OM = ' + cells[4] + '. How many times does OM fit into AB?'],
+        ['<b>OM is half of AB</b>: ' + cells[4] + ' is half of ' + cells[3] + '. Check another row: it is the same.']);
+    }
+    if (kind === 'grad') {
+      return rg(
+        ['Look at the two gradient columns in your newest row. Compare the numbers first, then the signs.', col(4, 5)],
+        ['Your row has m(AB) = ' + cells[3] + ' and m(OM) = ' + cells[4] + '. Are the numbers the same? Are the signs?'],
+        ['<b>Same size, opposite sign</b>: ' + cells[3] + ' and ' + cells[4] + '. AB goes down, OM goes up.']);
+    }
+    if (kind === 'product') {
+      const t = tri(c);
+      return rg(
+        ['Look at the last column. It is m(AB) × m(OM) in each row. Is any row −1?', col(5)],
+        ['Your row gives ' + L.qText(t.prod) + '. Each answer is minus a square: ' + MINUS + '(' + L.qText(t.mOM) + ')². When is that square 1?'],
+        ['<b>Only when p = q</b>. Then q ÷ p = 1, so the product is −1. Try p = 4 and q = 4.']);
+    }
+    if (kind === 'origin') {
+      return rg(
+        ['Look at the L column and the P column in the same row. Which numbers moved?', col(1, 6)],
+        ['L: ' + cells[0] + '. P: ' + cells[5] + '. The ' + n(c.a) + ' and ' + n(c.b) + ' swapped. What about the signs and the right side?'],
+        ['<b>Swap a and b, then change one sign. d goes, P has 0.</b> Here ' + cells[0] + ' gives ' + cells[5] + '.']);
+    }
+    const f = fixed || c;
+    return rg(
+      ['Look at the (h, k) column and the constant column. Change h or k and watch the constant.', col(1, 3)],
+      ['Row ' + cells[0] + ': P is ' + cells[1] + '. The point is on P. Which numbers go into ' + sum([[f.b, 'x'], [-f.a, 'y']]) + ' to make ' + cells[2] + '?'],
+      ['<b>' + noticePointText(f) + '</b>. Here ' + n(f.b) + ' × ' + par(c.h) + ' − ' + n(f.a) + ' × ' + par(c.k) + ' = ' + cells[2] + '.']);
+  }
+
+  /** The rule with letters. */
+  function ruleRungs(kind, c, which, fixed, pic) {
+    const t = tri(c.p !== undefined ? c : { p: 1, q: 1 });
+    if (kind === 'half') {
+      return rg(
+        ['OM is part of AB. AB is the long side of a right-angled triangle. Which two sides does Pythagoras use?', pic ? PIC : col(4, 5)],
+        ['Row p = ' + n(c.p) + ', q = ' + n(c.q) + ': ' + n(c.p) + '² + ' + n(c.q) + '² = ' + t.AB2 + ', and √' + t.AB2 + ' is AB. Do the same with the letters p and q.'],
+        ['AB = √(p² + q²). OM is half of AB. So OM = <b>½√(p² + q²)</b>.']);
+    }
+    if (kind === 'grad') {
+      const ab = which === 'mAB';
+      return rg(
+        ['Gradient = y-step ÷ x-step. ' + (ab ? 'A is (p, 0) and B is (0, q).' : 'O is (0, 0) and M is half-way along AB.') + ' How far up? How far across?', pic ? PIC : col(ab ? 4 : 5)],
+        [ab ? 'Going from A to B you go up ' + n(c.q) + ' and across ' + n(-c.p) + ' in your row. Which letters stand for these steps?'
+          : 'Going from O to M you go up ' + n(c.q / 2) + ' and across ' + n(c.p / 2) + ' in your row. Which letters are half of these?'],
+        [ab ? 'y-step ÷ x-step = q ÷ (−p). So m(AB) = <b>−q/p</b>.' : 'y-step ÷ x-step = (q/2) ÷ (p/2). So m(OM) = <b>q/p</b>.']);
+    }
+    if (kind === 'product') {
+      return rg(
+        ['Look at the last column. Each answer is made from the two columns before it.', col(3, 4, 5)],
+        ['Row p = ' + n(c.p) + ', q = ' + n(c.q) + ': m(AB) = ' + L.qText(t.mAB) + ' and m(OM) = ' + L.qText(t.mOM) + '. Multiply the tops, then the bottoms. Which letters are they?'],
+        ['(−q/p) × (q/p): top −q × q = −q², bottom p × p = p². So <b>−q²/p²</b>.']);
+    }
+    if (kind === 'origin') {
+      const cells = KINDS.origin.cells(c);
+      return rg(
+        ['Look at one row. L and P use the same two numbers, but in a different order.', col(1, 6)],
+        ['L: ' + cells[0] + ', so a = ' + n(c.a) + ', b = ' + n(c.b) + '. P: ' + cells[5] + '. Where did b and a go?'],
+        ['P has b in front of x, −a in front of y and 0 on the right. So <b>bx − ay = 0</b>.']);
+    }
+    const f = fixed || c, cells = KINDS.point.cells(c);
+    return rg(
+      ['P keeps the same left side. Only the number on the right depends on the point.', col(2, 3)],
+      ['Row ' + cells[0] + ': ' + cells[2] + ' = ' + n(f.b) + ' × ' + par(c.h) + ' − ' + n(f.a) + ' × ' + par(c.k) + '. Here ' + n(f.b) + ' is b, ' + n(f.a) + ' is a. Write it with letters.'],
+      ['Left side: bx − ay. Right side: put (h, k) in, so bh − ak. So <b>bx − ay = bh − ak</b>.']);
+  }
+  /** "For this L, the constant with h and k". */
+  function constantRungs(c) {
+    const left = sum([[c.b, 'x'], [-c.a, 'y']]);
+    return rg(
+      ['The left side of P is ' + left + '. The point (h, k) is on P, so its numbers fit P.', col(1, 3)],
+      ['Try the point (' + n(c.h) + ', ' + n(c.k) + '): ' + n(c.b) + ' × ' + par(c.h) + ' − ' + n(c.a) + ' × ' + par(c.k) + '. Which number sat where x was?'],
+      ['Put h where x was and k where y was. The constant is <b>' + sum([[c.b, 'h'], [-c.a, 'k']]) + '</b>.']);
+  }
+
+  /** Give a question its ladder: rungsFor(case, { pic }) for any case, rungs for the sample case. */
+  function withRungs(q, make, sample) {
+    q.rungsFor = make;
+    q.rungs = make(sample, { pic: true });
+    return q;
+  }
+
+  /** A prediction for case c, with its ladder. */
+  function predict(kind, c) {
+    const q = predictBase(kind, c);
+    q.rungs = predictRungs(kind, c, gradWhich(c));
+    return q;
+  }
+
   function explore(kind, stage = 1) {
     const K = KINDS[kind];
     const fixed = kind === 'point' ? fixedL() : null;
@@ -540,7 +705,18 @@ const Rules = (() => {
     const rule = letters(kind, fixed, which);
     r.qs.push(rule);
     if (rule.typed) r.typed = rule.typed;
-    if (stage === 3) r.qs.push({ ...predict(kind, r.verify), id: 'verify', title: 'Use your rule. ' + predict(kind, r.verify).title.replace('Predict', 'Find') });
+    if (stage === 3) {
+      const v = predict(kind, r.verify);
+      r.qs.push({ ...v, id: 'verify', title: 'Use your rule. ' + v.title.replace('Predict', 'Find'), rungs: verifyRungs(kind, r.verify, gradWhich(r.verify)) });
+    }
+    // the ladder of every question she meets, for the case she is on (the newest row of her table)
+    const sample = stage < 3 ? r.start : r.rows[r.rows.length - 1];
+    for (const q of r.qs) {
+      if (q.id === 'notice') withRungs(q, (c) => noticeRungs(kind, c, fixed), sample);
+      else if (q.id === 'constant') withRungs(q, (c) => constantRungs(c), sample);
+      else if (q.id === 'rule') withRungs(q, (c, o = {}) => ruleRungs(kind, c, which, fixed, o.pic !== false), sample);
+    }
+    r.tryRungs = (c) => tryRungs(kind, c);
     // the setting in words, and its short form for the big line
     r.statement = K.inv === 1
       ? 'O is the origin, A(p, 0), B(0, q), M is the midpoint of AB.'
@@ -557,27 +733,42 @@ const Rules = (() => {
     const N = p * p + q * q;
     const lines = [
       { id: 'given', text: 'A = (p, 0), B = (0, q)', ex: 'A = (' + p + ', 0), B = (0, ' + q + ')', because: 'Any triangle on the axes: p and q stand for any numbers.' },
-      { id: 'M', kind: 'pair', text: 'M = (p/2, q/2)', ex: 'M = (' + p / 2 + ', ' + q / 2 + ')', because: 'Midpoint: half-way across, half-way up.', opts: [
+      { id: 'M', kind: 'pair', text: 'M = (p/2, q/2)', ex: 'M = (' + p / 2 + ', ' + q / 2 + ')', because: 'Midpoint: half-way across, half-way up.', rungs: rg(
+        ['M is the midpoint of AB. A is p across and B is q up. Where is half-way?', GAP],
+        ['For p = ' + p + ' and q = ' + q + ': half of p is ' + p / 2 + ', half of q is ' + q / 2 + '. In a point, which comes first?'],
+        ['Across first, then up. Halve both: <b>(p/2, q/2)</b>.']), opts: [
         exprOpt('(p/2, q/2)', { ok: true, why: 'Half of p across, half of q up.' }),
         exprOpt('(q/2, p/2)', { trap: 'midpoint-swapped', why: 'p is across (x), q is up (y). Keep the order.' }),
         exprOpt('(p, q)', { trap: 'not-halved', why: 'The midpoint is half-way: halve both.' }),
       ] },
-      { id: 'OM2', kind: 'expr', text: 'OM² = (p/2)² + (q/2)²', ex: 'OM² = ' + p / 2 + '² + ' + q / 2 + '²', because: 'Pythagoras from O to M: x-step p/2, y-step q/2.', opts: [
+      { id: 'OM2', kind: 'expr', text: 'OM² = (p/2)² + (q/2)²', ex: 'OM² = ' + p / 2 + '² + ' + q / 2 + '²', because: 'Pythagoras from O to M: x-step p/2, y-step q/2.', rungs: rg(
+        ['OM is the long side of a right-angled triangle, from O to M. What are its two short sides?', GAP],
+        ['With M = (' + p / 2 + ', ' + q / 2 + '): OM² = ' + p / 2 + '² + ' + q / 2 + '². What are the ' + p / 2 + ' and the ' + q / 2 + ' in letters?'],
+        ['Pythagoras: x-step squared plus y-step squared. So OM² = <b>(p/2)² + (q/2)²</b>.']), opts: [
         exprOpt('(p/2)² + (q/2)²', { ok: true, why: 'x-step squared plus y-step squared.' }),
         exprOpt('(p/2 + q/2)²', { trap: 'square-of-sum', why: 'Square each step on its own, then add.' }),
         exprOpt('p/2 + q/2', { trap: 'added-legs', why: 'Pythagoras needs the squares.' }),
       ] },
-      { id: 'OM2b', kind: 'expr', text: 'OM² = (p² + q²)/4', ex: 'OM² = ' + N + '/4 = ' + N / 4, because: '(p/2)² = p²/4: square the top and the bottom.', opts: [
+      { id: 'OM2b', kind: 'expr', text: 'OM² = (p² + q²)/4', ex: 'OM² = ' + N + '/4 = ' + N / 4, because: '(p/2)² = p²/4: square the top and the bottom.', rungs: rg(
+        ['Look at the line above. Each bracket holds a fraction that is squared.', GAP],
+        ['With numbers: (' + p + '/2)² = ' + p * p + '/4. The ' + p + ' is squared, and so is the 2. Do the same with p/2 and q/2.'],
+        ['(p/2)² = p²/4 and (q/2)² = q²/4. Add them: <b>(p² + q²)/4</b>.']), opts: [
         exprOpt('(p² + q²)/4', { ok: true, why: '(p/2)² = p²/4 and (q/2)² = q²/4.' }),
         exprOpt('(p² + q²)/2', { trap: 'square-half', why: 'Square the 2 as well: 2² = 4.' }),
         exprOpt('p² + q²', { trap: 'lost-quarter', why: 'The /4 cannot vanish.' }),
       ] },
-      { id: 'OM', kind: 'expr', text: 'OM = √(p² + q²)/2', ex: 'OM = √' + N + '/2 = ' + Math.sqrt(N) / 2, because: 'Root of the top, root of the bottom: √4 = 2.', opts: [
+      { id: 'OM', kind: 'expr', text: 'OM = √(p² + q²)/2', ex: 'OM = √' + N + '/2 = ' + Math.sqrt(N) / 2, because: 'Root of the top, root of the bottom: √4 = 2.', rungs: rg(
+        ['You need OM, not OM². Which step undoes a square?', GAP],
+        ['With numbers: √(' + N + '/4) = √' + N + ' ÷ √4 = ' + Math.sqrt(N) + ' ÷ 2. Do the same with the letters: root of the top, root of the bottom.'],
+        ['√4 = 2, and the top stays under the root. So OM = <b>√(p² + q²)/2</b>.']), opts: [
         exprOpt('√(p² + q²)/2', { ok: true, why: '√4 = 2.' }),
         exprOpt('√(p² + q²)/4', { trap: 'root-of-4', why: 'Take the root of the 4 too: √4 = 2.' }),
         exprOpt('(p + q)/2', { trap: 'root-of-sum', why: '√(p² + q²) is not p + q. Try p = 6, q = 8: √100 = 10, not 14.' }),
       ] },
-      { id: 'AB', kind: 'expr', text: 'AB = √(p² + q²)', ex: 'AB = √' + N + ' = ' + Math.sqrt(N), because: 'Pythagoras on OAB: the legs are p and q.', opts: [
+      { id: 'AB', kind: 'expr', text: 'AB = √(p² + q²)', ex: 'AB = √' + N + ' = ' + Math.sqrt(N), because: 'Pythagoras on OAB: the legs are p and q.', rungs: rg(
+        ['AB is the long side of triangle OAB. Which sides are the two short ones?', GAP],
+        ['The short sides are OA = p and OB = q, like ' + p + ' and ' + q + '. Square both, add them, then take the root.'],
+        ['AB² = p² + q². So AB = <b>√(p² + q²)</b>.']), opts: [
         exprOpt('√(p² + q²)', { ok: true, why: 'Legs p and q.' }),
         exprOpt('p + q', { trap: 'added-legs', why: 'Pythagoras: square, add, then the root.' }),
         exprOpt('p² + q²', { trap: 'forgot-root', why: 'That is AB². Take the root.' }),
@@ -593,28 +784,43 @@ const Rules = (() => {
     const mP = Q(b, a), c = L.sub(Q(k), L.mul(mP, h));
     const lines = [
       { id: 'given', text: 'L: ax + by = d, P through (h, k)', ex: 'L: ' + sum([[a, 'x'], [b, 'y']]) + ' = d, P through (' + n(h) + ', ' + n(k) + ')', because: 'a, b, h and k stand for any numbers (a and b not 0).' },
-      { id: 'mL', kind: 'expr', text: 'm(L) = −a/b', ex: 'm(L) = ' + L.qText(Q(-a, b)), because: 'by = −ax + d, so y = −(a/b)x + d/b.', opts: [
+      { id: 'mL', kind: 'expr', text: 'm(L) = −a/b', ex: 'm(L) = ' + L.qText(Q(-a, b)), because: 'by = −ax + d, so y = −(a/b)x + d/b.', rungs: rg(
+        ['The gradient is the number in front of x when y is on its own. Start with L in the line above.', GAP],
+        ['For L: ' + sum([[a, 'x'], [b, 'y']]) + ' = d, take away ' + n(a) + 'x from both sides, then divide by ' + n(b) + '. What is in front of x?'],
+        ['by = −ax + d, so y = −(a/b)x + d/b. The gradient is <b>−a/b</b>.']), opts: [
         exprOpt('−a/b', { ok: true, why: 'Get y on its own: y = −(a/b)x + d/b.' }),
         exprOpt('a/b', { trap: 'lost-minus', why: 'ax goes to the other side: it becomes −ax.' }),
         exprOpt('−b/a', { trap: 'upside-down', why: 'Divide by b, the number in front of y: −a/b.' }),
       ] },
-      { id: 'mP', kind: 'expr', text: 'm(P) = b/a', ex: 'm(P) = ' + L.qText(mP), because: 'Perpendicular: flip it, change the sign.', opts: [
+      { id: 'mP', kind: 'expr', text: 'm(P) = b/a', ex: 'm(P) = ' + L.qText(mP), because: 'Perpendicular: flip it, change the sign.', rungs: rg(
+        ['Perpendicular lines have linked gradients. Look at m(L) in the line above.', GAP],
+        ['m(L) = ' + L.qText(Q(-a, b)) + '. Turn it upside down, then change the sign. What do you get?'],
+        ['−a/b upside down is −b/a. Change the sign: <b>b/a</b>.']), opts: [
         exprOpt('b/a', { ok: true, why: 'Flip −a/b to −b/a, change the sign: b/a.' }),
         exprOpt('−b/a', { trap: 'no-sign-change', why: 'Flip AND change the sign.' }),
         exprOpt('a/b', { trap: 'not-flipped', why: 'Change the sign AND flip it.' }),
       ] },
-      { id: 'c', kind: 'expr', text: 'c = k − (b/a)h', ex: 'c = ' + n(k) + ' − ' + L.qText(mP) + ' × ' + (h < 0 ? '(' + n(h) + ')' : n(h)) + ' = ' + L.qText(c), because: 'Put (h, k) into y = (b/a)x + c.', opts: [
+      { id: 'c', kind: 'expr', text: 'c = k − (b/a)h', ex: 'c = ' + n(k) + ' − ' + L.qText(mP) + ' × ' + (h < 0 ? '(' + n(h) + ')' : n(h)) + ' = ' + L.qText(c), because: 'Put (h, k) into y = (b/a)x + c.', rungs: rg(
+        ['P goes through (h, k), so x = h and y = k must fit y = (b/a)x + c.', GAP],
+        ['With m = ' + L.qText(mP) + ' and the point (' + n(h) + ', ' + n(k) + '): ' + n(k) + ' = ' + L.qText(mP) + ' × ' + par(h) + ' + c. Solve for c, then use letters.'],
+        ['k = (b/a)h + c. Take (b/a)h away from both sides: c = <b>k − (b/a)h</b>.']), opts: [
         exprOpt('k − (b/a)h', { ok: true, why: 'k = (b/a)h + c, so c = k − (b/a)h.' }),
         exprOpt('k + (b/a)h', { trap: 'c-sign', why: 'Take (b/a)h away from both sides: minus.' }),
         exprOpt('h − (b/a)k', { trap: 'h-k-swapped', why: 'x = h and y = k: k is on the y side.' }),
       ] },
       { id: 'line', text: 'y = (b/a)x + k − (b/a)h', ex: 'y = ' + L.qText(mP) + 'x ' + (L.sign(c) < 0 ? MINUS + ' ' + L.qText(L.abs(c)) : '+ ' + L.qText(c)), because: 'm(P) and c into y = mx + c.' },
-      { id: 'times', kind: 'rule', text: 'ay = bx + ak − bh', ex: sum([[a, 'y']]) + ' = ' + sum([[b, 'x'], [a * k - b * h, '']]), because: 'Multiply every term by a.', opts: [
+      { id: 'times', kind: 'rule', text: 'ay = bx + ak − bh', ex: sum([[a, 'y']]) + ' = ' + sum([[b, 'x'], [a * k - b * h, '']]), because: 'Multiply every term by a.', rungs: rg(
+        ['The line above has fractions with a at the bottom. Which number clears them?', GAP],
+        ['Multiply every term by a, also the ones on the right. y × a is ay. What do the other three become?'],
+        ['Every term times a gives ay, bx, ak and bh. So <b>ay = bx + ak − bh</b>.']), opts: [
         exprOpt('ay = bx + ak − bh', { ok: true, why: 'Every term times a.' }),
         exprOpt('ay = bx + k − bh', { trap: 'times-one-term', why: 'k gets multiplied by a too.' }),
         exprOpt('ay = bx − ak + bh', { trap: 'c-sign', why: 'The signs stay: + ak − bh.' }),
       ] },
-      { id: 'gen', kind: 'rule', text: 'bx − ay = bh − ak', ex: lineText(line(b, -a, b * h - a * k)), because: 'bx to the left, ak to the right: each changes sign.', opts: [
+      { id: 'gen', kind: 'rule', text: 'bx − ay = bh − ak', ex: lineText(line(b, -a, b * h - a * k)), because: 'bx to the left, ak to the right: each changes sign.', rungs: rg(
+        ['Aim: x and y terms on the left, h and k terms on the right. Look at the line above.', GAP],
+        ['With numbers the line above is ' + sum([[a, 'y']]) + ' = ' + sum([[b, 'x'], [a * k - b * h, '']]) + '. The ' + n(b) + 'x goes left and the number goes right. Each changes sign.'],
+        ['Move bx to the left and ak to the right. Each changes sign: <b>bx − ay = bh − ak</b>.']), opts: [
         exprOpt('bx − ay = bh − ak', { ok: true, why: 'ay − bx = ak − bh, then × (−1).' }),
         exprOpt('bx − ay = ak − bh', { trap: 'rearrange-sign', why: 'Moving across changes the sign of BOTH terms.' }),
         exprOpt('bx + ay = bh + ak', { trap: 'swap-no-flip', why: 'Keep the minus: −ay.' }),
@@ -631,9 +837,11 @@ const Rules = (() => {
       if (gaps.includes(l.id)) {
         const right = l.opts.find((o) => o.ok);
         l.q = { id: l.id, kind: l.kind, title: 'Next line: ' + l.text.split('=')[0].trim() + ' = ?', truth: right.val, opts: shuffle(l.opts.slice()) };
+        l.q.rungs = l.rungs;
         if (l.kind === 'rule') l.q.title = 'Next line?';
       }
       delete l.opts;
+      delete l.rungs;
     }
     const reason = {
       id: 'proof', kind: 'tag', title: 'Why does this show it for ' + every + '?', truth: 'letters', opts: shuffle([
@@ -641,6 +849,10 @@ const Rules = (() => {
         tag('It worked for every case in my table.', 'examples', { trap: 'examples-not-proof', why: 'Cases can show a rule, but not prove it: the next case might break it. The letters cover all of them.' }),
         tag('It looks right in the picture.', 'picture', { trap: 'picture-not-proof', why: 'A picture shows one case. The letters cover all of them.' }),
       ]),
+      rungs: rg(
+        ['Look at the proof. Did it use p and q as letters, or the numbers of one ' + (topic === 'oab' ? 'triangle' : 'line') + '?', '.proof'],
+        ['A table shows some cases. A picture shows one. What can stand for every number at once?'],
+        ['Pick: <b>The letters stand for any numbers, so every step works for ' + every + '.</b>']),
     };
     return { topic, stage, lines, example: stage === 1, reason, qs: [...lines.filter((l) => l.q).map((l) => l.q), reason] };
   }
@@ -648,30 +860,42 @@ const Rules = (() => {
   /* ================= always, sometimes, never ================= */
 
   const CARDS = [
-    { id: 'om-half', inv: 1, text: 'OM = ½ AB', verdict: 'always', why: 'M = (p/2, q/2) for every triangle, so OM = ½√(p² + q²) = ½ AB.' },
-    { id: 'product-minus-one', inv: 1, text: 'm(AB) × m(OM) = −1', verdict: 'sometimes', why: 'The product is −q²/p². It is −1 only when p = q.' },
-    { id: 'om-perpendicular', inv: 1, text: 'OM is perpendicular to AB', verdict: 'sometimes', why: 'Perpendicular needs a product of −1. −q²/p² = −1 only when p = q.' },
-    { id: 'gradients-opposite', inv: 1, text: 'm(OM) = −m(AB)', verdict: 'always', why: 'm(AB) = −q/p and m(OM) = q/p for every p and q.' },
-    { id: 'om-equals-ab', inv: 1, text: 'OM = AB', verdict: 'never', why: 'OM is always half of AB, so it is never all of it.' },
-    { id: 'oab-isosceles', inv: 1, text: 'Triangle OAB is isosceles (two sides equal)', verdict: 'sometimes', why: 'OA = p and OB = q. AB is longer than both. Two sides are equal only when p = q.' },
-    { id: 'oma-isosceles', inv: 1, text: 'Triangle OMA is isosceles (two sides equal)', verdict: 'always', why: 'MO = ½ AB and MA = ½ AB, so MO = MA for every triangle.' },
-    { id: 'oab-equilateral', inv: 1, text: 'Triangle OAB is equilateral (all sides equal)', verdict: 'never', why: 'AB² = p² + q² is more than p², so AB is always longer than OA.' },
-    { id: 'product-negative', inv: 1, text: 'm(AB) × m(OM) is negative', verdict: 'always', why: '−q²/p²: q² and p² are positive, so with the minus it is negative for every p and q.' },
-    { id: 'swap-perpendicular', inv: 2, text: 'bx + ay = d is perpendicular to ax + by = d', verdict: 'never', why: 'The gradients are −b/a and −a/b. They multiply to +1, not −1.' },
-    { id: 'origin-rule', inv: 2, text: 'bx − ay = 0 is perpendicular to ax + by = d', verdict: 'always', why: 'm(L) = −a/b and m(P) = b/a. They multiply to −1 for every a and b.' },
-    { id: 'd-changes-p', inv: 2, text: 'Changing d changes P, the perpendicular through (h, k)', verdict: 'never', why: 'P is bx − ay = bh − ak. There is no d in it.' },
-    { id: 'both-signs', inv: 2, text: '−bx − ay = 0 is perpendicular to ax + by = d', verdict: 'never', why: '−bx − ay = 0 has gradient −b/a. Times −a/b that is +1. Change ONE sign, not both.' },
+    { id: 'om-half', inv: 1, text: 'OM = ½ AB', verdict: 'always', why: 'M = (p/2, q/2) for every triangle, so OM = ½√(p² + q²) = ½ AB.', ladder: ["Try p = 6 and q = 8. Work out AB and OM.","AB = 10 and OM = 5. Now try p = 12 and q = 5. Does OM do the same thing?","M = (p/2, q/2) for every triangle, so OM is half of AB every time. <b>Always true</b>."] },
+    { id: 'product-minus-one', inv: 1, text: 'm(AB) × m(OM) = −1', verdict: 'sometimes', why: 'The product is −q²/p². It is −1 only when p = q.', ladder: ["Try p = 8 and q = 6. Work out m(AB) and m(OM), then multiply them.","−6/8 × 6/8 = −36/64 = −9/16. That is not −1. Now try p = 5 and q = 5.","p = q = 5 gives −25/25 = −1. The product is −q²/p², so it is −1 only when p = q. <b>Sometimes true</b>."] },
+    { id: 'om-perpendicular', inv: 1, text: 'OM is perpendicular to AB', verdict: 'sometimes', why: 'Perpendicular needs a product of −1. −q²/p² = −1 only when p = q.', ladder: ["Perpendicular lines have gradients that multiply to −1. Find m(AB) × m(OM) for p = 8 and q = 6.","It is −9/16, not −1. Now try p = 7 and q = 7. Is the product −1?","−q²/p² is −1 only when p = q. So OM is perpendicular to AB only then. <b>Sometimes true</b>."] },
+    { id: 'gradients-opposite', inv: 1, text: 'm(OM) = −m(AB)', verdict: 'always', why: 'm(AB) = −q/p and m(OM) = q/p for every p and q.', ladder: ["Work out m(AB) and m(OM) for p = 8 and q = 6.","m(AB) = −3/4 and m(OM) = 3/4. Now try p = 10 and q = 4. Compare them again.","m(AB) = −q/p and m(OM) = q/p for every p and q, so they are opposites. <b>Always true</b>."] },
+    { id: 'om-equals-ab', inv: 1, text: 'OM = AB', verdict: 'never', why: 'OM is always half of AB, so it is never all of it.', ladder: ["Try p = 6 and q = 8. Where is M on AB?","AB is 10. M is half-way along it. Could OM ever be as long as AB?","OM is always half of AB, so it is never all of it. <b>Never true</b>."] },
+    { id: 'oab-isosceles', inv: 1, text: 'Triangle OAB is isosceles (two sides equal)', verdict: 'sometimes', why: 'OA = p and OB = q. AB is longer than both. Two sides are equal only when p = q.', ladder: ["Isosceles means two sides are the same. For p = 6 and q = 8, find OA, OB and AB.","OA = 6, OB = 8, AB = 10. No two match. Now try p = 5 and q = 5.","AB is always longer than OA and OB. So two sides match only when p = q. <b>Sometimes true</b>."] },
+    { id: 'oma-isosceles', inv: 1, text: 'Triangle OMA is isosceles (two sides equal)', verdict: 'always', why: 'MO = ½ AB and MA = ½ AB, so MO = MA for every triangle.', ladder: ["For p = 6 and q = 8, find MO and MA. M is the midpoint of AB.","AB = 10, so MA = 5 and OM = 5. Try p = 12 and q = 5. Do MA and MO match?","M is half-way along AB, so MA = ½AB. Also MO = ½AB. They match for every triangle. <b>Always true</b>."] },
+    { id: 'oab-equilateral', inv: 1, text: 'Triangle OAB is equilateral (all sides equal)', verdict: 'never', why: 'AB² = p² + q² is more than p², so AB is always longer than OA.', ladder: ["Equilateral means all three sides are the same. For p = 6 and q = 8, find OA, OB and AB.","OA = 6, OB = 8, AB = 10. Now try p = 5 and q = 5. Which side is different?","AB = √(p² + q²) is bigger than OA = p every time. All three never match. <b>Never true</b>."] },
+    { id: 'product-negative', inv: 1, text: 'm(AB) × m(OM) is negative', verdict: 'always', why: '−q²/p²: q² and p² are positive, so with the minus it is negative for every p and q.', ladder: ["Work out m(AB) × m(OM) for p = 8 and q = 6. Then for p = 3 and q = 9.","You get −9/16 and −9. Both are negative. In −q²/p², can q² or p² ever be negative?","q² and p² are always positive. With the minus in front, −q²/p² is always negative. <b>Always true</b>."] },
+    { id: 'swap-perpendicular', inv: 2, text: 'bx + ay = d is perpendicular to ax + by = d', verdict: 'never', why: 'The gradients are −b/a and −a/b. They multiply to +1, not −1.', ladder: ["Try a = 2 and b = 3. Write both lines, then find each gradient.","3x + 2y = d has gradient −3/2. 2x + 3y = d has gradient −2/3. Multiply them.","−3/2 × −2/3 = +1, not −1. With letters, (−b/a) × (−a/b) = +1 every time. <b>Never true</b>."] },
+    { id: 'origin-rule', inv: 2, text: 'bx − ay = 0 is perpendicular to ax + by = d', verdict: 'always', why: 'm(L) = −a/b and m(P) = b/a. They multiply to −1 for every a and b.', ladder: ["Try a = 2 and b = 3. L: 2x + 3y = d. P: 3x − 2y = 0. Find both gradients.","m(L) = −2/3 and m(P) = 3/2. Multiply them. Then try a = 5 and b = 4.","(−a/b) × (b/a) = −1 for every a and b. So the lines are always at a right angle. <b>Always true</b>."] },
+    { id: 'd-changes-p', inv: 2, text: 'Changing d changes P, the perpendicular through (h, k)', verdict: 'never', why: 'P is bx − ay = bh − ak. There is no d in it.', ladder: ["Take a = 2, b = 3 and (h, k) = (2, 1). Find P. Change d from 6 to 10 and find P again.","Both times P is 3x − 2y = 4. Where does the 4 come from? Is d in it?","P is bx − ay = bh − ak. There is no d in it, so changing d cannot change P. <b>Never true</b>."] },
+    { id: 'both-signs', inv: 2, text: '−bx − ay = 0 is perpendicular to ax + by = d', verdict: 'never', why: '−bx − ay = 0 has gradient −b/a. Times −a/b that is +1. Change ONE sign, not both.', ladder: ["Try a = 2 and b = 3. Find the gradient of −3x − 2y = 0, and of L: 2x + 3y = d.","−3x − 2y = 0 has gradient −3/2. L has gradient −2/3. Multiply them.","The product is +1, not −1. Changing both signs never gives a line at a right angle. <b>Never true</b>."] },
   ];
   const SETUP = { 1: 'O, A(p, 0), B(0, q) with p, q > 0. M is the midpoint of AB.', 2: 'L: ax + by = d with a and b not 0.' };
   const VERDICTS = ['always', 'sometimes', 'never'];
   const WORD = { always: 'Always true', sometimes: 'Sometimes true', never: 'Never true' };
 
+  const CARD_CHOICE_RUNGS = {
+    when: [
+      'Think of the one triangle where it worked. How do its two sides, p and q, compare?',
+      'Test p = 8 and q = 4, then p = 6 and q = 6. Which one works? What is special about it?',
+      '<b>Only when p = q</b>. That is the triangle with two equal short sides.',
+    ],
+    how: [
+      'Look at the three reasons. Which one would still work for a triangle or line you have not tried?',
+      'Some cases, or one picture, cannot cover every case. What can stand for any number?',
+    ],
+  };
   function card(stage = 1, id) {
     const cd = id ? CARDS.find((c) => c.id === id) : pick(CARDS);
     const qs = [{
       id: 'verdict', kind: 'tag', title: cd.text, truth: cd.verdict, opts: VERDICTS.map((v) => (v === cd.verdict
         ? tag(WORD[v], v, { ok: true, why: 'Yes. ' + cd.why })
         : tag(WORD[v], v, { trap: 'said-' + v, why: cd.why }))),
+      rungs: rg([cd.ladder[0], CARD], [cd.ladder[1]], [cd.ladder[2]]),
     }];
     if (cd.verdict === 'sometimes') {
       qs.push({ id: 'when', kind: 'tag', title: 'When is it true?', truth: 'p=q', opts: shuffle([
@@ -679,19 +903,49 @@ const Rules = (() => {
         tag('When p = 2q', 'p=2q', { trap: 'when-double', why: 'Try p = 8, q = 4: it does not hold.' }),
         tag('When p and q are even', 'even', { trap: 'when-even', why: 'Try p = 6, q = 8: both even, and it does not hold.' }),
         tag('When p is bigger than q', 'p>q', { trap: 'when-bigger', why: 'Try p = 8, q = 6: it does not hold.' }),
-      ]) });
+      ]), rungs: rg([CARD_CHOICE_RUNGS.when[0], CARD], [CARD_CHOICE_RUNGS.when[1]], [CARD_CHOICE_RUNGS.when[2]]) });
     }
     if (cd.verdict === 'always' && stage < 3) {
       qs.push({ id: 'how', kind: 'tag', title: 'How do you know it is always true?', truth: 'letters', opts: shuffle([
         tag(cd.why, 'letters', { ok: true, why: 'Yes. With letters it covers every case at once.' }),
         tag(cd.inv === 1 ? 'It worked for all the triangles I tried.' : 'It worked for all the lines I tried.', 'examples', { trap: 'examples-not-proof', why: 'Cases are not proof: the next one might break it. ' + cd.why }),
         tag('It looks right in the picture.', 'picture', { trap: 'picture-not-proof', why: 'A picture is one case. ' + cd.why }),
-      ]) });
+      ]), rungs: rg([CARD_CHOICE_RUNGS.how[0]], [CARD_CHOICE_RUNGS.how[1]], ['Letters stand for any number. Pick: <b>' + cd.why + '</b>']) });
     }
     return { card: cd, setup: SETUP[cd.inv], stage, qs };
   }
 
   /* ================= find the mistake ================= */
+
+  const MISTAKE_WHY = {
+    'midpoint-swapped': 'p is across (x), q is up (y): M = (p/2, q/2).',
+    'not-halved': 'The midpoint is half-way: halve both.',
+    'square-of-sum': 'Pythagoras: square each step, then add.',
+    'half-not-root': 'OM is the ROOT of OM², not half of it.',
+    'added-legs': 'Pythagoras: AB = √(p² + q²), not p + q.',
+    'lost-minus': 'The line goes down, so the gradient is negative.',
+    'upside-down': 'Gradient = y-step ÷ x-step.',
+    'product-sign': 'Negative times positive is negative.',
+    added: 'The rule multiplies the gradients. This line adds them.',
+    'no-sign-change': 'Perpendicular: flip it AND change the sign.',
+    'not-flipped': 'Perpendicular: change the sign AND flip it.',
+    'x-positive-parallel': 'Those are L\'s own numbers: that line is parallel to L.',
+  };
+  const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+  /** One ladder for the whole round: how to check, her numbers to redo it with, the wrong line named. */
+  function mistakeRungs(r) {
+    const j = r.lines.findIndex((l) => !lineRight(l));
+    const g = r.lines[0].args;
+    const redo = r.topic === 'om'
+      ? 'Redo it from A = (' + g[0] + ', 0) and B = (0, ' + g[1] + '): find M, then OM², OM and AB. Match each with a line.'
+      : r.topic === 'grad'
+        ? 'Redo it yourself for A = (' + g[0] + ', 0) and B = (0, ' + g[1] + '): up ÷ across for AB, then for OM, then multiply them.'
+        : 'Redo it yourself for L: ' + sum([[g[0], 'x'], [g[1], 'y']]) + ' = ' + g[2] + '. Find the gradient of L, then of P, then write P.';
+    return rg(
+      ['Check the lines one at a time. Does each line follow from the line above it?', OPTS],
+      [redo],
+      ['The ' + ORDINAL[j] + ' line down is wrong: <b>' + r.lines[j].text + '</b>. ' + MISTAKE_WHY[r.err]]);
+  }
 
   const TRIPLES = [[6, 8], [8, 6], [12, 16], [16, 12], [10, 24], [24, 10], [18, 24], [24, 18], [16, 30], [30, 16]];
   const mk = (op, args, claim, text) => ({ op, args, claim, text });
@@ -712,7 +966,7 @@ const Rules = (() => {
       lines.push(mk('om', [S], om, 'OM = ' + (err === 'half-not-root' ? S + ' ÷ 2 = ' + om : '√' + S + ' = ' + (Number.isInteger(om) ? om : surd(S)))));
       const ab = err === 'added-legs' ? p + q : Math.sqrt(p * p + q * q);
       lines.push(mk('ab', [p, q], ab, 'AB = ' + (err === 'added-legs' ? p + ' + ' + q : '√(' + p + '² + ' + q + '²)') + ' = ' + ab));
-      return { topic, err, title: 'Show that OM = ½ AB for A(' + p + ', 0) and B(0, ' + q + ').', lines };
+      return withMistakeRungs({ topic, err, title: 'Show that OM = ½ AB for A(' + p + ', 0) and B(0, ' + q + ').', lines });
     }
     if (topic === 'grad') {
       let p, q;
@@ -725,7 +979,7 @@ const Rules = (() => {
       lines.push(mk('mOM', [p, q], mOM, 'm(OM) = ' + (err === 'upside-down' ? (p / 2) + '/' + (q / 2) : (q / 2) + '/' + (p / 2)) + ' = ' + L.qText(mOM)));
       const prod = err === 'added' ? L.add(mAB, mOM) : err === 'product-sign' ? L.neg(L.mul(mAB, mOM)) : L.mul(mAB, mOM);
       lines.push(mk('prod', [mAB, mOM], prod, 'm(AB) × m(OM) = ' + L.qText(mAB) + ' × ' + L.qText(mOM) + ' = ' + L.qText(prod)));
-      return { topic, err, title: 'Find m(AB) × m(OM) for A(' + p + ', 0) and B(0, ' + q + ').', lines };
+      return withMistakeRungs({ topic, err, title: 'Find m(AB) × m(OM) for A(' + p + ', 0) and B(0, ' + q + ').', lines });
     }
     let a, b, d;
     do { a = rnd(1, 6); b = rnd(2, 6); } while (a === b || gcd(a, b) !== 1);
@@ -740,8 +994,10 @@ const Rules = (() => {
     // y = (n/m)x → n x − m y = 0, x made positive
     const G = err === 'x-positive-parallel' ? [a, b] : (mP.n < 0 ? [-mP.n, mP.d] : [mP.n, -mP.d]);
     lines.push(mk('gen', [mP], G, 'P: ' + sum([[G[0], 'x'], [G[1], 'y']]) + ' = 0'));
-    return { topic, err, title: 'L: ' + sum([[a, 'x'], [b, 'y']]) + ' = ' + d + '. Find P, perpendicular to L, through the origin.', lines };
+    return withMistakeRungs({ topic, err, title: 'L: ' + sum([[a, 'x'], [b, 'y']]) + ' = ' + d + '. Find P, perpendicular to L, through the origin.', lines });
   }
+
+  function withMistakeRungs(r) { r.rungs = mistakeRungs(r); return r; }
 
   /** Is this line right, given the numbers it was worked out from? */
   function lineRight(l) {
@@ -766,6 +1022,7 @@ const Rules = (() => {
   return {
     parse, parseRule, exact, approx, lineAt, judgeExpr, judgeLine, judge, PQ_CASES, AB_CASES,
     KINDS, tri, lineText, sum, inRange, caseKey, predict, explore,
-    whyOAB, whyPerp, CARDS, card, mistakeRound, lineRight,
+    whyOAB, whyPerp, CARDS, card, mistakeRound, lineRight, MISTAKE_WHY,
+    rungsOf: (r, q, c) => (q.rungsFor ? q.rungsFor(c, { pic: r.stage < 3 }) : q.rungs),
   };
 })();
