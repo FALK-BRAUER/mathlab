@@ -613,6 +613,11 @@ const MathLab = (() => {
 
   const listApps = () => [...apps.entries()].map(([key, def]) => ({ key, ...def }));
 
+  // the levels that are practice: not Mixed (it already mixes), not the extras, and never a
+  // worked example — it has nothing to answer, so a session would count it as right first time
+  const NOT_PRACTICE = /^(Mixed|🌶|✍️|📖|📋|Which kind\?|Match the story)/;
+  const practice = (levels) => levels.filter((lv) => !NOT_PRACTICE.test(lv.name));
+
   function run(key, mount) {
     const def = apps.get(key);
     if (!def) throw new Error('unknown app: ' + key);
@@ -625,7 +630,7 @@ const MathLab = (() => {
     formatTerm, formatSum, mathHTML, sup,
     createGame, textAnswer, choice, fields, worked,
     goto: (x) => goto(x),
-    app, run, listApps,
+    app, run, listApps, practice,
     note, readLog, store,
   };
 })();

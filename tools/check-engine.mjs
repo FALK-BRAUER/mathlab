@@ -61,5 +61,18 @@ check(
   '2x² - 3x',
 );
 
+console.log('\n-- Daily Mix serves practice levels only --');
+{
+  // every level name in every app, read from the source, through the same filter Daily Mix uses
+  const { readdirSync } = await import('node:fs');
+  const names = readdirSync(join(here, '..', 'apps')).filter((f) => f.endsWith('.html'))
+    .flatMap((f) => [...readFileSync(join(here, '..', 'apps', f), 'utf8').matchAll(/\{ name: '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]));
+  const kept = MathLab.practice(names.map((name) => ({ name }))).map((lv) => lv.name);
+  check('apps have worked examples to filter', names.filter((n) => n.startsWith('📖')).length > 0, true);
+  check('no worked example is served', kept.filter((n) => n.startsWith('📖')).length, 0);
+  check('no Mixed is served', kept.includes('Mixed'), false);
+  check('numbered levels are served', kept.filter((n) => /^[①-⑨]/.test(n)).length > 10, true);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED\n` : '\nall checks passed\n');
 process.exit(failed ? 1 : 0);
