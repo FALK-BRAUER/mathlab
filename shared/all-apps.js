@@ -3601,8 +3601,11 @@ MathLab.app('like-terms', {
     return {
       prompt: 'Tap every block with the <b>same shape</b> as the glowing one. Then press Check.',
       question: '',
-      hint: 'Same letters <i>and</i> same powers. The number in front does not matter. ' +
-            '3<i class="var">pq</i> and −7<i class="var">pq</i> are the same shape.',
+      stuck: [
+        { say: 'The glowing block is ' + mathHTML(formatTerm(target)) + '. Its shape is its letters and powers: ' + mathHTML(formatTerm({ coeff: 1, vars: target.vars })) + '.' },
+        { say: 'Cover the number in front with your finger. Same letters, same powers? Then it matches. Order does not matter: pq = qp.' },
+        { say: 'Same shape here: ' + likes.map((t) => mathHTML(formatTerm(t))).join(', ') + '. Tap those, then Check.' },
+      ],
       solution: likes.map((t) => formatTerm(t)).join(', '),
       rightWhy: 'Yes! Same letters, same powers. The number in front never matters.',
       explain: '<ol><li>The shape of ' + mathHTML(formatTerm(target)) + ' is its letters and powers: ' + mathHTML(formatTerm({ coeff: 1, vars: target.vars })) + '.</li>' +
@@ -3696,8 +3699,14 @@ MathLab.app('like-terms', {
     const round = {
       prompt: 'Tap two blocks to join them. Only the <b>same shape</b> can join.',
       question: '',
-      hint: 'The + and − signs just sit between blocks. They are not orders. ' +
-            'Joining adds the numbers in front. The shape stays the same.',
+      stuck: (() => {
+        const first = terms.filter((t) => signature(t) === signature(terms[0]));
+        return [
+          { say: 'Find two blocks with the same letters and the same powers. The number in front does not matter.' },
+          { say: 'The sign in front belongs to the block: −3x means minus three x. Joining adds the numbers in front.' },
+          { say: 'Start with these: ' + first.map((t) => mathHTML(formatTerm(t))).join(', ') + '. They are all the same shape.' },
+        ];
+      })(),
       solution: '',   // filled in once the round resolves
 
       mount(stage, submit) {
@@ -3854,8 +3863,15 @@ MathLab.app('like-terms', {
     return {
       prompt: 'Collect the like terms (same letters, same powers). Write the answer:',
       question: mathHTML(formatSum(shown)),
-      hint: 'Find the matching shapes. Add the numbers in front of them. ' +
-            'Keep the letters and powers as they are.',
+      stuck: (() => {
+        const groupOf = (t) => terms.filter((x) => signature(x) === signature(t));
+        const sumText = (t) => groupOf(t).map((x) => x.coeff).join(' + ').replace(/\+ -/g, '− ');
+        return [
+          { say: 'Find the terms with the same letters and powers. Each kind gets added on its own.', pulse: '.question' },
+          { say: 'Start with ' + mathHTML(formatTerm({ coeff: 1, vars: totals[0].vars })) + ': ' + groupOf(totals[0]).map((x) => mathHTML(formatTerm(x))).join(', ') + '. Add the numbers in front: ' + sumText(totals[0]) + '.' },
+          { say: totals.map((t) => sumText(t) + ' = ' + t.coeff + ' → ' + mathHTML(formatTerm(t))).join('<br>') + '<br>Different shapes stay apart.' },
+        ];
+      })(),
       solution: answer,
       explain: '<ol>' + totals.map((t) => {
         const same = terms.filter((x) => signature(x) === signature(t));
@@ -4194,7 +4210,13 @@ MathLab.app('hcf-detective', {
     return {
       prompt: 'Tap the pieces of the <b>first</b> term that are also in the second.',
       question: mathHTML(label(a)) + '<span class="hcf-and">and</span>' + mathHTML(label(b)),
-      hint: note + ' If they share nothing, the HCF is 1.',
+      // Stuck?: start with one piece, then the rule for repeats, then the pieces to tap
+      stuck: [
+        { say: 'Start with the first piece, ' + mathHTML(pa[0]) + '. Is it in the second list too?', pulse: '[data-a] .chip:first-child' },
+        { say: note + ' Each piece in the second list can match only once.', pulse: '[data-b] .chip' },
+        { say: want.length ? 'The pieces in both are ' + want.map((p) => mathHTML(p)).join(' · ') + '. Tap those, then Check.'
+                           : 'They share no piece. Tap nothing and press Check: the HCF is 1.' },
+      ],
       solution: asTerm(want),
       rightWhy: 'Yes! You took exactly the pieces in both terms. Multiply them for the HCF.',
       explain: '<ol><li>Break the first term into pieces: ' + pa.map((p) => mathHTML(p)).join(' · ') + '.</li>' +
@@ -4297,6 +4319,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' + x', f: (x) => N + x, why: 'Eating chocolates makes the number go down, not up.' },
         { text: N + ' ÷ x', f: (x) => N / x, why: 'Nothing is being shared out here.' },
       ],
+      walk: 'You start with ' + N + '. Eating x of them takes x away.',
       value: rnd(3, 9),
       letter: 'x',
     };
@@ -4314,6 +4337,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' ÷ 2 − x', f: (x) => N / 2 - x, why: 'That halves the box before Aislin eats.' },
         { text: '(' + N + ' + x) ÷ 2', f: (x) => (N + x) / 2, why: 'Aislin eats some, so the pile gets smaller, not bigger.' },
       ],
+      walk: 'First, ' + N + ' − x are left. Brindi eats half of that whole amount. A whole amount needs a bracket.',
       value: pick([4, 8, 10, 14]).valueOf() <= N ? pick([4, 8, 10]) : 4,
       letter: 'x',
     };
@@ -4332,6 +4356,7 @@ MathLab.app('chocolate-box', {
         { text: paid + ' − ' + price + ' + n', f: (n) => paid - price + n, why: 'Multiply the price by the number of bags.' },
         { text: '(' + paid + ' − ' + price + ')n', f: (n) => (paid - price) * n, why: 'Only the price gets multiplied by n. The $' + paid + ' does not.' },
       ],
+      walk: 'n bags cost ' + price + ' × n = ' + price + 'n. Your change is the note take away the bill.',
       value: rnd(2, 5),
       letter: 'n',
     };
@@ -4349,6 +4374,7 @@ MathLab.app('chocolate-box', {
         { text: '4x − ' + less, f: (x) => 4 * x - less, why: 'There are two short sides. So take off ' + less + ' twice.' },
         { text: 'x(x − ' + less + ')', f: (x) => x * (x - less), why: 'That is the area. The perimeter is the distance all the way round.' },
       ],
+      walk: 'Long sides: x and x. Short sides: x − ' + less + ' and x − ' + less + '. Add all four sides.',
       value: rnd(5, 12),
       letter: 'x',
     };
@@ -4367,6 +4393,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' ÷ n + ' + left, f: (n) => N / n + left, why: 'Nobody gets the leftovers. Take them away, do not add them.' },
         { text: '(' + N + ' + ' + left + ') ÷ n', f: (n) => (N + left) / n, why: 'The leftovers mean fewer to share, not more.' },
       ],
+      walk: 'First take the ' + left + ' left over off the ' + N + '. Then share what is left between n friends.',
       value: pick([1, 2, 5, 7].filter((d) => (N - left) % d === 0)) || 1,
       letter: 'n',
     };
@@ -4377,12 +4404,23 @@ MathLab.app('chocolate-box', {
   function round() {
     const s = pick(STORIES)();
     const options = shuffle([{ ...s.right, ok: true }, ...s.wrong.map((w) => ({ ...w, ok: false }))]);
+    let phase = 'pick';   // then 'value': Stuck? helps with the half she is on
+    const subbed = s.right.text.replace(new RegExp(s.letter, 'g'), s.value);
 
     return {
       prompt: s.story,
       question: '',
-      hint: 'Read one sentence at a time. Write down what each part does. ' +
-            'If something happens to a whole amount, put a bracket round it.',
+      stuck: () => (phase === 'pick'
+        ? { key: 'pick', rungs: [
+            { say: 'Read the story one sentence at a time. What number do you start with?', pulse: '.prompt b' },
+            { say: s.walk },
+            { say: 'Put it together: <b>' + mathHTML(s.right.text) + '</b>.' },
+          ] }
+        : { key: 'value', rungs: [
+            { say: 'Put ' + s.value + ' in place of <i class="var">' + s.letter + '</i> in ' + mathHTML(s.right.text) + '.' },
+            { say: 'That gives ' + subbed + '. Brackets first, then × and ÷, then + and −.' },
+            { say: subbed + ' = <b>' + s.right.f(s.value) + '</b>.' },
+          ] }),
       solution: s.right.text,
       rightWhy: 'Yes! Each part of the story became one part of the expression.',
       explain: '<ol><li>The expression is <b>' + mathHTML(s.right.text) + '</b>.</li>' +
@@ -4431,6 +4469,7 @@ MathLab.app('chocolate-box', {
 
         /* Second half: the expression is only useful if you can actually use it. */
         function askValue(cleanSoFar) {
+          phase = 'value';
           const want = s.right.f(s.value);
 
           const box2 = document.createElement('div');
