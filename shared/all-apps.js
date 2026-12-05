@@ -1327,7 +1327,7 @@ MathLab.app('rule-finder', {
   const HINT = {
     half: 'Look down the AB and OM columns. Compare them row by row.',
     grad: 'Compare m(AB) and m(OM) in each row: the size, and the sign.',
-    product: 'm(AB) = −q/p and m(OM) = q/p. Multiply the tops, multiply the bottoms.',
+    product: 'Work out m(AB) × m(OM) in each row. Does it change when p and q change?',
     origin: 'Compare P with L: where did a and b go, and which sign changed?',
     point: 'P keeps its left side. Put (h, k) into it to get the constant.',
   };
@@ -1369,7 +1369,7 @@ MathLab.app('rule-finder', {
             if (r.inv === 1) drawTriangle(pic, cur, { colour: stg === 1, steps: kind !== 'half' && stg === 1 });
             else drawPartners(pic, cur, { colour: stg === 1 });
           };
-          addRow(cur);
+          // The table starts empty: the first button is "Add to table", never a greyed-out "Already in the table".
           draw();
           const ctl = div(stage, '', 'steppers');
           const go = document.createElement('button');
@@ -2476,10 +2476,15 @@ MathLab.app('crossing', {
         MathLab.choice(stage, {
           options: [
             { html: 'Yes, it works in both', ok: works, trap: onlyOne ? 'checked-one-only' : 'check-pair', why: onlyOne ? 'It works in one equation but not the other. A solution has to work in BOTH.' : 'Put x and y into each equation. Then compare the two sides.' },
-            { html: 'No', ok: !works, trap: 'check-pair', why: 'Put x and y in. Both sides come out equal in both equations.' },
+            { html: 'No', ok: !works, trap: 'check-pair', why: works ? 'Put x and y in. Both sides come out equal in both equations.' : 'Yes, it fails. Put x and y in. At least one side does not match.' },
           ],
           onDone(misses) {
-            addHTML(stage, '<div class="checks">' + L.checkHTML(e1, cand, ORDER, '①') + L.checkHTML(e2, cand, ORDER, '②') + '</div>');
+            // Say what the proof shows. A failing line is the reason "No" is right, so it must not read as her mistake.
+            const fails = [L.satisfies(e1, cand) ? '' : '①', L.satisfies(e2, cand) ? '' : '②'].filter(Boolean);
+            const head = works ? 'Both lines hold: so ' + pt(cand) + ' is the solution.'
+              : (fails.length === 2 ? 'Both lines fail' : 'Line ' + fails[0] + ' fails') + ': so ' + pt(cand) + ' is not the solution.';
+            addHTML(stage, '<div class="checks proof-note' + (misses === 0 ? ' agrees' : '') + '"><div class="proof-head ' + (works ? 'ok' : 'fail') + '">' + head + '</div>' +
+              L.checkHTML(e1, cand, ORDER, '①') + L.checkHTML(e2, cand, ORDER, '②') + '</div>');
             submit(misses === 0, undefined, works ? 'Equal both times, so it is the solution.' : 'Not equal every time, so it is not the solution. The solution is ' + pt(sol) + '.');
           },
         });

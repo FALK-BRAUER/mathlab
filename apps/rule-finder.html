@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rule Finder · mathlab</title>
-<link rel="stylesheet" href="../shared/theme.css?v=26b23b6c">
+<link rel="stylesheet" href="../shared/theme.css?v=748880a4">
 </head>
 <body>
 <main class="wrap">
@@ -174,7 +174,7 @@ MathLab.app('rule-finder', {
   const HINT = {
     half: 'Look down the AB and OM columns. Compare them row by row.',
     grad: 'Compare m(AB) and m(OM) in each row: the size, and the sign.',
-    product: 'm(AB) = −q/p and m(OM) = q/p. Multiply the tops, multiply the bottoms.',
+    product: 'Work out m(AB) × m(OM) in each row. Does it change when p and q change?',
     origin: 'Compare P with L: where did a and b go, and which sign changed?',
     point: 'P keeps its left side. Put (h, k) into it to get the constant.',
   };
@@ -216,7 +216,7 @@ MathLab.app('rule-finder', {
             if (r.inv === 1) drawTriangle(pic, cur, { colour: stg === 1, steps: kind !== 'half' && stg === 1 });
             else drawPartners(pic, cur, { colour: stg === 1 });
           };
-          addRow(cur);
+          // The table starts empty: the first button is "Add to table", never a greyed-out "Already in the table".
           draw();
           const ctl = div(stage, '', 'steppers');
           const go = document.createElement('button');
