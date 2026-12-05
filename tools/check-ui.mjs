@@ -16,6 +16,10 @@
  *     field, "The answer is" and "How it works" must not all say it). Opt-in: Point Lab levels 1, 3 and 6 still repeat.
  *   - a grid label (point name, step label, line name) within 12 px of a tick number, an axis
  *     letter or another dot, or overlapping another label (box geometry, measured on screen)
+ *   - her answer on the picture (Grid.mark): a wrong answer that leaves no "yours" mark on a visible grid;
+ *     a stage-3 grid (hidden while she thinks) that is still hidden after the answer, or has no mark on it;
+ *     a sticky picture (.pic-sticky) taller than 45% of the screen, or one that covers the option or field
+ *     she scrolls to
  *
  * Every page gets a seeded Math.random, so the questions and the taps come from the seed.
  * The seed is printed; rerun with --seed N to replay a red run. Timer races can still differ.
@@ -180,7 +184,18 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [], later: 0, noYours: 0, noPicture: 0 };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [], later: 0, marks: [], sticky: [], noYours: 0, noPicture: 0 };
+    // Her answer drawn on the picture. A miss is read from the page (a struck-out option, a red line under a tapped grid,
+    // a typed field marked wrong), never from the marks, so a picture that forgets to draw her answer shows up here.
+    const stageEl = () => document.querySelector('[data-stage]');
+    const typedDrawable = (v) => /^-?\d+(\/\d+)?$/.test(v) && Math.abs(eval(v)) <= 6;
+    const missSig = () => {
+      const st = stageEl();
+      const typed = [...st.querySelectorAll('input.wrong')].filter((i) => !/^Type a number/.test((i.closest('.answer-box').querySelector('.why-line') || {}).textContent || ''));
+      return { sig: st.querySelectorAll('.option.miss').length + '|' + [...st.querySelectorAll(':scope > .why-line.bad')].map((e) => e.textContent).join('~') + '|' + typed.map((i) => i.value).join(','),
+        any: !!(st.querySelector('.option.miss') || st.querySelector(':scope > .why-line.bad') || typed.length), typed: typed.map((i) => i.value) };
+    };
+    let lastSig = '', sawCovered = false, undrawn = false;
     // Rules for a ladder that declares its answers (round.stuck → { ans }): a rung is at most 25 words,
     // and rungs 1 and 2 do not say the answer. Written apart from the apps' own `leaks` on purpose:
     // two derivations that disagree are the point.
@@ -208,6 +223,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
+      lastSig = ''; sawCovered = false; undrawn = false;
       // before any answer, "Next" must not be on screen — or she can skip the question
       const nx = document.querySelector('[data-next]');
       if (nx && nx.hidden && nx.getBoundingClientRect().height > 0) out.early++;
@@ -227,9 +243,28 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (of && shown !== of) out.ladder.push(shown + ' of ' + of + ' rungs shown');
       }
       for (let a = 0; a < 320 && !finished; a++) {
+        const svgNow = stageEl().querySelector('svg.grid-svg');
+        if (svgNow && svgNow.closest('.g-covered')) sawCovered = true;
+        const ms = missSig();
+        if (ms.sig !== lastSig) {
+          lastSig = ms.sig;
+          // a new miss: her answer must be on the picture now (unless it is a typed number the grid cannot show)
+          if (ms.any && svgNow && !svgNow.closest('.g-covered') && !ms.typed.some((v) => !typedDrawable(v)) && !svgNow.querySelector('[data-mark="yours"]'))
+            out.marks.push('a wrong answer left no "yours" mark on the picture');
+          if (ms.typed.some((v) => !typedDrawable(v))) undrawn = true;
+        }
         const next = document.querySelector('[data-next]');
         if (next && !next.hidden) {
           finished = true;
+          // stage 3: the picture was hidden while she thought; it must be there now, with the answer on it
+          if (sawCovered) {
+            const shown = stageEl().querySelector('svg.grid-svg');
+            if (!shown || shown.closest('.g-covered') || !visible(shown)) out.marks.push('the stage-3 picture is still hidden after the answer');
+            else {
+              if (!shown.querySelector('[data-mark="right"]')) out.marks.push('the stage-3 picture shows no right answer after the answer');
+              if (document.querySelector('[data-feedback].bad') && !undrawn && !shown.querySelector('[data-mark="yours"]')) out.marks.push('the stage-3 picture shows no "yours" after a wrong answer');
+            }
+          }
           // once answered, the ladder goes: help is for the question, not the feedback
           if (document.querySelector('[data-ladder]:not([hidden])')) out.ladder.push('ladder still shown after the answer');
           // layout checks on the finished state, where the most is on screen
@@ -267,6 +302,19 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (typeof MathLab !== "undefined" && MathLab._stuckKey && document.querySelector('[data-rungs] .rung') && shownKey !== MathLab._stuckKey())
           out.ladder.push('old step\'s rungs still shown on the next step');
         if (a % 6 === 0) out.labels.push(...clashes());   // pictures change after each answer in a chain
+        // the sticky picture: at most 45% of the screen, and never over the field or option she moves to
+        const stick = document.querySelector('.pic-sticky:not(.g-covered)');
+        if (stick && a % 5 === 0) {
+          const sh = stick.getBoundingClientRect().height;
+          if (sh > window.innerHeight * 0.45 + 1) out.sticky.push('picture is ' + Math.round(sh) + 'px, more than 45% of ' + window.innerHeight);
+          window.scrollTo(0, document.documentElement.scrollHeight);   // far down, so everything she goes to is scrolled in from above
+          for (const el of stageEl().querySelectorAll('button:not([disabled]), input:not([disabled])')) {
+            if (!visible(el) || stick.contains(el)) continue;
+            el.scrollIntoView({ block: 'nearest' });
+            const er = el.getBoundingClientRect(), sr = stick.getBoundingClientRect();
+            if (er.top < sr.bottom - 1 && er.bottom > sr.top + 1) { out.sticky.push('picture covers ' + (el.textContent || el.tagName).trim().slice(0, 16) + ' (' + Math.round(er.top) + '<' + Math.round(sr.bottom) + ')'); break; }
+          }
+        }
         const stage = document.querySelector('[data-stage]');
         const buttons = [...stage.querySelectorAll('button')].filter((b) => !b.disabled && visible(b));
         const svg = stage.querySelector('svg.grid-svg.tappable');
@@ -354,10 +402,11 @@ for (const f of files) {
     const small = [...new Set(res.small)];
     const ladder = [...new Set(res.ladder)];
     const clash = [...new Set(res.labels)];
+    const marks = [...new Set(res.marks)], sticky = [...new Set(res.sticky)];
     const repeated = [...new Set(res.repeats)];
     const noLater = ROUNDS >= 3 && (MULTI_STEP[f.replace('.html', '')] || []).includes(name) && !res.later;
     if (noLater) ladder.push('no later step could ask for help: Stuck? stays locked after step 1');
-    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || res.noYours || res.noPicture || ladder.length || clash.length || repeated.length;
+    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || res.noYours || res.noPicture || ladder.length || clash.length || repeated.length || marks.length || sticky.length;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
       (res.stuck ? `  STUCK ${res.stuck}` : '') +
@@ -370,7 +419,9 @@ for (const f of files) {
       (res.later ? `  (${res.later} later-step ladders asked)` : '') +
       (ladder.length ? `  LADDER ${ladder.slice(0, 3).join(' | ')}` : '') +
       (repeated.length ? `  REPEATED ${repeated.slice(0, 2).join(' | ')}` : '') +
-      (clash.length ? `  LABELS ${clash.length}: ${clash.slice(0, 3).join(' | ')}` : ''));
+      (clash.length ? `  LABELS ${clash.length}: ${clash.slice(0, 3).join(' | ')}` : '') +
+      (marks.length ? `  MARKS ${marks.slice(0, 2).join(' | ')}` : '') +
+      (sticky.length ? `  STICKY ${sticky.slice(0, 2).join(' | ')}` : ''));
     for (const e of [...new Set(errs)].slice(0, 5)) console.log('     ' + String(e).split('\n').slice(0, 3).join(' / '));
   }
 }

@@ -121,9 +121,11 @@ const Grid = (() => {
     const shifted = (b, dx, dy) => ({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h });
     const view = { x: 2, y: 2, w: W + pad.l + pad.r - 4, h: H + pad.t + pad.b - 4 };
     const inView = (b) => b.x >= view.x && b.y >= view.y && b.x + b.w <= view.x + view.w && b.y + b.h <= view.y + view.h;
-    // every offset within 84 px across and 72 up or down, on a 6 px lattice; the cheapest clean one wins
+    // every offset within 180 px across and 90 up or down, on a 6 px lattice, nearest first; the cheapest clean one wins.
+    // The reach is wide because a long label ("yours: right-angled isosceles") must clear the whole y-axis to one side.
     const RING = [];
-    for (let a = -84; a <= 84; a += 6) for (let b = -72; b <= 72; b += 6) RING.push([a, b]);
+    for (let a = -180; a <= 180; a += 6) for (let b = -90; b <= 90; b += 6) RING.push([a, b]);
+    RING.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
 
     function settle() {
       const dots = [...svg.querySelectorAll('.g-pt circle')].map((c) => {
@@ -168,6 +170,7 @@ const Grid = (() => {
           for (const f of others) cost += Math.max(CLEAR - gapOf(nb, f), 0) * 400;
           for (const f of placed) cost += Math.max(3 - gapOf(nb, f), 0) * 4000;   // text on text is worse than a near miss
           if (cost < bestCost) { bestCost = cost; best = d; }
+          if (cost === Math.hypot(d[0], d[1])) break;   // clean, and every later offset is further away
         }
         t.setAttribute('x', Number(t.dataset.ox) + best[0]); t.setAttribute('y', Number(t.dataset.oy) + best[1]);
         placed.push(shifted(b, best[0], best[1]));
@@ -457,5 +460,165 @@ const Grid = (() => {
     return g;
   }
 
-  return { create, fmtNum, picker, arrow, label, line, stepTriangle, rightAngle, ticks };
+  /* ---------- her answer on the picture: "yours" and "right" ----------
+     A spec is plain data, so a generator can build it and a checker can read it:
+       { kind: 'point',    at }                         a dot
+       { kind: 'segment',  from, to }                   a piece of line (zero length: a dot)
+       { kind: 'line',     through, dx, dy }            the whole line through a point, dx across for dy up (dx 0: straight up)
+       { kind: 'triangle', pts: [P, Q, R] }
+       { kind: 'angle',    at, to: [Q, R] }             the square that says "right angle here"
+       { kind: 'tag',      at, text }                   words on the picture (for answers that are a name, not a shape)
+     Points are { x, y }, in grid units. Hers is dashed in --yours, the right one is solid in --good; every mark is a group
+     with data-mark="yours" | "right", and every label goes through settle(), so it keeps clear of ticks and dots. */
+
+  const EDGE = 5.8;
+  /** The part of the line through P (direction dx, dy) that lies inside the grid, as two points, or null. */
+  function clipLine(P, dx, dy) {
+    let lo = -Infinity, hi = Infinity;
+    for (const [p, d] of [[P.x, dx], [P.y, dy]]) {
+      if (!d) { if (Math.abs(p) > EDGE) return null; continue; }
+      const a = (-EDGE - p) / d, b = (EDGE - p) / d;
+      lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
+    }
+    if (!(lo < hi)) return null;
+    return [{ x: P.x + lo * dx, y: P.y + lo * dy }, { x: P.x + hi * dx, y: P.y + hi * dy }];
+  }
+  const inGrid = (p) => Math.abs(p.x) <= 6 + 1e-9 && Math.abs(p.y) <= 6 + 1e-9;
+  /** Cut the segment PQ at the edge of the grid (a mark never leaves the picture). */
+  function clipSegment(P, Q) {
+    let t0 = 0, t1 = 1;
+    for (const [p, d] of [[P.x, Q.x - P.x], [P.y, Q.y - P.y]]) {
+      if (!d) { if (Math.abs(p) > EDGE + 0.2) return null; continue; }
+      const a = (-EDGE - 0.2 - p) / d, b = (EDGE + 0.2 - p) / d;
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+    }
+    if (t0 > t1) return null;
+    return [{ x: P.x + t0 * (Q.x - P.x), y: P.y + t0 * (Q.y - P.y) }, { x: P.x + t1 * (Q.x - P.x), y: P.y + t1 * (Q.y - P.y) }];
+  }
+
+  /** Do two specs draw the same thing? Lines are the same line however they are written. For checkers and apps. */
+  function sameDraw(a, b) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    const e = (u, v) => Math.abs(u - v) < 1e-6, pe = (p, q) => e(p.x, q.x) && e(p.y, q.y);
+    switch (a.kind) {
+      case 'point': return pe(a.at, b.at);
+      case 'segment': return pe(a.from, b.from) && pe(a.to, b.to);
+      case 'line': return e(a.dx * b.dy, a.dy * b.dx) && e((b.through.x - a.through.x) * a.dy, (b.through.y - a.through.y) * a.dx);
+      case 'triangle': return a.pts.length === b.pts.length && a.pts.every((p) => b.pts.some((q) => pe(p, q)));
+      case 'angle': return pe(a.at, b.at) && a.to.every((p) => b.to.some((q) => pe(p, q)));
+      case 'tag': return a.text === b.text;
+      default: return false;
+    }
+  }
+
+  /**
+   * Draw one answer on the grid. as: 'yours' (dashed, her colour) or 'right' (solid, green).
+   * label: the word on it ("yours" and "right" by default). An answer outside the grid gets the word "off the grid" at the nearest edge.
+   */
+  function mark(grid, spec, { as = 'yours', label: text } = {}) {
+    if (!spec) return null;
+    const word = text === undefined ? (as === 'yours' ? 'yours' : 'right') : text;
+    const cls = as === 'yours' ? 'yours' : 'truth';
+    const g = draw(grid, 'g', { class: 'g-mark g-mark-' + as, 'data-mark': as });
+    const seg = (P, Q, t) => arrow(grid, P, Q, { cls, head: false, dashed: as === 'yours', text: t, parent: g });
+    const dot = (p, t) => {
+      g.remove();
+      const d = grid.point(p.x, p.y, { cls: as === 'yours' ? 'yours' : 'good', label: t, layer: 'points' });
+      d.dataset.mark = as;
+      return d;
+    };
+    // an answer wholly outside the grid is still shown: a word at the nearest edge says so
+    const off = (p) => {
+      const x = Math.min(Math.max(p.x, -5), 5), y = Math.min(Math.max(p.y, -5), 5);
+      label(grid, x, y, (word ? word + ': ' : '') + 'off the grid', { cls, parent: g, anchor: x > 0 ? 'end' : 'start' });
+      grid.settle();
+      return g;
+    };
+    switch (spec.kind) {
+      case 'point':
+        if (!inGrid(spec.at)) return off(spec.at);
+        g.remove();
+        return dot(spec.at, word);
+      case 'segment': {
+        const c = clipSegment(spec.from, spec.to);
+        if (!c) return off(spec.to);
+        if (Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y) < 1e-6) { g.remove(); return dot(c[0], word); }
+        seg(c[0], c[1], word);
+        break;
+      }
+      case 'line': {
+        const c = clipLine(spec.through, spec.dx, spec.dy);
+        if (!c) return off(spec.through);
+        arrow(grid, c[0], c[1], { cls, head: false, dashed: as === 'yours', parent: g });
+        if (word) {
+          // the word sits near the higher end of the line, a little way in from the edge
+          const [P, Q] = c[0].y > c[1].y || (c[0].y === c[1].y && c[0].x > c[1].x) ? [c[1], c[0]] : [c[0], c[1]];
+          label(grid, P.x + (Q.x - P.x) * 0.84, P.y + (Q.y - P.y) * 0.84, word, { cls, dx: 10, dy: -8, anchor: 'start', parent: g });
+        }
+        break;
+      }
+      case 'triangle': {
+        const [P, Q, R] = spec.pts;
+        for (const [a, b] of [[P, Q], [Q, R], [R, P]]) seg(a, b);
+        if (word) label(grid, (P.x + Q.x + R.x) / 3, (P.y + Q.y + R.y) / 3, word, { cls, dy: 6, parent: g });
+        break;
+      }
+      case 'angle': {
+        const sq = rightAngle(grid, spec.at, spec.to[0], spec.to[1], 20);
+        sq.setAttribute('class', 'g-right g-right-' + as);
+        g.appendChild(sq);
+        if (word) label(grid, spec.at.x, spec.at.y, word, { cls, dy: -22, parent: g });
+        break;
+      }
+      case 'tag':
+        label(grid, spec.at.x, spec.at.y, (word ? word + ': ' : '') + spec.text, { cls, parent: g });
+        break;
+      default: throw new Error('Grid.mark: unknown kind ' + spec.kind);
+    }
+    grid.settle();
+    return g;
+  }
+
+  /** Take her marks off the picture (which: 'yours' | 'right', or both when left out). */
+  function clearMarks(grid, which) {
+    grid.svg.querySelectorAll(which ? '[data-mark="' + which + '"]' : '[data-mark]').forEach((e) => e.remove());
+    grid.settle();
+  }
+
+  /**
+   * Her answer next to the right one. { yours, right, rightLabel }: no `yours` (she was right) draws the right one
+   * labelled "yours: right"; with `yours` it draws hers dashed and the right one beside it.
+   */
+  function compare(grid, { yours, right, rightLabel } = {}) {
+    clearMarks(grid);
+    if (yours) mark(grid, yours, { as: 'yours' });
+    if (right) mark(grid, right, { as: 'right', label: rightLabel !== undefined ? rightLabel : yours ? 'right' : 'yours: right' });
+  }
+
+  /* ---------- the picture while she thinks, and after ---------- */
+
+  /** Stage 3 "like the test": hide the grid while she thinks. A hidden grid cannot place labels, so draw nothing on it yet. */
+  function cover(grid) { grid.wrap.classList.add('g-covered'); }
+  /** Show a covered grid and draw on it: paint(grid) puts the given points, then her answer and the right one. */
+  function reveal(grid, paint) {
+    grid.wrap.classList.remove('g-covered');
+    grid.settle();
+    if (paint) paint(grid);
+    grid.settle();
+    try { grid.wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
+  }
+  const isCovered = (grid) => grid.wrap.classList.contains('g-covered');
+
+  /**
+   * Keep the picture at the top of the card while she answers (at most 45% of the screen, see theme.css .pic-sticky).
+   * scroll: bring it to the top now, so the picture and the first options are on screen together.
+   */
+  function sticky(grid, { scroll = false } = {}) {
+    grid.wrap.classList.add('pic-sticky');
+    const vb = grid.svg.viewBox.baseVal;
+    grid.svg.style.aspectRatio = vb.width + ' / ' + vb.height;
+    if (scroll) requestAnimationFrame(() => { if (!isCovered(grid)) window.scrollTo({ top: Math.max(0, grid.wrap.getBoundingClientRect().top + window.scrollY - 4) }); });
+  }
+
+  return { create, fmtNum, picker, arrow, label, line, stepTriangle, rightAngle, ticks, mark, clearMarks, compare, cover, reveal, isCovered, sticky, sameDraw };
 })();

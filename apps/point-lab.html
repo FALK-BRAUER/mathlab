@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Point Lab · mathlab</title>
-<link rel="stylesheet" href="../shared/theme.css?v=f48e0a48">
+<link rel="stylesheet" href="../shared/theme.css?v=bdc7646a">
 </head>
 <body>
 <main class="wrap">
@@ -18,13 +18,13 @@
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
 <script src="../shared/linear.js?v=f5fd35e2"></script>
-<script src="../shared/grid.js?v=b08afea5"></script>
-<script src="../shared/coord.js?v=d48ced8f"></script>
+<script src="../shared/grid.js?v=22f2be74"></script>
+<script src="../shared/coord.js?v=d7daf74c"></script>
 <script>
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=d48ced8f (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=d7daf74c (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -33,7 +33,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=d48ced8f.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=d7daf74c.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -59,6 +59,8 @@ MathLab.app('point-lab', {
   let cur = null;                       // the question she is on: { q }
   let rd = null;                        // the round being played (Coord's round: points, questions)
   let parts = {};                       // the drawn pieces of this round: AB, tri, tracks, sq, guide
+  let pic = null;                       // the round's grid (stage 3 keeps it hidden until she has answered)
+  let ledger = [];                      // every question asked this round: { q, yours } (yours = the drawing of her last wrong answer)
   const flash = (g) => {
     try {
       g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center';
@@ -116,17 +118,60 @@ MathLab.app('point-lab', {
     return d;
   };
   const chips = (stage, list) => div(stage, list.map(([k, p]) => '<span>' + k + ' ' + (typeof p === 'string' ? p : pt(p)) + '</span>').join(''), 'pts');
-  /** Bring the points to the top so the grid and the first options fit on a phone. */
-  const toTop = (stage) => requestAnimationFrame(() => { const t = stage.querySelector('.pts'); if (t) t.scrollIntoView({ block: 'start' }); });
+
+  /* ---------- the picture: sticky while she answers, her answer drawn on it ----------
+     Stage 1 and 2: the grid is there from the start and stays at the top of the card (Grid.sticky). A wrong answer draws
+     itself dashed as "yours"; the right one joins it when she has found it. Stage 3 is the test: the grid is hidden
+     while she thinks (Grid.cover) and appears when the round is over, with the right answer and her wrong ones on it. */
+
+  /** The round's grid. paint(grid) draws the given points; at stage 3 it waits for reveal(). */
+  function picture(stage, stg, paint) {
+    const grid = pic = Grid.create(stage, {});
+    Grid.sticky(grid, { scroll: stg < 3 });
+    if (stg === 3) Grid.cover(grid); else paint(grid);
+    return grid;
+  }
+  /** Draw every question of the round: hers (if it was wrong) dashed, the right one solid. The same drawing is shown once. */
+  function drawLedger(grid) {
+    const seen = [];
+    for (const e of ledger) {
+      if (!e.q.draw || seen.some((d) => Grid.sameDraw(d, e.q.draw))) continue;
+      seen.push(e.q.draw);
+      if (e.yours) Grid.mark(grid, e.yours, { as: 'yours' });
+      Grid.mark(grid, e.q.draw, { as: 'right', label: e.yours ? 'right' : 'yours: right' });
+    }
+  }
+  /** The round is over. At stage 3 the picture appears now. */
+  function reveal(stg, paint) {
+    if (stg === 3 && pic) Grid.reveal(pic, (g) => { paint(g); drawLedger(g); });
+  }
+  /** Her wrong answer: dashed on the picture (at stage 3 only noted: the picture is hidden). */
+  function showYours(entry, spec) {
+    entry.yours = spec;
+    if (!pic || Grid.isCovered(pic) || !spec) return;
+    Grid.clearMarks(pic, 'yours');
+    Grid.mark(pic, spec, { as: 'yours' });
+  }
+  /** She has the right answer: it joins hers on the picture. */
+  function showRight(entry, rightLabel) {
+    if (!pic || Grid.isCovered(pic) || !entry.yours) return;
+    Grid.compare(pic, { yours: entry.yours, right: entry.q.draw, rightLabel });
+  }
 
   /** Ask one of Coord's questions as a choice. done(misses) when she has the right one. */
   function ask(stage, q, done) {
     on(q);
-    choice(stage, {
+    if (pic && !Grid.isCovered(pic)) Grid.clearMarks(pic);   // a new question: the old comparison goes
+    const entry = { q, yours: null };
+    ledger.push(entry);
+    const h = choice(stage, {
       title: q.title,
-      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap, draw: o.draw })),
+      onMiss: (opt) => showYours(entry, opt.draw),
       onDone: (m) => done(m),
     });
+    // the moment she picks the right one (the engine has marked it "hit"), the right answer joins hers on the picture
+    h.box.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => { if (b.classList.contains('hit')) showRight(entry); }));
   }
 
   /** Several questions one after the other; each `after` draws what the answer showed. */
@@ -143,10 +188,13 @@ MathLab.app('point-lab', {
    */
   function tapPoint(stage, grid, q, label, done) {
     on(q);
+    Grid.clearMarks(grid);
     const why = div(stage, ' ', 'why-line');
     why.setAttribute('aria-live', 'polite');
     let misses = 0, over = false;
     const goal = { x: L.num(q.truth.x), y: L.num(q.truth.y) };
+    const entry = { q, yours: null };
+    ledger.push(entry);
     grid.onTap((p) => {
       if (over) return;
       if (p.x === goal.x && p.y === goal.y) {
@@ -158,12 +206,12 @@ MathLab.app('point-lab', {
         return;
       }
       misses++;
-      grid.point(p.x, p.y, { cls: 'bad' });
       const known = q.opts.find((o) => !o.ok && L.num(o.val.x) === p.x && L.num(o.val.y) === p.y);
+      showYours(entry, known ? known.draw : { kind: 'point', at: { x: p.x, y: p.y } });   // her tap, dashed, whatever it was
       if (known) MathLab.note('trap', { trap: known.trap });
       if (misses >= 2) {
         over = true; grid.onTap(null);
-        grid.point(goal.x, goal.y, { cls: 'good', label });
+        Grid.mark(grid, q.draw, { as: 'right', label });
         why.className = 'why-line bad';
         why.innerHTML = (known ? known.why + ' ' : '') + 'It is ' + pt(goal) + '. ' + q.opts.find((o) => o.ok).why;
         done(misses);
@@ -208,23 +256,22 @@ MathLab.app('point-lab', {
       solution: 'AB = ' + r.answer,
       explain: '<ol><li>x-step = ' + r.a + ', y-step = ' + r.b + '.</li><li>AB² = ' + r.a + '² + ' + r.b + '² = ' + r.N + '.</li><li>AB = ' + r.answer + '.</li></ol>',
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          chips(stage, [['A', A], ['B', B]]);
-          grid = Grid.create(stage, {}); toTop(stage);
-          addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
-          grid.point(A.x, A.y, { cls: 'given', label: 'A' });
-          grid.point(B.x, B.y, { cls: 'given', label: 'B' });
-          if (stg === 2) addPart('tri', Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
-        }
+        const paint = (g) => {
+          addPart('AB', Grid.arrow(g, A, B, { cls: 'seg', head: false }));
+          g.point(A.x, A.y, { cls: 'given', label: 'A' });
+          g.point(B.x, B.y, { cls: 'given', label: 'B' });
+          if (stg === 2) addPart('tri', Grid.stepTriangle(g, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
+        };
+        if (stg < 3) chips(stage, [['A', A], ['B', B]]);
+        const grid = picture(stage, stg, paint);
         // the sum goes in the bar right above the grid: next to the picture, never over an arrow
         const sum = () => grid.say('AB² = ' + r.a + '² + ' + r.b + '² = ' + r.N);
         chain(stage, [
-          { q: q.xstep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x', xText: 'x-step ' + r.a })) },
-          { q: q.ystep, after: () => { if (grid && stg === 1) { addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y', yText: 'y-step ' + r.b })); sum(); } } },
+          { q: q.xstep, after: () => stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x', xText: 'x-step ' + r.a })) },
+          { q: q.ystep, after: () => { if (stg === 1) { addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y', yText: 'y-step ' + r.b })); sum(); } } },
           { q: q.length, after: () => q.simplify && areaPicture(stage, r.len) },
           { q: q.simplify },
-        ], (m) => submit(m === 0, undefined, 'AB = ' + r.answer + '.'));
+        ], (m) => { reveal(stg, paint); submit(m === 0, undefined, 'AB = ' + r.answer + '.'); });
       },
     };
   }
@@ -241,12 +288,14 @@ MathLab.app('point-lab', {
       solution: r.answer,
       explain: 'x of M = (' + n(A.x) + ' + ' + C.br(B.x) + ') ÷ 2 = ' + n(M.x) + '. y of M = (' + n(A.y) + ' + ' + C.br(B.y) + ') ÷ 2 = ' + n(M.y) + '. So M = ' + pt(M) + '.',
       mount(stage, submit) {
-        if (stg === 3) { ask(stage, q.mid, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
-        chips(stage, [['A', A], ['B', B]]);
-        const grid = Grid.create(stage, {}); toTop(stage);
-        addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
-        grid.point(A.x, A.y, { cls: 'given', label: 'A' });
-        grid.point(B.x, B.y, { cls: 'given', label: 'B' });
+        const paint = (g) => {
+          addPart('AB', Grid.arrow(g, A, B, { cls: 'seg', head: false }));
+          g.point(A.x, A.y, { cls: 'given', label: 'A' });
+          g.point(B.x, B.y, { cls: 'given', label: 'B' });
+        };
+        if (stg < 3) chips(stage, [['A', A], ['B', B]]);
+        const grid = picture(stage, stg, paint);
+        if (stg === 3) { ask(stage, q.mid, (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); }); return; }
         const tap = (m0) => {
           div(stage, '<b>Now tap M.</b>');
           tapPoint(stage, grid, q.mid, 'M', (m) => submit(m0 + m === 0, undefined, r.answer + '.'));
@@ -275,13 +324,15 @@ MathLab.app('point-lab', {
       solution: r.answer,
       explain: q.opts.find((o) => o.ok).why,
       mount(stage, submit) {
-        if (stg === 3) { ask(stage, q, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
-        chips(stage, [[k1, p1], [k2, p2]]);
-        const grid = Grid.create(stage, {}); toTop(stage);
-        addPart('AB', r.quarter ? Grid.arrow(grid, p1, p2, { cls: 'seg', head: false }) : Grid.arrow(grid, p1, p2, { cls: stg === 1 ? 'seg' : 'ghost' }));
-        if (stg === 1) Grid.stepTriangle(grid, p1, p2);
-        grid.point(p1.x, p1.y, { cls: 'given', label: k1 });
-        grid.point(p2.x, p2.y, { cls: r.quarter ? 'given' : 'hot', label: k2 });
+        const paint = (g) => {
+          addPart('AB', r.quarter ? Grid.arrow(g, p1, p2, { cls: 'seg', head: false }) : Grid.arrow(g, p1, p2, { cls: stg === 1 ? 'seg' : 'ghost' }));
+          if (stg === 1) Grid.stepTriangle(g, p1, p2);
+          g.point(p1.x, p1.y, { cls: 'given', label: k1 });
+          g.point(p2.x, p2.y, { cls: r.quarter || stg === 3 ? 'given' : 'hot', label: k2 });
+        };
+        if (stg < 3) chips(stage, [[k1, p1], [k2, p2]]);
+        const grid = picture(stage, stg, paint);
+        if (stg === 3) { ask(stage, q, (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); }); return; }
         div(stage, '<b>Tap ' + label + '.</b>');
         tapPoint(stage, grid, q, label, (m) => {
           if (r.quarter) for (let i = 0; i < 4; i++) Grid.arrow(grid, { x: p1.x + i * r.s.x, y: p1.y + i * r.s.y }, { x: p1.x + (i + 1) * r.s.x, y: p1.y + (i + 1) * r.s.y }, { cls: 'good' });
@@ -306,20 +357,19 @@ MathLab.app('point-lab', {
       explain: 'Gradient = (y of B − y of A) ÷ (x of B − x of A) = (' + n(B.y) + ' − ' + C.br(A.y) + ') ÷ (' + n(B.x) + ' − ' + C.br(A.x) + ') = ' + n(r.dy) + ' ÷ ' + C.br(r.dx) +
         (C.isUndef(r.g) ? '. You cannot divide by 0, so it is undefined.' : ' = ' + L.qText(r.g) + '.'),
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          chips(stage, [['A', A], ['B', B]]);
-          grid = Grid.create(stage, {}); toTop(stage);
-          addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
-          grid.point(A.x, A.y, { cls: 'given', label: 'A' });
-          grid.point(B.x, B.y, { cls: 'given', label: 'B' });
-          if (stg === 2) addPart('tri', Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
-        }
+        const paint = (g) => {
+          addPart('AB', Grid.arrow(g, A, B, { cls: 'seg', head: false }));
+          g.point(A.x, A.y, { cls: 'given', label: 'A' });
+          g.point(B.x, B.y, { cls: 'given', label: 'B' });
+          if (stg === 2) addPart('tri', Grid.stepTriangle(g, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
+        };
+        if (stg < 3) chips(stage, [['A', A], ['B', B]]);
+        const grid = picture(stage, stg, paint);
         chain(stage, [
-          { q: q.xstep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x' })) },
-          { q: q.ystep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y' })) },
+          { q: q.xstep, after: () => stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x' })) },
+          { q: q.ystep, after: () => stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y' })) },
           { q: q.gradient },
-        ], (m) => submit(m === 0, undefined, 'Gradient of AB = ' + right + '.'));
+        ], (m) => { reveal(stg, paint); submit(m === 0, undefined, 'Gradient of AB = ' + right + '.'); });
       },
     };
   }
@@ -336,24 +386,25 @@ MathLab.app('point-lab', {
       solution: r.answer,
       explain: r.say,
       mount(stage, submit) {
-        let grid = null;
         const known = unknown === 'y1' ? B : A, hidden = unknown === 'y1' ? A : B;
-        if (stg < 3) {
-          grid = Grid.create(stage, {});
-          grid.point(known.x, known.y, { cls: 'given', label: unknown === 'y1' ? 'B' : 'A' });
-          guide(grid, unknown !== 'x2', unknown === 'x2' ? B.y : hidden.x);
-          Grid.label(grid, unknown === 'x2' ? 5.6 : hidden.x, unknown === 'x2' ? B.y : 5.6, (unknown === 'y1' ? 'A' : 'B') + ' is on this line', { dy: unknown === 'x2' ? -8 : 4, anchor: unknown === 'x2' ? 'end' : 'middle' });
-        }
+        const paint = (g) => {
+          g.point(known.x, known.y, { cls: 'given', label: unknown === 'y1' ? 'B' : 'A' });
+          guide(g, unknown !== 'x2', unknown === 'x2' ? B.y : hidden.x);
+          Grid.label(g, unknown === 'x2' ? 5.6 : hidden.x, unknown === 'x2' ? B.y : 5.6, (unknown === 'y1' ? 'A' : 'B') + ' is on this line', { dy: unknown === 'x2' ? -8 : 4, anchor: unknown === 'x2' ? 'end' : 'middle' });
+        };
+        const grid = picture(stage, stg, paint);
         // stage 1 picture: the known step first, the unknown one once she has worked it out
         const corner = unknown === 'y2' ? { x: B.x, y: A.y } : { x: A.x, y: B.y };
         const drawKnown = () => {
-          if (!grid || stg !== 1) return;
+          if (stg !== 1) return;
           if (unknown === 'y2') Grid.arrow(grid, A, corner, { cls: 'xstep', text: 'x-step ' + n(r.dx), side: r.dy > 0 ? -1 : 1 });
           else if (unknown === 'x2') Grid.arrow(grid, A, corner, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
           else Grid.arrow(grid, corner, B, { cls: 'xstep', text: 'x-step ' + n(r.dx), side: r.dy > 0 ? 1 : -1 });
         };
+        let unknownDrawn = false;
         const drawUnknown = () => {
-          if (!grid || stg !== 1) return;
+          if (stg !== 1 || unknownDrawn) return;   // once: drawn twice, the labels sit on each other
+          unknownDrawn = true;
           if (unknown === 'y2') Grid.arrow(grid, corner, B, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
           else if (unknown === 'x2') Grid.arrow(grid, corner, B, { cls: 'xstep', text: 'x-step ' + n(r.dx) });
           else Grid.arrow(grid, A, corner, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
@@ -361,18 +412,22 @@ MathLab.app('point-lab', {
         };
         const typeA = (m0) => {
           on(q.a);
+          Grid.clearMarks(grid);
+          const entry = { q: q.a, yours: null };
+          ledger.push(entry);
           let misses = 0;
           fields(stage, {
             fields: [{ key: 'a', label: 'k =' }],
             onSubmit({ a }) {
               const v = L.parseNumber(a);
               if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['a'] };
-              if (L.eq(v, q.a.truth)) { setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
+              if (L.eq(v, q.a.truth)) { showRight(entry); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
               if (t) MathLab.note('trap', { trap: t.trap });
+              showYours(entry, t ? t.draw : q.a.drawOf(v));   // a trap, or any number she typed: its point, dashed
               if (misses >= 2) {
-                drawUnknown();
+                drawUnknown(); showRight(entry); reveal(stg, paint);
                 // the answer and the worked line appear once each, in the feedback card: "The answer is" and "How it works"
                 setTimeout(() => submit(false, undefined, t ? t.why : ''), 0);
                 return { ok: false, lock: true, why: 'Not quite. The answer is below.', wrong: ['a'] };
@@ -404,10 +459,7 @@ MathLab.app('point-lab', {
       solution: r.answer,
       explain: 'AB² = ' + s.AB + ', BC² = ' + s.BC + ', CA² = ' + s.CA + '. ' + q.kind.opts.find((o) => o.ok).why,
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          chips(stage, [['A', A], ['B', B], ['C', Cc]]);
-          grid = Grid.create(stage, {}); toTop(stage);
+        const paint = (grid) => {
           for (const [P, Q] of [[A, B], [B, Cc], [Cc, A]]) Grid.arrow(grid, P, Q, { cls: 'seg', head: false });
           if (stg === 1) {
             // each side's square sits just outside the triangle, away from the middle of it
@@ -424,13 +476,15 @@ MathLab.app('point-lab', {
           grid.point(A.x, A.y, { cls: 'given', label: 'A' });
           grid.point(B.x, B.y, { cls: 'given', label: 'B' });
           grid.point(Cc.x, Cc.y, { cls: 'given', label: 'C' });
-        }
+        };
+        if (stg < 3) chips(stage, [['A', A], ['B', B], ['C', Cc]]);
+        const grid = picture(stage, stg, paint);
         const mark = () => {
-          if (!grid || !t.right) return;
+          if (stg === 3 || !t.right) return;
           const V = { A, B, C: Cc }, at = V[t.rightAt], others = ['A', 'B', 'C'].filter((k) => k !== t.rightAt).map((k) => V[k]);
           Grid.rightAngle(grid, at, others[0], others[1]);
         };
-        chain(stage, [{ q: q.kind }, { q: q.corner, after: mark }], (m) => submit(m === 0, undefined, r.answer + '.'));
+        chain(stage, [{ q: q.kind }, { q: q.corner, after: mark }], (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); });
       },
     };
   }
@@ -449,7 +503,7 @@ MathLab.app('point-lab', {
   };
 
   function mistake() {
-    parts = {}; cur = null;
+    parts = {}; cur = null; pic = null; ledger = [];
     const r = C.mistakeRound();
     const bad = r.lines.find((l) => !C.lineRight(l));
     return {
@@ -477,7 +531,7 @@ MathLab.app('point-lab', {
 
   /** A round at this level's stage (the Daily Mix asks for plain); the shared rule counts it towards the next stage. */
   const level = ([name, fn]) => S.level(name, (stg) => {
-    cur = null; parts = {}; rd = null;
+    cur = null; parts = {}; rd = null; pic = null; ledger = [];
     const round = fn(stg);
     round.stuck = stuckNow;
     return round;
