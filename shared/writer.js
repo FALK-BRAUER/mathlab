@@ -453,7 +453,20 @@ const Writer = (() => {
     }
   }
 
-  const ROUNDS = { read: readRound, form: formRound, intercepts: interceptRound, point: pointRound, two: twoRound, graph: graphRound, through: throughRound, story: storyRound };
+  /**
+   * Plain text to what the kid reads: every a/b becomes a stacked fraction. "−1/3x" reads as
+   * −1/(3x); stacked, the x is plainly outside the fraction. Skips markup already in the text.
+   */
+  const disp = (s) => String(s).replace(/<[^>]*>|(\d+)\/(\d+)/g, (m, a, b) => (a === undefined ? m : L.fracHTML(a, b)));
+  /** The keys a round shows as words. `text` stays plain: the checker reads equations back from it. */
+  const SHOWN = new Set(['why', 'title', 'answer', 'statement', 'work', 'explain']);
+  const dispDeep = (v, key) => (typeof v === 'string' ? (SHOWN.has(key) ? disp(v) : v)
+    : Array.isArray(v) ? v.map((x) => dispDeep(x, key))
+      : v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dispDeep(x, k)])) : v);
 
-  return { ROUNDS, mistakeRound, lineRight, mcText, mcHTML, genText, general, term, STORIES };
+  const RAW = { read: readRound, form: formRound, intercepts: interceptRound, point: pointRound, two: twoRound, graph: graphRound, through: throughRound, story: storyRound };
+  const ROUNDS = Object.fromEntries(Object.entries(RAW).map(([k, make]) => [k, (...a) => dispDeep(make(...a))]));
+
+  return { ROUNDS, mistakeRound: () => dispDeep(mistakeRound()), lineRight, mcText, mcHTML, genText, general, term, disp, STORIES };
 })();
