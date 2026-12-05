@@ -4,14 +4,16 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=e98c869a (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=d48ced8f (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
  *   1 Step by step   she finds each step, and the picture grows with her answers
  *   2 Less help      plain arrows, no numbers on them
  *   3 Like the test  no grid at all
- * Five first-try rights move a level up a stage; a miss moves it back one round.
+ * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
+ * Stuck? gives three rungs for the question she is on: where to look (a part of the card
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=d48ced8f.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -20,23 +22,69 @@ MathLab.app('point-lab', {
   blurb: 'Distance, midpoint and gradient between two points.',
 
   build() {
-  const { pick, choice, fields, store } = MathLab;
+  const { pick, choice, fields } = MathLab;
   const L = Linear, C = Coord;
   const { n, pt } = C;
 
-  /* ---------- stages: how much help a level still gives ---------- */
+  /* ---------- stages: how much help a level still gives ----------
+     The shared rule (MathLab.stages) counts clean rights, draws the pips and pins ?stage=N. */
 
-  const KEY = 'point-lab-stages';
-  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
-  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
-  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
-  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
-  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
-  function record(lv, first) {
-    const all = store.read(KEY);
-    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
-    store.write(KEY, all);
+  const S = MathLab.stages('point-lab');
+
+  /* ---------- Stuck?: the rungs of the question she is on ----------
+     Coord gives every question three rungs { look, say }. `look` names a part of the card; the engine
+     lights what this returns. A part that is not drawn yet falls back to the next best one, so a rung
+     never lights nothing. The engine starts a new ladder by itself when the question (the key) changes. */
+
+  let cur = null;                       // the question she is on: { q }
+  let rd = null;                        // the round being played (Coord's round: points, questions)
+  let parts = {};                       // the drawn pieces of this round: AB, tri, tracks, sq, guide
+  const flash = (g) => {
+    try {
+      g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center';
+      g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.45, transform: 'scale(1.35)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 700, iterations: 3 });
+    } catch { /* old browsers: the words are enough */ }
+  };
+  const addPart = (k, v) => { parts[k] = (parts[k] || []).concat(v instanceof Element ? [v] : Object.values(v)); };
+  function lightUp(look, card) {
+    const grid = card.querySelector('.grid-wrap');
+    const svgPart = (parts[look] || []).filter((g) => g && g.isConnected);
+    if (svgPart.length) { svgPart.forEach(flash); return []; }
+    if (look === 'options') { const boxes = card.querySelectorAll('.predict'); const o = boxes.length ? [...boxes[boxes.length - 1].querySelectorAll('.option')] : []; if (o.length) return o; }
+    if (look === 'work') { const o = [...card.querySelectorAll('.work-line')]; if (o.length) return o; }
+    if (grid && ['grid', 'AB', 'tri', 'tracks', 'sq', 'guide'].includes(look)) return [grid];
+    const qn = card.querySelector('.question');
+    if (qn && qn.textContent.trim()) return [qn];
+    return [card.querySelector('.pts') || card.querySelector('.prompt')].filter(Boolean);
   }
+  /** The right answer as plain text, for the checker that reads data-ans: rungs 1 and 2 must not say it. */
+  const answerOf = (q) => {
+    if (q.kind === 'typed') return n(q.truth);
+    if (q.kind === 'gradient') return C.isUndef(q.truth) ? 'undefined' : L.qText(q.truth);
+    const ok = q.opts.find((o) => o.ok);
+    return ok ? ok.text : '';
+  };
+  /** Numbers she can already see for this question: the given points, the titles so far, her earlier answers. A rung may quote them. */
+  const seenNumbers = (r, q) => {
+    const toks = (t) => String(t).replace(/<[^>]*>/g, ' ').replace(/[−–]/g, '-').match(/-?\d+(?:\/\d+)?/g) || [];
+    const out = new Set(toks(r.statement || ''));
+    for (const p of (r.given ? Object.values(r.given) : [r.A, r.B, r.C])) if (p) { out.add(String(p.x)); out.add(String(p.y)); }
+    const i = r.qs.indexOf(q);
+    r.qs.slice(0, i + 1).forEach((x) => toks(x.title).forEach((t) => out.add(t)));
+    r.qs.slice(0, i).forEach((x) => toks(answerOf(x)).forEach((t) => out.add(t)));
+    for (const t of [...out]) if (t.includes('/')) t.split('/').forEach((u) => out.add(u));
+    for (const t of [...out]) if (t.startsWith('-')) out.add(t.slice(1));
+    return out;
+  };
+  const stuckNow = () => {
+    const q = cur && cur.q;
+    if (!q || !q.rungs) return { key: null, rungs: [] };
+    // an answer that is already on screen as one of her numbers may be said in rungs 1 and 2: leave it off the list
+    const a = answerOf(q), shown = rd && seenNumbers(rd, q).has(a.replace(/[−–]/g, '-'));
+    return { key: q.id, rungs: q.rungs.map((g) => ({ say: g.say, pulse: (card) => lightUp(g.look, card) })), ans: shown ? [] : [a] };
+  };
+  /** The step she is answering now. */
+  const on = (q) => { cur = { q }; };
 
   /* ---------- small builders ---------- */
 
@@ -48,12 +96,12 @@ MathLab.app('point-lab', {
     return d;
   };
   const chips = (stage, list) => div(stage, list.map(([k, p]) => '<span>' + k + ' ' + (typeof p === 'string' ? p : pt(p)) + '</span>').join(''), 'pts');
-  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
   /** Bring the points to the top so the grid and the first options fit on a phone. */
   const toTop = (stage) => requestAnimationFrame(() => { const t = stage.querySelector('.pts'); if (t) t.scrollIntoView({ block: 'start' }); });
 
   /** Ask one of Coord's questions as a choice. done(misses) when she has the right one. */
   function ask(stage, q, done) {
+    on(q);
     choice(stage, {
       title: q.title,
       options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
@@ -74,6 +122,7 @@ MathLab.app('point-lab', {
    * Two misses and the right point is shown: a wrong answer always shows the right one.
    */
   function tapPoint(stage, grid, q, label, done) {
+    on(q);
     const why = div(stage, ' ', 'why-line');
     why.setAttribute('aria-live', 'polite');
     let misses = 0, over = false;
@@ -106,7 +155,11 @@ MathLab.app('point-lab', {
   }
 
   /** A whole-line helper for "B is somewhere on this line". */
-  const guide = (grid, vertical, at) => Grid.arrow(grid, vertical ? { x: at, y: -6 } : { x: -6, y: at }, vertical ? { x: at, y: 6 } : { x: 6, y: at }, { cls: 'ghost', head: false });
+  const guide = (grid, vertical, at) => {
+    const g = Grid.arrow(grid, vertical ? { x: at, y: -6 } : { x: -6, y: at }, vertical ? { x: at, y: 6 } : { x: 6, y: at }, { cls: 'ghost', head: false });
+    addPart('guide', g);
+    return g;
+  };
 
   /** √68: a square of area 68 made of 4 squares of area 17, so its side is 2√17. */
   function areaPicture(stage, len) {
@@ -118,37 +171,37 @@ MathLab.app('point-lab', {
       cells += '<rect x="' + (10 + j * c) + '" y="' + (10 + i * c) + '" width="' + c + '" height="' + c + '"></rect>' +
         '<text x="' + (10 + j * c + c / 2) + '" y="' + (10 + i * c + c / 2 + 5) + '" text-anchor="middle">' + len.r + '</text>';
     }
-    div(stage, '<svg class="sq-pic" viewBox="0 0 200 200" role="img" aria-label="a square of area ' + N + ' cut into ' + (k * k) + ' squares of area ' + len.r + '">' + cells + '</svg>' +
+    const pic = div(stage, '<svg class="sq-pic" viewBox="0 0 200 200" role="img" aria-label="a square of area ' + N + ' cut into ' + (k * k) + ' squares of area ' + len.r + '">' + cells + '</svg>' +
       '<p class="why-line">A square of area ' + N + ' is ' + (k * k) + ' squares of area ' + len.r + '. Each small side is √' + len.r + '. So the big side is ' + k + ' × √' + len.r + ' = ' + C.surdText(len) + '.</p>');
+    addPart('sq', pic.querySelector('svg'));
   }
 
   /* ---------- ① Length of AB ---------- */
 
   function distance(stg) {
-    const r = C.ROUNDS.distance(stg);
+    const r = rd = C.ROUNDS.distance(stg);
     const { A, B } = r;
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     return {
-      prompt: stageChip(stg) + 'Find the length of AB in surd form. (Surd form: keep the √ in.)',
+      prompt: 'Find the length of AB in surd form. (Surd form: keep the √ in.)',
       question: stg === 3 ? 'A' + pt(A) + ' and B' + pt(B) + '.' : '',
       solution: 'AB = ' + r.answer,
-      hint: 'Draw the step triangle. x-step across, y-step up or down. Then Pythagoras: AB² = x-step² + y-step².',
       explain: '<ol><li>x-step = ' + r.a + ', y-step = ' + r.b + '.</li><li>AB² = ' + r.a + '² + ' + r.b + '² = ' + r.N + '.</li><li>AB = ' + r.answer + '.</li></ol>',
       mount(stage, submit) {
         let grid = null;
         if (stg < 3) {
           chips(stage, [['A', A], ['B', B]]);
           grid = Grid.create(stage, {}); toTop(stage);
-          Grid.arrow(grid, A, B, { cls: 'seg', head: false });
+          addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
           grid.point(A.x, A.y, { cls: 'given', label: 'A' });
           grid.point(B.x, B.y, { cls: 'given', label: 'B' });
-          if (stg === 2) Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' });
+          if (stg === 2) addPart('tri', Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
         }
         // the sum goes in the bar right above the grid: next to the picture, never over an arrow
         const sum = () => grid.say('AB² = ' + r.a + '² + ' + r.b + '² = ' + r.N);
         chain(stage, [
-          { q: q.xstep, after: () => grid && stg === 1 && Grid.stepTriangle(grid, A, B, { only: 'x', xText: 'x-step ' + r.a }) },
-          { q: q.ystep, after: () => { if (grid && stg === 1) { Grid.stepTriangle(grid, A, B, { only: 'y', yText: 'y-step ' + r.b }); sum(); } } },
+          { q: q.xstep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x', xText: 'x-step ' + r.a })) },
+          { q: q.ystep, after: () => { if (grid && stg === 1) { addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y', yText: 'y-step ' + r.b })); sum(); } } },
           { q: q.length, after: () => q.simplify && areaPicture(stage, r.len) },
           { q: q.simplify },
         ], (m) => submit(m === 0, undefined, 'AB = ' + r.answer + '.'));
@@ -159,20 +212,19 @@ MathLab.app('point-lab', {
   /* ---------- ② Midpoint ---------- */
 
   function middle(stg) {
-    const r = C.ROUNDS.middle(stg);
+    const r = rd = C.ROUNDS.middle(stg);
     const { A, B, M } = r;
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     return {
-      prompt: stageChip(stg) + (stg === 3 ? 'Find the midpoint M of AB.' : 'Find the midpoint M of AB. (Midpoint: exactly halfway.)'),
+      prompt: (stg === 3 ? 'Find the midpoint M of AB.' : 'Find the midpoint M of AB. (Midpoint: exactly halfway.)'),
       question: stg === 3 ? 'A' + pt(A) + ' and B' + pt(B) + '.' : '',
       solution: r.answer,
-      hint: 'Halfway in x: add the two x values and halve. Then the same for y.',
       explain: 'x of M = (' + n(A.x) + ' + ' + C.br(B.x) + ') ÷ 2 = ' + n(M.x) + '. y of M = (' + n(A.y) + ' + ' + C.br(B.y) + ') ÷ 2 = ' + n(M.y) + '. So M = ' + pt(M) + '.',
       mount(stage, submit) {
         if (stg === 3) { ask(stage, q.mid, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
         chips(stage, [['A', A], ['B', B]]);
         const grid = Grid.create(stage, {}); toTop(stage);
-        Grid.arrow(grid, A, B, { cls: 'seg', head: false });
+        addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
         grid.point(A.x, A.y, { cls: 'given', label: 'A' });
         grid.point(B.x, B.y, { cls: 'given', label: 'B' });
         const tap = (m0) => {
@@ -182,8 +234,8 @@ MathLab.app('point-lab', {
         if (stg === 2) { tap(0); return; }
         // stage 1: the x-track first, then the y-track; M is where the two lines cross
         chain(stage, [
-          { q: q.midx, after: () => { Grid.arrow(grid, { x: M.x, y: -6 }, { x: M.x, y: 6 }, { cls: 'xstep', head: false, dashed: true }); Grid.label(grid, M.x, -6, 'x = ' + n(M.x), { cls: 'x', dy: -8 }); } },
-          { q: q.midy, after: () => { Grid.arrow(grid, { x: -6, y: M.y }, { x: 6, y: M.y }, { cls: 'ystep', head: false, dashed: true }); Grid.label(grid, -6, M.y, 'y = ' + n(M.y), { cls: 'y', dx: 6, dy: -8, anchor: 'start' }); } },
+          { q: q.midx, after: () => { addPart('tracks', Grid.arrow(grid, { x: M.x, y: -6 }, { x: M.x, y: 6 }, { cls: 'xstep', head: false, dashed: true })); Grid.label(grid, M.x, -6, 'x = ' + n(M.x), { cls: 'x', dy: -8 }); } },
+          { q: q.midy, after: () => { addPart('tracks', Grid.arrow(grid, { x: -6, y: M.y }, { x: 6, y: M.y }, { cls: 'ystep', head: false, dashed: true })); Grid.label(grid, -6, M.y, 'y = ' + n(M.y), { cls: 'y', dx: 6, dy: -8, anchor: 'start' }); } },
         ], tap);
       },
     };
@@ -192,23 +244,21 @@ MathLab.app('point-lab', {
   /* ---------- ③ Midpoint backwards ---------- */
 
   function steps(stg) {
-    const r = C.ROUNDS.steps(stg);
+    const r = rd = C.ROUNDS.steps(stg);
     const q = r.qs[0];
     const [k1, k2] = r.quarter ? ['A', 'E'] : ['P', 'M'];
     const p1 = r.quarter ? r.given.A : r.given.P, p2 = r.quarter ? r.given.E : r.given.M;
     const label = r.quarter ? 'B' : 'Q';
     return {
-      prompt: stageChip(stg) + (r.quarter ? 'AE is cut into 4 equal parts. Find the first cut after A.' : 'M is the midpoint of PQ. Find Q.'),
+      prompt: (r.quarter ? 'AE is cut into 4 equal parts. Find the first cut after A.' : 'M is the midpoint of PQ. Find Q.'),
       question: stg === 3 ? k1 + pt(p1) + ' and ' + k2 + pt(p2) + '.' : '',
       solution: r.answer,
-      hint: r.quarter ? 'Find the steps from A to E. Take a quarter of each. Go that far from A.' : 'P to M is half the trip. Take the same steps again from M.',
       explain: q.opts.find((o) => o.ok).why,
       mount(stage, submit) {
         if (stg === 3) { ask(stage, q, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
         chips(stage, [[k1, p1], [k2, p2]]);
         const grid = Grid.create(stage, {}); toTop(stage);
-        if (r.quarter) Grid.arrow(grid, p1, p2, { cls: 'seg', head: false });
-        else Grid.arrow(grid, p1, p2, { cls: stg === 1 ? 'seg' : 'ghost' });
+        addPart('AB', r.quarter ? Grid.arrow(grid, p1, p2, { cls: 'seg', head: false }) : Grid.arrow(grid, p1, p2, { cls: stg === 1 ? 'seg' : 'ghost' }));
         if (stg === 1) Grid.stepTriangle(grid, p1, p2);
         grid.point(p1.x, p1.y, { cls: 'given', label: k1 });
         grid.point(p2.x, p2.y, { cls: r.quarter ? 'given' : 'hot', label: k2 });
@@ -225,15 +275,14 @@ MathLab.app('point-lab', {
   /* ---------- ④ Gradient ---------- */
 
   function steep(stg) {
-    const r = C.ROUNDS.steep(stg);
+    const r = rd = C.ROUNDS.steep(stg);
     const { A, B } = r;
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const right = C.gradientHTML(r.g);
     return {
-      prompt: stageChip(stg) + 'Find the gradient of AB. (Gradient: how steep the line is.)',
+      prompt: 'Find the gradient of AB. (Gradient: how steep the line is.)',
       question: stg === 3 ? 'A' + pt(A) + ' and B' + pt(B) + '.' : '',
       solution: right,
-      hint: 'Gradient = y-step ÷ x-step. Going left or down makes a step negative.',
       explain: 'Gradient = (y of B − y of A) ÷ (x of B − x of A) = (' + n(B.y) + ' − ' + C.br(A.y) + ') ÷ (' + n(B.x) + ' − ' + C.br(A.x) + ') = ' + n(r.dy) + ' ÷ ' + C.br(r.dx) +
         (C.isUndef(r.g) ? '. You cannot divide by 0, so it is undefined.' : ' = ' + L.qText(r.g) + '.'),
       mount(stage, submit) {
@@ -241,14 +290,14 @@ MathLab.app('point-lab', {
         if (stg < 3) {
           chips(stage, [['A', A], ['B', B]]);
           grid = Grid.create(stage, {}); toTop(stage);
-          Grid.arrow(grid, A, B, { cls: 'seg', head: false });
+          addPart('AB', Grid.arrow(grid, A, B, { cls: 'seg', head: false }));
           grid.point(A.x, A.y, { cls: 'given', label: 'A' });
           grid.point(B.x, B.y, { cls: 'given', label: 'B' });
-          if (stg === 2) Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' });
+          if (stg === 2) addPart('tri', Grid.stepTriangle(grid, A, B, { colour: false, xText: 'x-step', yText: 'y-step' }));
         }
         chain(stage, [
-          { q: q.xstep, after: () => grid && stg === 1 && Grid.stepTriangle(grid, A, B, { only: 'x' }) },
-          { q: q.ystep, after: () => grid && stg === 1 && Grid.stepTriangle(grid, A, B, { only: 'y' }) },
+          { q: q.xstep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'x' })) },
+          { q: q.ystep, after: () => grid && stg === 1 && addPart('tri', Grid.stepTriangle(grid, A, B, { only: 'y' })) },
           { q: q.gradient },
         ], (m) => submit(m === 0, undefined, 'Gradient of AB = ' + right + '.'));
       },
@@ -258,14 +307,13 @@ MathLab.app('point-lab', {
   /* ---------- ⑤ Find a ---------- */
 
   function findA(stg) {
-    const r = C.ROUNDS.find(stg);
+    const r = rd = C.ROUNDS.find(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const { A, B, unknown } = r;
     return {
-      prompt: stageChip(stg) + 'k is the missing number. Use the gradient to find it.',
+      prompt: 'k is the missing number. Use the gradient to find it.',
       question: r.statement,
       solution: r.answer,
-      hint: 'Gradient = y-step ÷ x-step. Find the step you do not know. Then add it to the point you know.',
       explain: r.say,
       mount(stage, submit) {
         let grid = null;
@@ -292,6 +340,7 @@ MathLab.app('point-lab', {
           grid.point(hidden.x, hidden.y, { cls: 'hot', label: unknown === 'y1' ? 'A' : 'B' });
         };
         const typeA = (m0) => {
+          on(q.a);
           let misses = 0;
           fields(stage, {
             fields: [{ key: 'a', label: 'k =' }],
@@ -325,15 +374,14 @@ MathLab.app('point-lab', {
   /* ---------- ⑥ Classify the triangle ---------- */
 
   function triangle(stg) {
-    const r = C.ROUNDS.triangle(stg);
+    const r = rd = C.ROUNDS.triangle(stg);
     const { A, B, C: Cc, t } = r;
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const s = t.sides;
     return {
-      prompt: stageChip(stg) + 'Classify triangle ABC. (Classify: say what kind it is.)',
+      prompt: 'Classify triangle ABC. (Classify: say what kind it is.)',
       question: stg === 3 ? 'A' + pt(A) + ', B' + pt(B) + ', C' + pt(Cc) + '.' : '',
       solution: r.answer,
-      hint: 'Find AB², BC² and CA². Equal squares mean equal sides. If the biggest square = the other two added, there is a right angle. (It can never be equilateral: three corners on grid points cannot make one.)',
       explain: 'AB² = ' + s.AB + ', BC² = ' + s.BC + ', CA² = ' + s.CA + '. ' + q.kind.opts.find((o) => o.ok).why,
       mount(stage, submit) {
         let grid = null;
@@ -347,7 +395,7 @@ MathLab.app('point-lab', {
             const mid = (P, Q, txt) => {
               const m = { x: (P.x + Q.x) / 2, y: (P.y + Q.y) / 2 };
               const d = Math.hypot(m.x - G.x, m.y - G.y) || 1;
-              Grid.label(grid, m.x + (m.x - G.x) / d * 0.9, m.y + (m.y - G.y) / d * 0.9, txt, { dy: 6 });
+              addPart('sq', Grid.label(grid, m.x + (m.x - G.x) / d * 0.9, m.y + (m.y - G.y) / d * 0.9, txt, { dy: 6 }));
             };
             mid(A, B, 'AB² = ' + s.AB); mid(B, Cc, 'BC² = ' + s.BC); mid(Cc, A, 'CA² = ' + s.CA);
             const pairs = [['AB', A, B], ['BC', B, Cc], ['CA', Cc, A]];
@@ -381,13 +429,14 @@ MathLab.app('point-lab', {
   };
 
   function mistake() {
+    parts = {}; cur = null;
     const r = C.mistakeRound();
     const bad = r.lines.find((l) => !C.lineRight(l));
     return {
       prompt: 'Someone solved this. One line is wrong. Tap it.',
       question: r.title,
       solution: bad.text,
-      hint: 'Check each line on its own. Does it follow from the line before?',
+      stuck: r.rungs.map((g) => ({ say: g.say, pulse: (card) => lightUp(g.look, card) })),
       mount(stage, submit) {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
@@ -406,27 +455,21 @@ MathLab.app('point-lab', {
     ['④ Gradient', steep], ['⑤ Find k', findA], ['⑥ Classify the triangle', triangle],
   ];
 
-  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
-  const level = ([name, fn]) => ({
-    name,
-    make(opts = {}) {
-      const stg = opts.plain ? 3 : stageOf(name);
-      const round = fn(stg);
-      const mount = round.mount;
-      round.mount = (stage, submit) => mount(stage, (ok, pts, why) => {
-        if (!opts.plain) record(name, ok);
-        // after a miss the shell already says "The answer is …": the reason was named at the option
-        submit(ok, pts, ok ? why : '');
-      });
-      return round;
-    },
-  });
+  /** A round at this level's stage (the Daily Mix asks for plain); the shared rule counts it towards the next stage. */
+  const level = ([name, fn]) => S.level(name, (stg) => {
+    cur = null; parts = {}; rd = null;
+    const round = fn(stg);
+    round.stuck = stuckNow;
+    return round;
+  }, { onSubmit: (ok, why) => (ok ? why : '') });
+  const LV = LEVELS.map(level);
+  const mistakeLevel = { name: '🔍 Find the mistake', make: mistake };
 
   return [
-    ...LEVELS.map(level),
-    { name: '🔍 Find the mistake', make: mistake },
+    ...LV,
+    mistakeLevel,
     // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
-    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistakeLevel.make(opts) : pick(LV).make(opts)) },
   ];
   },
 });
