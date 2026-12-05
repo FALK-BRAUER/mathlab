@@ -219,6 +219,18 @@ for (let i = 0; i < N * 3; i++) {
   trapsSeen.add('mistake:' + m.err);
 }
 
+/* The prompt: stage 3 is the test, so it must not name the method. Stage 2 may say where the trouble is, not what to do. */
+const METHOD = /undo|first|then|next|multiply|divide|factor|both sides|square root|last step|collect|on its own|one side/i;
+for (let level = 1; level <= 4; level++) {
+  const p3 = S.prompt(level, 3);
+  ok(!METHOD.test(p3), 'prompt', `stage 3 level ${level} names the method: "${p3}"`);
+  ok(/^Make x the subject of the formula\.$/.test(p3), 'prompt', `stage 3 level ${level} says more than the task: "${p3}"`);
+  ok(!/both sides|factor|multiply|undo/i.test(S.prompt(level, 2)), 'prompt', `stage 2 level ${level} gives the method: "${S.prompt(level, 2)}"`);
+  ok(S.prompt(level, 1) !== p3, 'prompt', `stage 1 level ${level} teaches nothing`);
+}
+// the app must take its prompt from here, not keep a text of its own
+ok(/S\.prompt\(level, stg\)/.test(readFileSync(join(here, '..', 'apps', 'make-subject.html'), 'utf8')), 'prompt', 'the app does not use Subject.prompt');
+
 const EXPECTED = [
   'same-op', 'wrong-kind', 'wrong-order', 'one-term', 'one-term:÷', 'one-term:×', 'one-term:√', 'lost-pm',
   'times-top', 'added', 'like-x-over-a', 'upside-down', 'subtracted', 'lost-square', 'halved-square', 'root-top-only',

@@ -4494,12 +4494,21 @@ MathLab.app('make-subject', {
     });
   }
   /** Questions one after the other; `after` draws what the answer showed. */
-  function chain(host, steps, done, misses = 0) {
-    if (!steps.length) { done(misses); return; }
+  function chain(host, steps, done, misses = 0, missed = null) {
+    if (!steps.length) { done(misses, missed); return; }
     const [first, ...rest] = steps;
-    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + m); };
+    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + m, missed || (m ? first.q : null)); };
     if (first.typed) { typeAnswer(host, first.r, first.q, next); return; }
     ask(host, first.q, next, first.mark);
+  }
+
+  /** Names the question she missed, then what the right move was (WRITING.md 7). */
+  function missedSay(q) {
+    const right = q.opts.find((o) => o.ok).text;
+    if (q.kind === 'op') return 'Undo step ' + (q.at + 1) + ' went wrong. It was ' + right + '.';
+    if (q.kind === 'line') return 'The line after line ' + (q.at + 1) + ' went wrong. It was ' + right + '.';
+    if (q.kind === 'restrict') return 'The value y can never be went wrong. It was ' + right + '.';
+    return 'The final answer went wrong.';
   }
 
   /** Stage 3: she types the answer. Any way of writing it counts; a wrong one meets a case that breaks it. */
@@ -4556,12 +4565,6 @@ MathLab.app('make-subject', {
 
   /* ---------- the levels ---------- */
 
-  const PROMPT = {
-    1: 'Make x the subject of the formula: get x on its own. Undo the last step done to x first.',
-    2: 'Make x the subject of the formula. Get the square on its own first, then square root.',
-    3: 'Make x the subject of the formula. x is on the bottom: multiply both sides by the bottom first.',
-    4: 'Make x the subject of the formula. x is in two places: get both x terms on one side, then factor x out.',
-  };
   const HINT = {
     1: 'Read the chain: what was done to x LAST? Undo that first: + ↔ −, × ↔ ÷.',
     2: 'Undo everything around the square first. Then √ both sides. Is x > 0 given? If not, ±.',
@@ -4575,12 +4578,12 @@ MathLab.app('make-subject', {
       const restrict = r.qs.find((q) => q.id === 'restrict');
       const said = r.answer + (restrict ? ', ' + restrict.opts.find((o) => o.ok).text : '');
       return {
-        prompt: stageChip(stg) + PROMPT[level],
+        prompt: stageChip(stg) + S.prompt(level, stg),
         question: hot(r.formula, level === 4 && stg === 1) + (r.given ? ', ' + r.given : ''),
         solution: said,
         hint: HINT[level],
         mount(stage, submit) {
-          const done = (m) => submit(m === 0, undefined, said + '.');
+          const done = (m, q) => submit(m === 0, undefined, m === 0 ? said + '.' : missedSay(q));
           const mark = (t) => hot(t, level === 4 && stg === 1);
           if (stg === 3) {
             chain(stage, r.qs.map((q) => (q.typed ? { q, typed: true, r } : { q })), done);
@@ -4595,6 +4598,7 @@ MathLab.app('make-subject', {
                 q,
                 after: () => {
                   if (stg === 1) pic.add(q.at);
+                  else for (let i = 0; i < r.back.length; i++) pic.add(i);   // stage 2: the rest of the Undo row is shown
                   if (q.at < r.lines.length - 1) write(r.lines[q.at], stg === 1 ? 'Undo ' + r.fwd[r.fwd.length - 1 - q.at] + ' with ' + r.back[q.at] + ' on both sides.' : '');
                 },
               };
@@ -4655,7 +4659,7 @@ MathLab.app('make-subject', {
       const mount = round.mount;
       round.mount = (stage, submit) => mount(stage, (ok, pts, said) => {
         if (!opts.plain) record(name, ok);
-        submit(ok, pts, ok ? said : '');
+        submit(ok, pts, said);
       });
       return round;
     },

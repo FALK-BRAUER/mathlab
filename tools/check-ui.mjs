@@ -141,7 +141,7 @@ function playLevel(levelIndex, rounds, keepLast) {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0 };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0 };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
       // before any answer, "Next" must not be on screen — or she can skip the question
@@ -153,6 +153,9 @@ function playLevel(levelIndex, rounds, keepLast) {
           finished = true;
           // layout checks on the finished state, where the most is on screen
           if (document.documentElement.scrollWidth > window.innerWidth + 1) out.wide.push(document.documentElement.scrollWidth);
+          // a drawn undo chain ends complete: as many undo steps as build steps (Make it the subject)
+          const fwd = document.querySelector('.chain .c-fwd'), back = document.querySelector('.chain .c-back');
+          if (fwd && back && back.querySelectorAll('.c-op').length !== fwd.querySelectorAll('.c-op').length) out.short++;
           for (const b of document.querySelectorAll('#game button, #game input')) {
             if (!visible(b)) continue;
             const h = b.getBoundingClientRect().height;
@@ -228,11 +231,12 @@ for (const f of files) {
     }
     const errs = errors.slice(before);
     const small = [...new Set(res.small)];
-    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early;
+    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
       (res.stuck ? `  STUCK ${res.stuck}` : '') +
       (res.early ? `  NEXT-BEFORE-ANSWER ${res.early}` : '') +
+      (res.short ? `  UNDO-ROW-SHORT ${res.short}` : '') +
       (res.wide.length ? `  WIDE ${Math.max(...res.wide)}px` : '') +
       (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : ''));
     for (const e of [...new Set(errs)].slice(0, 5)) console.log('     ' + String(e).split('\n').slice(0, 3).join(' / '));
