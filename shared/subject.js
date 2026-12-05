@@ -259,14 +259,14 @@ const Subject = (() => {
 
     const qs = stage === 1 ? [...opQs, ansQ] : stage === 2 ? [opQs[0], ansQ] : [{ ...ansQ, typed: true }];
     const letters = [res, ...ops.filter((o) => o.k && o.k.v === null).map((o) => o.k.t)];
-    return {
+    return decorate({
       level, stage, type: 'chain', subj, res, formula, given: pos ? subj + ' > 0' : '', pos, pm,
       ops, fwd: ops.map((o) => opLabel(o)), back: right.steps.map((s) => opLabel(s.u, pm)),
       lines: right.steps.map((s) => line(s.L, build(s.rest, subj))),
       answer, rhs: right.L.t, qs, letters,
       sample: () => sampleChain(ops, pos, res),
       keys: [...letters, ...(level === 2 ? ['√', '²', ...(pm ? ['±'] : [])] : [])],
-    };
+    });
   }
   /** A case built backwards: x and the letters first, then the result. */
   function sampleChain(ops, pos, res) {
@@ -274,12 +274,22 @@ const Subject = (() => {
     for (const o of ops) if (o.k && o.k.v === null) env[o.k.t] = rnd(2, 9);
     let x;
     do x = (pos ? rnd(1, 12) : rnd(-12, 12)) / 2; while (x === 0);
-    let y = x;
-    for (const o of ops) {
-      const k = o.k ? (o.k.v === null ? env[o.k.t] : o.k.v) : 0;
-      y = o.op === 'add' ? y + k : o.op === 'sub' ? y - k : o.op === 'mul' ? y * k : o.op === 'div' ? y / k : y * y;
-    }
+    let y = x, atSq = null;
+    const kOf = (o) => (o.k ? (o.k.v === null ? env[o.k.t] : o.k.v) : 0);
+    ops.forEach((o, i) => {
+      if (o.op === 'sq') atSq = { i, v: y };
+      y = o.op === 'add' ? y + kOf(o) : o.op === 'sub' ? y - kOf(o) : o.op === 'mul' ? y * kOf(o) : o.op === 'div' ? y / kOf(o) : y * y;
+    });
     env[res] = y;
+    // two roots when there is a square and no x > 0: half the cases come back as the other one, the -v that squares to the same
+    if (atSq && !pos && Math.random() < 0.5) {
+      let v = -atSq.v;
+      for (let i = atSq.i - 1; i >= 0; i--) {
+        const o = ops[i];
+        v = o.op === 'add' ? v - kOf(o) : o.op === 'sub' ? v + kOf(o) : o.op === 'mul' ? v / kOf(o) : v * kOf(o);
+      }
+      x = v;
+    }
     env.x = x;
     return env;
   }
@@ -288,7 +298,15 @@ const Subject = (() => {
 
   const SG = (s) => (s > 0 ? ' + ' : ' ' + M + ' ');
   /** A signed parameter: { p: par, s: ±1 }. */
-  const signed = (p) => ({ p, s: pick([1, -1]) });
+  // Find the mistake builds a wrong and a right version of one family: the signs drawn for the first are replayed for the second
+  let signLog = null, signQueue = null;
+  const nextSign = () => {
+    if (signQueue) return signQueue.shift();
+    const s = pick([1, -1]);
+    if (signLog) signLog.push(s);
+    return s;
+  };
+  const signed = (p) => ({ p, s: nextSign() });
   const val = (p, env) => (p.v === null ? env[p.t] : p.v);
 
   /**
@@ -572,7 +590,7 @@ const Subject = (() => {
       pick_ = [{ ...qs[qs.length - 1], typed: true, rungs: first }];
     }
     const letters = [res, ...P.filter((p) => p.v === null).map((p) => p.t)].filter((t, i, a) => a.indexOf(t) === i && fam.formula.includes(t));
-    return {
+    return decorate({
       level, stage, type: 'lines', family: name, subj, res, formula: fam.formula,
       given: fam.pos ? 'x > 0' : '', pos: fam.pos, pm: fam.pm,
       lines: all.map((l) => l.text), because: all.map((l) => l.because),
@@ -580,7 +598,8 @@ const Subject = (() => {
       qs: rq ? [...pick_, rq] : pick_, letters,
       sample: () => sampleLines(fam, P),
       keys: [...letters, ...(name === 'recipSq' ? ['√', '²', ...(fam.pm ? ['±'] : [])] : [])],
-    };
+      bottom: fam.restrict ? fam.restrict.bottom : null,
+    });
   }
   function sampleLines(fam, P) {
     for (;;) {
@@ -634,7 +653,23 @@ const Subject = (() => {
   function mistakeRound() {
     const m = mistakeRound0();
     m.rungs = mistakeRungs(m);
+    mistakeDraws(m);
     return m;
+  }
+  /**
+   * Every line she can tap, drawn: a line above the wrong one is tested with a known x and y (both sides match),
+   * the wrong one fails the same test, a line after it follows from the wrong one so the test says nothing.
+   * The wrong line also gets the line it should have been (`fixed`) and the part that differs (`hi`).
+   */
+  function mistakeDraws(m) {
+    const ls = lettersIn(m.lines.join(' ')).filter((k) => k !== 'x');
+    const keys = ['x', ...ls];
+    m.hi = diffRange(m.lines[m.bad], m.fixed);
+    m.draws = m.lines.map((l, j) => {
+      if (j === 0) return null;
+      if (j > m.bad) return { kind: 'after', ok: true, say: 'This line follows from the line above it. The mistake is higher up.' };
+      return lineOf(l, m.sample, ls, keys, j < m.bad, false);
+    });
   }
   function mistakeRound0() {
     const which = pick(['chain', 'chain', 'recipPlus', 'twiceA', 'twiceB']);
@@ -652,7 +687,9 @@ const Subject = (() => {
         const lines = [r.formula, ...w.steps.map((s) => line(s.L, build(s.rest, 'x')))];
         lines.push('x = ' + w.L.t);
         lines.splice(lines.length - 2, 1);                       // "… = x" and "x = …" say the same: keep the last
-        return { title: r.formula + (r.given ? ', ' + r.given : ''), lines, bad: at + 1, err: kind, pos: r.pos, source: 'chain' };
+        const n = r.ops.length;
+        const fixed = at === n - 1 ? 'x = ' + good.L.t : line(good.steps[at].L, build(good.steps[at].rest, 'x'));
+        return { title: r.formula + (r.given ? ', ' + r.given : ''), lines, bad: at + 1, err: kind, pos: r.pos, source: 'chain', fixed, sample: r.sample };
       }
     }
     const fam = FAMILIES[which];
@@ -663,9 +700,12 @@ const Subject = (() => {
     }[which];
     const [kind, at] = pick(errs);
     const P = famPars(which, 2);
-    const f = fam(P, { kind, at });
+    // the signs drawn for the wrong version are replayed for the right one, so the two differ only by the mistake
+    signLog = [];
+    let f, g;
+    try { f = fam(P, { kind, at }); signQueue = signLog.slice(); signLog = null; g = fam(P, null); } finally { signLog = null; signQueue = null; }
     // the family puts the wrong line at line `at`; every line after it follows from the wrong one
-    return { title: f.formula, lines: [f.formula, ...f.lines.map((l) => l.text)], bad: at + 1, err: kind, pos: false, source: which };
+    return { title: f.formula, lines: [f.formula, ...f.lines.map((l) => l.text)], bad: at + 1, err: kind, pos: false, source: which, fixed: g.lines[at].text, sample: () => sampleLines(g, P) };
   }
 
   /* ================= typed answers ================= */
@@ -761,27 +801,152 @@ const Subject = (() => {
       // show the case with the friendliest numbers: whole numbers if there is one
       const whole = (env) => r.letters.every((k) => Number.isInteger(env[k]));
       const env = bad.find(whole) || bad[0];
-      const got = [...new Set(both(f, env).map((v) => (Number.isFinite(v) ? show(v) : 'no number')))];
-      const want = [...new Set(roots(env).map(show))];
-      const lets = r.letters.slice().sort((a, b) => (a === r.res ? -1 : b === r.res ? 1 : a < b ? -1 : 1));
-      return { ok: false, at: env, say: 'Test it: ' + lets.map((k) => k + ' = ' + show(env[k])).join(', ') + '. Then ' + r.subj + ' = ' + want.join(' or ') + ', but yours gives ' + got.join(' or ') + '.' };
+      const trip = tripFrom(r, f, env);
+      return { ok: false, at: env, trip, say: trip.say };
     }
     return { ok: true, say: 'Tested on ' + cases.length + ' cases: it gives ' + r.subj + ' back every time.' };
   }
 
+
+  /* ================= her answer, drawn ================= */
+
+  /*
+   * Every option, right or wrong, carries `draw`: data the app turns into a picture, built here so the
+   * checker can read it. Three kinds:
+   *   trip      x = … (an answer): start from a known x, run the formula, run her answer back. Does x come back?
+   *   line      a line of working or an undo step: put a known x and y in it. Are the two sides the same?
+   *   restrict  y ≠ …: put her value in the bottom. Is it 0?
+   * `env` is the case used, so the checker can run the same numbers its own way. `hi` is the part of her
+   * text that differs from the right one: [from, to) in `text`.
+   */
+
+  const uniqNums = (list) => list.filter((v, i) => list.findIndex((u) => near(u, v)) === i);
+  /** "x = 3, a = 2": only the letters the text uses. */
+  const givenOf = (env, keys, text) => keys.filter((k) => new RegExp(k).test(text)).map((k) => k + ' = ' + show(env[k])).join(', ');
+  /** A case, built backwards, where `test` holds. Whole numbers when there is one. */
+  function caseWhere(sample, letters, test) {
+    let any = null;
+    for (let i = 0; i < 80; i++) {
+      const env = sample();
+      if (!test(env)) continue;
+      if (letters.every((k) => Number.isInteger(env[k]))) return env;
+      any = any || env;
+    }
+    return any;
+  }
+  /** Where `text` differs from `right`: the characters between the shared start and end, widened to whole words. */
+  function diffRange(text, right) {
+    let a = 0;
+    while (a < text.length && a < right.length && text[a] === right[a]) a++;
+    let b = text.length, c = right.length;
+    while (b > a && c > a && text[b - 1] === right[c - 1]) { b--; c--; }
+    while (a > 0 && text[a - 1] !== ' ') a--;
+    while (b < text.length && text[b] !== ' ') b++;
+    if (b <= a) { a = 0; b = text.length; }
+    return [a, b];
+  }
+
+  /** Her x = … run back through the formula: the numbers (f is her parsed answer, env a case). */
+  function tripFrom(r, f, env) {
+    const truth = parse(r.rhs);
+    const got = uniqNums(both(f, env).filter(Number.isFinite));
+    const want = uniqNums(both(truth, env));
+    const ok = got.length > 0 && sameSet(both(f, env).map((v) => (Number.isFinite(v) ? v : NaN)), want);
+    const start = [r.subj, ...r.letters.filter((k) => k !== r.res)].map((k) => k + ' = ' + show(env[k])).join(', ');
+    const mid = r.res + ' = ' + show(env[r.res]);
+    const gotT = got.length ? got.map(show).join(' or ') : 'no number';
+    const wantT = want.map(show).join(' or ');
+    const say = 'Test it. Start with ' + start + '. The formula gives ' + mid + '. Put ' + r.res + ' = ' + show(env[r.res]) + ' in yours. ' +
+      (ok ? 'You get ' + r.subj + ' = ' + gotT + ' back.' : 'You get ' + r.subj + ' = ' + gotT + ', not ' + wantT + '.');
+    return { kind: 'trip', ok, env: { ...env }, start, mid, got: gotT, want: wantT, say };
+  }
+  /** The trip of an answer text; null when it cannot be read. */
+  function tripOf(r, text) {
+    const t = String(text).replace(/\s+/g, '').replace(new RegExp('^' + r.subj + '='), '');
+    const f = parse(t), truth = parse(r.rhs);
+    if (!f || !truth) return null;
+    // x is still on the right: running it back would use the very x it started from, so there is no trip to draw
+    if (t.includes(r.subj)) return { kind: 'still', ok: false, env: { ...r.sample() }, say: r.subj + ' is still on the right side. Get ' + r.subj + ' on its own.' };
+    const holds = (env) => sameSet(both(f, env).map((v) => (Number.isFinite(v) ? v : NaN)), both(truth, env));
+    // a wrong answer is shown on a case that breaks it; a right one on any case
+    const env = caseWhere(r.sample, r.letters, (e) => !holds(e)) || caseWhere(r.sample, r.letters, () => true);
+    return tripFrom(r, f, env);
+  }
+
+  /** Both sides of a line at a case: lists of numbers (two with ±), or null if unreadable. */
+  function sidesAt(text, env) {
+    const [L, R] = String(text).split(' = ');
+    const fl = parse(L), fr = parse(R);
+    if (!fl || !fr) return null;
+    return { left: uniqNums(both(fl, env).filter(Number.isFinite)), right: uniqNums(both(fr, env).filter(Number.isFinite)) };
+  }
+  const sidesMatch = (s) => s.left.some((u) => s.right.some((v) => near(u, v)));
+  /** A line with a known x and y put in it: do the two sides match? */
+  function lineFrom(text, env, keys, mine = true) {
+    const s = sidesAt(text, env);
+    const ok = sidesMatch(s);
+    const given = givenOf(env, keys, text);
+    const l = s.left.map(show).join(' or ') || 'no number', rr = s.right.map(show).join(' or ') || 'no number';
+    // a √ of a negative number gives no number at all
+    const say = 'Put ' + given + ' in ' + (ok ? 'this line. Both sides are ' + l + '.' : (mine ? 'your line' : 'this line') + '. The left side is ' + l + ' and the right side is ' + rr + '. They must match.' +
+      (l === 'no number' || rr === 'no number' ? ' You cannot take the √ of a negative number.' : ''));
+    return { kind: 'line', ok, env: { ...env }, given, left: l, right: rr, say };
+  }
+  /** A line drawn for her: tested at a case where it fails (when it is wrong) or holds (when it is right). */
+  function lineOf(text, sample, letters, keys, wantOk, mine = true) {
+    const env = caseWhere(sample, letters, (e) => { const s = sidesAt(text, e); return s && sidesMatch(s) === wantOk; });
+    return env ? lineFrom(text, env, keys, mine) : null;
+  }
+
+  function decorate(r) {
+    const keys = [r.subj, ...r.letters];
+    for (const q of r.qs) {
+      const right = q.opts.find((o) => o.ok);
+      for (const o of q.opts) {
+        let d = null;
+        if (q.kind === 'op') {
+          d = lineOf(o.eq, r.sample, r.letters, keys, !!o.ok);
+          if (d) { d.yours = o.text; d.hi = o.ok ? null : diffRange(o.eq, right.eq); d.text = o.eq; }
+        } else if (q.kind === 'line') {
+          d = lineOf(o.text, r.sample, r.letters, keys, !!o.ok);
+          if (d) { d.text = o.text; d.hi = o.ok ? null : diffRange(o.text, right.text); }
+        } else if (q.kind === 'answer') {
+          d = tripOf(r, o.text);
+          if (d) { d.text = o.text; d.hi = o.ok ? null : diffRange(o.text, right.text); }
+        } else if (q.kind === 'restrict') d = restrictDraw(r, o);
+        o.draw = d;
+      }
+    }
+    return r;
+  }
+  /** y ≠ v put in the bottom of the answer: 0 only for the right value. */
+  function restrictDraw(r, o) {
+    const bot = parse(r.bottom), val = parse(o.val);
+    if (!bot || !val) return null;
+    // a letter can equal a number by chance (b = 2): use a case where the bottom is 0 exactly when the value is right
+    const zero = (e) => Math.abs(bot({ ...e, y: val(e) })) < 1e-9;
+    const env = caseWhere(r.sample, r.letters, (e) => zero(e) === !!o.ok) || r.sample();
+    const y = val(env);
+    const at = bot({ ...env, y });
+    const lets = lettersIn(o.val + r.bottom).filter((k) => k !== 'y' && k in env).map((k) => k + ' = ' + show(env[k]));
+    const ok = Math.abs(at) < 1e-9;
+    const say = (lets.length ? 'Say ' + lets.join(', ') + '. ' : '') + 'Put y = ' + show(y) + ' in the bottom, ' + r.bottom + '. ' + (ok ? 'You get 0, so y cannot be ' + show(y) + '.' : 'You get ' + show(at) + ', not 0. So y can be ' + show(y) + '.');
+    return { kind: 'restrict', ok, env: { ...env }, y: show(y), bottom: r.bottom, at: show(at), say, text: o.text };
+  }
+
   /**
-   * The line above the formula. Stage 1 teaches the method, stage 2 only says where the trouble is,
-   * stage 3 says nothing: choosing the method is the test.
+   * The line above the formula. It asks and never tells: the method lives in the Stuck? ladder. Stage 1 asks where
+   * to look, stage 2 only says where the trouble is, stage 3 says nothing: choosing the method is the test.
    */
   const PROMPTS = {
     1: [
-      'Make x the subject of the formula: get x on its own. Undo the last step done to x first.',
-      'Make x the subject of the formula. Get the square on its own first, then square root.',
-      'Make x the subject of the formula. x is on the bottom: multiply both sides by the bottom first.',
-      'Make x the subject of the formula. x is in two places: get both x terms on one side, then factor x out.',
+      'Make x the subject of the formula. Which step was done to x last?',
+      'Make x the subject of the formula. What is done to x, step by step?',
+      'Make x the subject of the formula. Where is x stuck?',
+      'Make x the subject of the formula. How many times is x in it?',
     ],
     2: [
-      'Make x the subject of the formula. Which step was done to x last?',
+      'Make x the subject of the formula. Think about the order of the steps.',
       'Make x the subject of the formula. There is a square in it.',
       'Make x the subject of the formula. x is on the bottom.',
       'Make x the subject of the formula. x is in two places.',
@@ -791,7 +956,7 @@ const Subject = (() => {
   const prompt = (level, stage) => PROMPTS[stage][level - 1];
 
   return {
-    prompt, round, chainRound, linesRound, mistakeRound, judge, parse, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY, MISTAKE_ASK,
+    prompt, round, chainRound, linesRound, mistakeRound, judge, parse, tripOf, diffRange, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY, MISTAKE_ASK,
     undo, apply, opLabel,
   };
 })();
