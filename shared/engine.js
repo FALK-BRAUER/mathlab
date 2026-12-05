@@ -437,6 +437,21 @@ const MathLab = (() => {
       try { p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
     });
 
+    // A new step (a new key) clears the old rungs and gives the button back at once. Without this a
+    // ladder used up on step 1 leaves "No more help" greyed out over step 2.
+    const syncLadder = () => {
+      if (answered || ladder.key === null || typeof round.stuck !== 'function') return;
+      if (rungsNow().key === ladder.key) return;
+      ladder = { key: null, rung: 0 };
+      el.rungs.innerHTML = '';
+      el.stage.closest('.card').querySelectorAll('.pulse').forEach((t) => t.classList.remove('pulse'));
+      el.stuck.disabled = false;
+      el.stuck.textContent = 'Stuck?';
+    };
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(syncLadder).observe(el.stage, { childList: true, subtree: true, characterData: true });
+    }
+
     paintScores();
     newRound();
   }
@@ -705,6 +720,8 @@ const MathLab = (() => {
     ['origin', 'the point (0, 0), where the axes cross'],
     ['hypotenuse', 'the longest side, across from the right angle'],
     ['isosceles', 'with two sides the same length'],
+    ['equilateral', 'with all three sides the same length'],
+    ['Pythagoras', 'in a right-angled triangle, the two short sides squared and added make the long side squared'],
     ['surd', 'a square root left as √, like √5'],
     ['coefficient', 'the number in front of a letter'],
     ['constant', 'a number on its own, with no letter'],
