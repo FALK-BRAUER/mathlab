@@ -3903,6 +3903,9 @@ MathLab.app('substitution', {
   /** "k = 3" chips for the given-values strip. */
   const givens = (names, vals) => names.map((n) => n + ' = ' + vals[n]);
 
+  const b = (v) => (v < 0 ? '(' + v + ')' : v);
+  const minuses = (list) => list.filter((v) => v < 0).length;
+
   /** Accepts 7, -7, 3.5 or 7/2. */
   function numericCheck(want) {
     return (raw) => {
@@ -3951,7 +3954,14 @@ MathLab.app('substitution', {
       explain: '<ol><li>Letters side by side are multiplied: ' + mathHTML(shown) + ' means ' + (coeff === 1 ? '' : coeff + ' × ') + names.join(' × ') + '.</li>' +
         '<li>Swap in the numbers. Keep negatives in brackets: ' + subbed + '.</li>' +
         '<li>Multiply. Count the minus signs. Even count: answer is positive. Odd count: negative. = <b>' + value + '</b>.</li></ol>',
-      hint: 'Swap each letter for its number, then multiply. Negative × negative = positive.',
+      // Stuck?: where to look, then her numbers in, then the sign rule (the step kids miss)
+      stuck: [
+        { say: 'Letters side by side are multiplied. ' + mathHTML(shown) + ' means ' + (coeff === 1 ? '' : coeff + ' × ') + names.join(' × ') + '.', pulse: '.question' },
+        { say: 'Swap each letter for its number. Put a negative in brackets: ' + subbed + '.', pulse: '.given li' },
+        { say: 'Count the minus signs: ' + minuses(names.map((n) => vals[n])) + '. ' +
+            (minuses(names.map((n) => vals[n])) % 2 ? 'An odd count, so the answer is negative.' : 'An even count, so the answer is positive.') +
+            ' Now multiply the numbers.' },
+      ],
     });
   }
 
@@ -3971,7 +3981,6 @@ MathLab.app('substitution', {
 
     const question = mathHTML(c1 + x + y) + (minus ? ' − ' : ' + ') + mathHTML(c2 + z);
 
-    const b = (v) => (v < 0 ? '(' + v + ')' : v);
     return round({
       prompt: 'Find the value of:',
       question,
@@ -3982,9 +3991,12 @@ MathLab.app('substitution', {
       explain: '<ol><li>First part: ' + c1 + ' × ' + b(vals[x]) + ' × ' + b(vals[y]) + ' = ' + first + '.</li>' +
         '<li>Second part: ' + c2 + ' × ' + b(vals[z]) + ' = ' + second + '.</li>' +
         '<li>Then ' + first + (minus ? ' − ' : ' + ') + b(second) + ' = <b>' + value + '</b>' + (minus && second < 0 ? ' (taking away a negative is the same as adding)' : '') + '.</li></ol>',
-      hint: 'Work out each part on its own. Then add or take away. ' +
-            c1 + '<i class="var">' + x + '</i><i class="var">' + y + '</i> means ' +
-            c1 + ' × ' + vals[x] + ' × ' + vals[y] + '.',
+      stuck: [
+        { say: 'There are two parts, joined by a ' + (minus ? 'minus' : 'plus') + '. Work out each part on its own first.', pulse: '.question' },
+        { say: 'First part: ' + mathHTML(c1 + x + y) + ' = ' + c1 + ' × ' + b(vals[x]) + ' × ' + b(vals[y]) + '. What is it?', pulse: '.given li' },
+        { say: 'First part = ' + first + '. Second part: ' + c2 + ' × ' + b(vals[z]) + ' = ' + second + '. Now work out ' +
+            first + (minus ? ' − ' : ' + ') + b(second) + '.' + (minus && second < 0 ? ' Taking away a negative is the same as adding.' : '') },
+      ],
     });
   }
 
@@ -4014,8 +4026,11 @@ MathLab.app('substitution', {
       value: k,
       solution: String(k),
       explain: '<ol><li>Top: ' + vx + ' + ' + vy + ' + ' + vz + ' = ' + (vx + vy + vz) + '.</li><li>Bottom: ' + vx + ' − ' + (vz < 0 ? '(' + vz + ')' : vz) + ' = ' + den + '.</li><li>Divide: ' + (vx + vy + vz) + ' ÷ ' + den + ' = <b>' + k + '</b>.</li></ol>',
-      hint: 'Work out the top. Then the bottom. Then divide. Top = ' +
-            vx + ' + ' + vy + ' + ' + vz + '.',
+      stuck: [
+        { say: 'The fraction line means divide. Work out the top and the bottom on their own.', pulse: '.question' },
+        { say: 'Top: ' + vx + ' + ' + b(vy) + ' + ' + b(vz) + '. Bottom: ' + vx + ' − ' + b(vz) + '. What are they?', pulse: '.given li' },
+        { say: 'Top = ' + (vx + vy + vz) + '. Bottom = ' + den + '. Now divide: ' + (vx + vy + vz) + ' ÷ ' + b(den) + '.' },
+      ],
     });
   }
 
@@ -4042,8 +4057,11 @@ MathLab.app('substitution', {
       value,
       solution: String(value),
       explain: '<ol><li>Bottom: ' + vx + ' + ' + (vz < 0 ? '(' + vz + ')' : vz) + ' = ' + s + '.</li><li>Top: ' + c + ' × ' + (vy < 0 ? '(' + vy + ')' : vy) + ' = ' + c * vy + '.</li><li>Divide: ' + c * vy + ' ÷ ' + s + ' = <b>' + value + '</b>.</li></ol>',
-      hint: 'Bottom first: ' + vx + ' + ' + vz + ' = ' + s +
-            '. Then divide the top by that.',
+      stuck: [
+        { say: 'The fraction line means divide. Work out the top and the bottom on their own.', pulse: '.question' },
+        { say: 'Bottom: ' + vx + ' + ' + b(vz) + '. Top: ' + c + ' × ' + b(vy) + '. What are they?', pulse: '.given li' },
+        { say: 'Bottom = ' + s + '. Top = ' + c * vy + '. Now divide: ' + c * vy + ' ÷ ' + b(s) + '.' },
+      ],
     });
   }
 

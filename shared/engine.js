@@ -377,7 +377,7 @@ const MathLab = (() => {
     /*
      * Stuck? — help on demand, never pushed (Razzaq & Heffernan 2010). Rung 1 says where to
      * look, rung 2 asks a question with her numbers, rung 3 names the step. A rung may light a
-     * part of the picture (`pulse`: a selector inside the card, or a function given the stage).
+     * part of the card (`pulse`: a selector inside the card, or a function given the card).
      * Rungs 1–2 are free; the last rung marks the round `helped`, so it does not count as a
      * clean right towards less help. round.stuck is an array of rungs, or a function returning
      * { key, rungs } for the step she is on — a new key starts the ladder again.
@@ -407,7 +407,8 @@ const MathLab = (() => {
       p.innerHTML = r.say;
       el.rungs.appendChild(p);
       if (r.pulse) {
-        const targets = typeof r.pulse === 'function' ? [].concat(r.pulse(el.stage) || []) : [...el.stage.querySelectorAll(r.pulse)];
+        const card = el.stage.closest('.card');   // the question, the given values and the stage
+        const targets = typeof r.pulse === 'function' ? [].concat(r.pulse(card) || []) : [...card.querySelectorAll(r.pulse)];
         targets.forEach((t) => { t.classList.remove('pulse'); void t.getBoundingClientRect(); t.classList.add('pulse'); });
       }
       el.stuck.textContent = last ? 'No more help' : 'More help';
