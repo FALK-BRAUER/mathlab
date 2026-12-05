@@ -557,9 +557,13 @@ const Stories = (() => {
     }
 
     if (v === 'isosceles') {
-      const base = pick([40, 44, 48, 50, 52, 55, 58, 60, 62, 65, 68, 70, 72, 75]);
+      // never 60°: then the apex equals the base angles and the apex trap is true. Never y = base:
+      // then ∠M = y and the sign-copy trap is the right equation.
+      const base = pick([40, 44, 48, 50, 52, 55, 58, 62, 65, 68, 70, 72, 75]);
       const apex = 180 - 2 * base;
-      const x = rnd(10, Math.max(11, base - 5)), y = rnd(10, Math.max(11, base + 20));
+      const x = rnd(10, Math.max(11, base - 5));
+      let y = rnd(10, base + 19);
+      if (y >= base) y++;
       const p = base - x, q = base - y, r = apex - x - y;
       const lin = (terms) => Linear.sideNice(terms);
       const angK = lin([T(1, 'x'), T(1, 'y'), T(r)]), angL = lin([T(1, 'x'), T(p)]), angM = lin([T(1, 'y'), T(q)]);
