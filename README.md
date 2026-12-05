@@ -50,6 +50,7 @@ port-forwarding, tailnet only. The mapping survives reboots; the backend does no
 | App | Topic | Status |
 |-----|-------|--------|
 | 🎯 Daily Mix | 12 mixed questions a day from every app, plus a report for grown-ups | ✅ |
+| 📍 Point Lab | Length of AB (surd form), midpoint, gradient, find k, classify the triangle, find the mistake — help fades over three stages | ✅ |
 | 📈 Line Lab | Gradient and intercept: read, rearrange, draw on a grid, intercepts, special lines | ✅ |
 | ✖️ Crossing Point | Solve by graphing; intercept or intersection; one, none or infinitely many | ✅ |
 | ⚖️ Two Equations | Substitution and elimination step by step, every step offering the real mistakes; finish with x AND y | ✅ |
