@@ -53,6 +53,7 @@ port-forwarding, tailnet only. The mapping survives reboots; the backend does no
 | 📍 Point Lab | Length of AB (surd form), midpoint, gradient, find k, classify the triangle, find the mistake — help fades over three stages | ✅ |
 | 🔄 Turn It | Parallel and perpendicular gradients: turn the step triangle a quarter, negative reciprocal, gradient from ax + by = d, find k, perpendicular or not | ✅ |
 | ✍️ Line Writer | The equation of a line: read m and c, general form ↔ y = mx + c, intercepts, from a point, two points, a graph, parallel/perpendicular/bisector, story lines | ✅ |
+| 🔎 Rule Finder | Rules with letters: try cases in a table, spot the pattern, write the rule (OM = ½AB, m(AB) × m(OM), the perpendicular through a point), finish the proof, always/sometimes/never | ✅ |
 | 📈 Line Lab | Gradient and intercept: read, rearrange, draw on a grid, intercepts, special lines | ✅ |
 | ✖️ Crossing Point | Solve by graphing; intercept or intersection; one, none or infinitely many | ✅ |
 | ⚖️ Two Equations | Substitution and elimination step by step, every step offering the real mistakes; finish with x AND y | ✅ |

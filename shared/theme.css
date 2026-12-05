@@ -646,11 +646,11 @@ button.option:disabled { opacity: 1; }
   margin-bottom: 14px;
 }
 
+/* no uppercase: in maths the case is meaning (p is a number, P a line; m(AB) is not M(AB)) */
 .predict b {
   display: block;
-  font-size: .72rem;
-  text-transform: uppercase;
-  letter-spacing: .09em;
+  font-size: .95rem;
+  letter-spacing: .01em;
   color: var(--brand);
   margin-bottom: 10px;
 }
@@ -992,3 +992,21 @@ button.turn-btn { display: block; width: 100%; min-height: 56px; margin: 12px 0;
 .story-fill { height: 100%; background: var(--brand-soft); transition: width .25s linear; }
 .story-val { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 14px; font-weight: 800; }
 .cover { font-weight: 700; color: var(--muted); }
+
+/* ---------- Rule Finder: her table of cases, the number steppers, the proof lines ---------- */
+.rule-table-wrap { overflow-x: auto; margin: 6px 0 10px; }
+.rule-table { width: 100%; border-collapse: collapse; font-size: .95rem; text-align: center; }
+.rule-table th { font-weight: 800; color: var(--muted); padding: 4px 6px; border-bottom: 2px solid var(--line); white-space: nowrap; }
+.rule-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); font-weight: 700; white-space: nowrap; }
+.rule-table tr.fresh td { background: var(--brand-soft); }
+.rule-table td.wait { color: var(--muted); }
+.steppers { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 4px 0 10px; }
+.stepper { display: flex; align-items: center; gap: 6px; font-weight: 800; }
+.stepper button { min-width: 44px; min-height: 44px; font-size: 1.2rem; }
+.stepper .val { min-width: 2.2em; text-align: center; font-size: 1.15rem; }
+.proof { margin: 6px 0 10px; padding-left: 1.4em; }
+.proof li { margin: 4px 0; }
+.proof .p-line { font-weight: 800; }
+.proof .p-why { color: var(--muted); font-size: .9rem; }
+.proof .p-ex { color: var(--brand); font-size: .9rem; font-weight: 700; }
+.rule-card { font: 800 1.25rem var(--font); background: var(--field); border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 6px 0 10px; }

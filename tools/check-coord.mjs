@@ -1,6 +1,6 @@
 /**
- * Check of the coordinate-geometry chapter: shared/coord.js, turn.js and writer.js, every round
- * of Point Lab, Turn It and Line Writer.
+ * Check of the coordinate-geometry chapter: shared/coord.js, turn.js, writer.js and rules.js, every
+ * round of Point Lab, Turn It, Line Writer and Rule Finder.
  *
  *   node tools/check-coord.mjs [samples]
  *
@@ -22,8 +22,8 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, '..', 'shared', f), 'utf8');
-const { Coord: C, Linear: L, Turn: T, Writer: W } = new Function(
-  ['engine.js', 'linear.js', 'coord.js', 'turn.js', 'writer.js'].map(src).join('\n') + '\nreturn { MathLab, Linear, Coord, Turn, Writer };',
+const { Coord: C, Linear: L, Turn: T, Writer: W, Rules: RF } = new Function(
+  ['engine.js', 'linear.js', 'coord.js', 'turn.js', 'writer.js', 'rules.js'].map(src).join('\n') + '\nreturn { MathLab, Linear, Coord, Turn, Writer, Rules };',
 )();
 
 const N = Number(process.argv[2] || 400);
@@ -394,6 +394,276 @@ const EXPECTED_WRITER = ['first-number', 'c-is-m', 'bracket-not-expanded', 'zero
   'start-at-1', 'start-is-first-reading', 'rate-sign', 'rate-not-divided'];
 for (const t of EXPECTED_WRITER) ok(writerTrapsSeen.has(t), 'writer traps', `trap "${t}" never offered`);
 for (const t of writerTrapsSeen) ok(EXPECTED_WRITER.includes(t), 'writer traps', `trap "${t}" offered but not on the list here`);
+
+/* ---------------- Rule Finder ----------------
+   Every option's TEXT is read back here by an evaluator of its own (JavaScript arithmetic after a
+   small rewrite), not by Rules.parse. The truths are the task's formulas written out again here;
+   the always/sometimes/never verdicts are found by brute force over many triangles and lines. */
+
+const LETTERS = ['p', 'q', 'a', 'b', 'd', 'h', 'k', 'x', 'y'];
+/** "½√(p² + q²)", "−q²/p²", "3h − 2k", "2√29", "√29/2" → a JS function of the letters. */
+function jsOf(text) {
+  let s = String(text).replace(/<[^>]+>/g, '').replace(/\s+/g, '')
+    .replace(/−/g, '-').replace(/×/g, '*').replace(/½/g, '(1/2)')
+    .replace(/√\(/g, 'S(').replace(/√(\d+)/g, 'S($1)');
+  // x² → (x**2), (…)² → ((…)**2): JS refuses -p**2, so every square gets its own brackets
+  s = s.replace(/([a-z]|\d+)²/g, '($1**2)');
+  for (let j = s.indexOf(')²'); j >= 0; j = s.indexOf(')²')) {
+    let depth = 0, o = j;
+    for (; o >= 0; o--) { if (s[o] === ')') depth++; if (s[o] === '(') depth--; if (depth === 0) break; }
+    s = s.slice(0, o) + '(' + s.slice(o, j + 1) + '**2)' + s.slice(j + 2);
+  }
+  s = s.replace(/([0-9a-z)])(?=[a-z(S])/g, '$1*');                  // 3h, 2S(29), (1/2)S(…), )(
+  return new Function(...LETTERS, 'S', 'return ' + s + ';');
+}
+const at = (fn, e) => fn(...LETTERS.map((v) => e[v]), Math.sqrt);
+const evalText = (text, e) => at(jsOf(text), e);
+/** An equation's text as a·x + b·y = k, read by evaluating left − right at three points. */
+function eqnOf(text, e = {}) {
+  const [l, r] = String(text).split('=');
+  const F = (x, y) => evalText(l, { ...e, x, y }) - evalText(r, { ...e, x, y });
+  const c0 = F(0, 0);
+  return { a: F(1, 0) - c0, b: F(0, 1) - c0, k: -c0, F };
+}
+const sameLineF = (u, v) => close(u.a * v.b, u.b * v.a) && close(u.a * v.k, u.k * v.a) && close(u.b * v.k, u.k * v.b);
+const pairOf = (text) => String(text).replace(/[()\s]/g, '').split(',').map(Number);
+const surdF = (text) => evalText(text, {});                            // "2√29" → 10.77…
+
+const rfTraps = new Set();
+const rEnvPQ = () => ({ p: 1 + Math.floor(Math.random() * 12), q: 1 + Math.floor(Math.random() * 12) });
+const nz = () => (1 + Math.floor(Math.random() * 6)) * (Math.random() < 0.5 ? -1 : 1);
+const rEnvAB = () => ({ a: nz(), b: nz(), d: Math.floor(Math.random() * 25) - 12, h: Math.floor(Math.random() * 11) - 5, k: Math.floor(Math.random() * 11) - 5 });
+
+/** One choice question: exactly one ok, the ok one is the truth, every other option is not, no repeats. */
+function checkChoice(where, q, isTruth) {
+  const oks = q.opts.filter((o) => o.ok);
+  ok(oks.length === 1, where, `${q.id}: ${oks.length} right options`);
+  ok(q.opts.length >= 3, where, `${q.id}: only ${q.opts.length} options`);
+  ok(new Set(q.opts.map((o) => strip(o.text))).size === q.opts.length, where, `${q.id}: two options look the same`);
+  for (const o of q.opts) {
+    const t = isTruth(o);
+    ok(t === !!o.ok, where, `${q.id}: "${strip(o.text)}" is ${t ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+    if (!o.ok) { ok(!!o.trap && !!o.why, where, `${q.id}: "${strip(o.text)}" has no trap name or why`); rfTraps.add(o.trap); }
+  }
+}
+
+/** The truth of a prediction for case c, worked out here. */
+function predictTruth(kind, c, title) {
+  if (kind === 'half') { const om = Math.hypot(c.p, c.q) / 2; return (o) => close(surdF(o.text), om); }
+  if (kind === 'grad') { const v = /m\(AB\)/.test(title) ? -c.q / c.p : c.q / c.p; return (o) => close(evalText(o.text, {}), v); }
+  if (kind === 'product') { const v = (-c.q / c.p) * (c.q / c.p); return (o) => close(evalText(o.text, {}), v); }
+  // a line perpendicular to L (normals at right angles) through the point
+  const P = kind === 'origin' ? { x: 0, y: 0 } : { x: c.h, y: c.k };
+  return (o) => {
+    const e = eqnOf(o.text);
+    return close(e.a * c.a + e.b * c.b, 0) && close(e.F(P.x, P.y), 0);
+  };
+}
+/** A table row read back: the cells against the case. */
+function checkRow(kind, c, cells) {
+  const where = 'rule-finder table ' + kind;
+  if (RF.KINDS[kind].inv === 1) {
+    ok(Number(cells[0].replace('−', '-')) === c.p && Number(cells[1].replace('−', '-')) === c.q, where, `p, q cells ${cells}`);
+    const AB = Math.hypot(c.p, c.q);
+    if (kind === 'half') {
+      const [mx, my] = pairOf(cells[2]);
+      ok(mx === c.p / 2 && my === c.q / 2, where, `M ${cells[2]} for p=${c.p}, q=${c.q}`);
+      ok(close(surdF(cells[3]), AB) && close(surdF(cells[4]), AB / 2), where, `AB ${cells[3]}, OM ${cells[4]} for p=${c.p}, q=${c.q}`);
+    } else if (kind === 'grad') {
+      ok(close(evalText(cells[3], {}), (c.q - 0) / (0 - c.p)) && close(evalText(cells[4], {}), (c.q / 2) / (c.p / 2)), where, `gradients ${cells} for p=${c.p}, q=${c.q}`);
+    } else {
+      ok(close(evalText(cells[4], {}), evalText(cells[2], {}) * evalText(cells[3], {})) && close(evalText(cells[2], {}), -c.q / c.p), where, `product row ${cells}`);
+    }
+    return;
+  }
+  if (kind === 'origin') {
+    const Le = eqnOf(cells[0]);
+    ok(sameLineF(Le, { a: c.a, b: c.b, k: c.d }), where, `L ${cells[0]} is not ${c.a}x + ${c.b}y = ${c.d}`);
+    ok(close(evalText(cells[3], {}), -c.a / c.b) && close(evalText(cells[4], {}) * evalText(cells[3], {}), -1), where, `gradients ${cells}`);
+    const P = eqnOf(cells[5]);
+    ok(close(P.F(0, 0), 0) && close(P.a * c.a + P.b * c.b, 0) && P.a > 0, where, `P ${cells[5]} for L ${cells[0]}`);
+    return;
+  }
+  const P = eqnOf(cells[1]);
+  ok(close(P.F(c.h, c.k), 0) && close(P.a * c.a + P.b * c.b, 0) && P.a > 0, where, `P ${cells[1]} through (${c.h}, ${c.k}), L ${c.a}x + ${c.b}y`);
+  ok(close(Number(cells[2].replace('−', '-')), P.k), where, `constant ${cells[2]} vs ${cells[1]}`);
+}
+
+/** The rule with letters: the task's formula, written out here. */
+const RULE = {
+  half: (e) => Math.hypot(e.p, e.q) / 2,
+  mAB: (e) => -e.q / e.p, mOM: (e) => e.q / e.p,
+  product: (e) => -(e.q * e.q) / (e.p * e.p),
+};
+function ruleTruth(kind, q, r) {
+  if (kind === 'half') return (o) => [rEnvPQ(), rEnvPQ(), rEnvPQ(), { p: 6, q: 10 }].every((e) => close(evalText(o.text, e), RULE.half(e)));
+  if (kind === 'grad') { const f = /m\(AB\)/.test(q.title) ? RULE.mAB : RULE.mOM; return (o) => [rEnvPQ(), rEnvPQ(), { p: 6, q: 10 }, { p: 3, q: 7 }].every((e) => close(evalText(o.text, e), f(e))); }
+  if (kind === 'product') return (o) => [rEnvPQ(), rEnvPQ(), { p: 6, q: 10 }, { p: 3, q: 7 }].every((e) => close(evalText(o.text, e), RULE.product(e)));
+  if (q.id === 'constant') {
+    const { a, b } = r.fixed;
+    // the constant: the left side of the perpendicular through (h, k), worked out from the direction (a, b)
+    return (o) => [{ h: 1, k: 4 }, { h: -2, k: 3 }, { h: 0, k: -5 }].every((e) => close(evalText(o.text, e), b * e.h - a * e.k));
+  }
+  const through = kind === 'origin' ? () => ({ x: 0, y: 0 }) : (e) => ({ x: e.h, y: e.k });
+  return (o) => [rEnvAB(), rEnvAB(), rEnvAB(), { a: 2, b: 3, d: 6, h: 1, k: 4 }].every((e) => {
+    const P = eqnOf(o.text, e), X = through(e);
+    return close(P.a * e.a + P.b * e.b, 0) && close(P.F(X.x, X.y), 0) && !(close(P.a, 0) && close(P.b, 0));
+  });
+}
+
+for (let i = 0; i < N; i++) for (const kind of Object.keys(RF.KINDS)) for (const stage of [1, 2, 3]) {
+  const where = `rule-finder ${kind} stage ${stage}`;
+  const r = RF.explore(kind, stage);
+  const cases = stage < 3 ? [r.start] : r.rows;
+  for (const c of cases) checkRow(kind, c, RF.KINDS[kind].cells(c));
+  if (stage === 3) {
+    ok(new Set(r.rows.map((c) => JSON.stringify(c))).size === 3, where, 'the given rows repeat');
+    if (r.inv === 1) ok(r.rows.some((c) => c.p !== c.q), where, 'every given triangle has p = q');
+    ok(!r.rows.some((c) => JSON.stringify(c) === JSON.stringify(r.verify)), where, 'the check case is already in the table');
+  }
+  // her own cases: the start and a few she could step to, each predicted
+  const steps = [r.start || r.verify];
+  if (stage < 3) {
+    for (let j = 0; j < 4; j++) {
+      const [v, [lo, hi, st]] = Object.entries(r.vary)[Math.floor(Math.random() * Object.keys(r.vary).length)];
+      const c = { ...steps[steps.length - 1] };
+      c[v] = lo + st * Math.floor(Math.random() * ((hi - lo) / st + 1));
+      if (kind === 'origin' && c.b === 0) c.b = 1;
+      if (kind === 'origin' && c.d === 0) c.d = -1;
+      if (RF.inRange(c, kind)) { steps.push(c); checkRow(kind, c, RF.KINDS[kind].cells(c)); }
+    }
+  }
+  for (const c of steps) { const q = RF.predict(kind, c); checkChoice(where + ' predict', q, predictTruth(kind, c, q.title)); }
+  for (const q of r.qs) {
+    if (q.id === 'notice') { checkChoice(where, q, (o) => o.val === { half: 'half', grad: 'opposite', product: 'p=q', origin: 'swap-flip', point: 'left-side' }[kind]); continue; }
+    if (q.id === 'verify') { checkChoice(where + ' verify', q, predictTruth(kind, r.verify, q.title)); continue; }
+    checkChoice(where, q, ruleTruth(kind, q, r));
+  }
+  // the typed rule: the truth passes, every trap meets a counterexample that really breaks it
+  if (r.typed) {
+    const rule = r.qs.find((q) => q.id === 'rule');
+    const right = rule.opts.find((o) => o.ok);
+    ok(RF.judge(r, right.text).ok, where + ' typed', `the right rule "${right.text}" is refused: ${RF.judge(r, right.text).say}`);
+    const truth = ruleTruth(kind, rule, r);
+    for (const o of rule.opts.filter((x) => !x.ok)) {
+      const j = RF.judge(r, o.text);
+      ok(!j.ok && !j.unread && j.res.at, where + ' typed', `trap "${o.text}" not refused with a counterexample`);
+      if (j.res && j.res.at) {
+        const e = j.res.at;
+        const broke = rule.kind === 'rule'
+          ? (() => { const P = eqnOf(o.text, e), X = kind === 'origin' ? { x: 0, y: 0 } : { x: e.h, y: e.k }; return !(close(P.a * e.a + P.b * e.b, 0) && close(P.F(X.x, X.y), 0)); })()
+          : !close(evalText(o.text, e), kind === 'product' ? RULE.product(e) : (/m\(AB\)/.test(rule.title) ? RULE.mAB : RULE.mOM)(e));
+        ok(broke, where + ' typed', `counterexample ${JSON.stringify(e)} does not break "${o.text}"`);
+      }
+      ok(truth(o) === false, where + ' typed', `trap "${o.text}" is a true rule`);
+    }
+    // the same rule written another way still counts
+    const other = { grad: /m\(AB\)/.test(rule.title) ? 'q/(0-p)' : '(q/2)/(p/2)', product: '-(q/p)(q/p)', origin: 'ay = bx', point: 'ay - ak = bx - bh' }[kind];
+    ok(RF.judge(r, other).ok, where + ' typed', `"${other}" is the same rule but refused`);
+  }
+}
+
+/* why: every missing line against the task's own algebra */
+const WHY = {
+  M: (e) => [e.p / 2, e.q / 2],
+  OM2: (e) => (e.p / 2) ** 2 + (e.q / 2) ** 2, OM2b: (e) => (e.p * e.p + e.q * e.q) / 4,
+  OM: (e) => Math.hypot(e.p, e.q) / 2, AB: (e) => Math.hypot(e.p, e.q),
+  mL: (e) => -e.a / e.b, mP: (e) => e.b / e.a, c: (e) => e.k - (e.b / e.a) * e.h,
+};
+for (let i = 0; i < N; i++) for (const topic of ['oab', 'perp']) for (const stage of [1, 2, 3]) {
+  const w = topic === 'oab' ? RF.whyOAB(stage) : RF.whyPerp(stage);
+  const where = `rule-finder why ${topic} stage ${stage}`;
+  ok(w.qs.length === stage + 1, where, `${w.qs.length - 1} gaps, expected ${stage}`);
+  for (const l of w.lines) if (l.q) {
+    const envs = topic === 'oab' ? [rEnvPQ(), rEnvPQ(), { p: 6, q: 10 }] : [rEnvAB(), rEnvAB(), { a: 2, b: 3, d: 6, h: 1, k: 4 }];
+    const isTrue = (o) => envs.every((e) => {
+      if (l.id === 'M') { const [x, y] = String(o.text).replace(/[()]/g, '').split(',').map((t) => evalText(t, e)); return close(x, e.p / 2) && close(y, e.q / 2); }
+      if (l.id === 'times') return sameLineF(eqnOf(o.text, e), { a: -e.b, b: e.a, k: e.a * e.k - e.b * e.h });   // ay = bx + ak − bh
+      if (l.id === 'gen') return sameLineF(eqnOf(o.text, e), { a: e.b, b: -e.a, k: e.b * e.h - e.a * e.k }) && close(eqnOf(o.text, e).a, e.b);
+      return close(evalText(o.text, e), WHY[l.id](e));
+    });
+    checkChoice(where, l.q, isTrue);
+  }
+  checkChoice(where, w.reason, (o) => o.val === 'letters');
+  // the number example follows the letters: its last line is right for its own numbers
+  const last = w.lines[w.lines.length - 1].ex;
+  if (topic === 'oab') { const [lhs, rhs] = last.replace(' ✓', '').split(' = ½ × ').map(Number); ok(close(lhs * 2, rhs), where, `example ends ${last}`); }
+}
+
+/* always / sometimes / never by brute force */
+const PQS = []; for (let p = 1; p <= 12; p++) for (let q = 1; q <= 12; q++) PQS.push({ p, q });
+const ABS = []; for (const a of [-6, -5, -3, -2, -1, 1, 2, 3, 4, 6]) for (const b of [-5, -4, -1, 1, 2, 3, 5]) for (const d of [-4, 0, 7]) ABS.push({ a, b, d, h: 2, k: -3 });
+const eqLen = (u, v) => Math.abs(u - v) < 1e-9;
+const CARD_TEST = {
+  'om-half': (e) => eqLen(Math.hypot(e.p, e.q) / 2, Math.hypot(e.p / 2, e.q / 2)),
+  'product-minus-one': (e) => eqLen((-e.q / e.p) * (e.q / e.p), -1),
+  'om-perpendicular': (e) => eqLen((e.p / 2) * -e.p + (e.q / 2) * e.q, 0),                     // OM · AB by the dot product
+  'gradients-opposite': (e) => eqLen(e.q / e.p, -(-e.q / e.p)),
+  'om-equals-ab': (e) => eqLen(Math.hypot(e.p / 2, e.q / 2), Math.hypot(e.p, e.q)),
+  'oab-isosceles': (e) => { const s = [e.p, e.q, Math.hypot(e.p, e.q)]; return eqLen(s[0], s[1]) || eqLen(s[0], s[2]) || eqLen(s[1], s[2]); },
+  'oma-isosceles': (e) => { const OM = Math.hypot(e.p / 2, e.q / 2), MA = Math.hypot(e.p - e.p / 2, 0 - e.q / 2), OA = e.p; return eqLen(OM, MA) || eqLen(OM, OA) || eqLen(MA, OA); },
+  'oab-equilateral': (e) => eqLen(e.p, e.q) && eqLen(e.p, Math.hypot(e.p, e.q)),
+  'product-negative': (e) => (-e.q / e.p) * (e.q / e.p) < 0,
+  'swap-perpendicular': (e) => eqLen(e.a * e.b + e.b * e.a, 0),                                 // normals (a, b) and (b, a)
+  'origin-rule': (e) => eqLen(e.a * e.b + e.b * -e.a, 0),
+  'd-changes-p': (e) => { const P = (dd) => [e.b, -e.a, e.b * e.h - e.a * e.k, dd]; return P(e.d)[2] !== P(e.d + 1)[2]; },
+  'both-signs': (e) => eqLen(e.a * -e.b + e.b * -e.a, 0),
+};
+for (const cd of RF.CARDS) {
+  const where = 'rule-finder cards';
+  const test = CARD_TEST[cd.id];
+  ok(!!test, where, `card ${cd.id} has no test here`);
+  if (!test) continue;
+  const res = (cd.inv === 1 ? PQS : ABS).map((e) => [e, test(e)]);
+  const n = res.filter(([, v]) => v).length;
+  const verdict = n === res.length ? 'always' : n === 0 ? 'never' : 'sometimes';
+  ok(verdict === cd.verdict, where, `${cd.id}: marked ${cd.verdict}, brute force says ${verdict}`);
+  if (verdict === 'sometimes') ok(res.every(([e, v]) => v === (e.p === e.q)), where, `${cd.id}: true exactly when p = q? no`);
+  for (const stage of [1, 2, 3]) for (let i = 0; i < 3; i++) {
+    const r = RF.card(stage, cd.id);
+    checkChoice(where, r.qs[0], (o) => o.val === verdict);
+    for (const q of r.qs.slice(1)) checkChoice(where, q, (o) => o.val === (q.id === 'when' ? 'p=q' : 'letters'));
+    ok(r.qs.some((q) => q.id === 'when') === (verdict === 'sometimes'), where, `${cd.id}: "when?" ${verdict}`);
+  }
+}
+
+/* find the mistake: every line recomputed here, exactly one wrong, and it is the named one */
+for (let i = 0; i < N * 3; i++) {
+  const r = RF.mistakeRound();
+  const where = 'rule-finder mistake ' + r.topic;
+  const g = r.lines[0].args;
+  const claimOf = (op) => r.lines.find((l) => l.op === op).claim;
+  const right = r.lines.map((l) => {
+    const [u, v] = l.args;
+    switch (l.op) {
+      case 'given': return true;
+      case 'mid': return u === g[0] && v === g[1] && l.claim[0] * 2 === u && l.claim[1] * 2 === v;
+      case 'om2': return u === claimOf('mid')[0] && v === claimOf('mid')[1] && l.claim === Math.hypot(u, v) ** 2;
+      case 'om': return u === claimOf('om2') && close(l.claim, Math.sqrt(u));
+      case 'ab': return u === g[0] && v === g[1] && close(l.claim, Math.hypot(u, v));
+      case 'mAB': return close(f(l.claim), (g[1] - 0) / (0 - g[0]));
+      case 'mOM': return close(f(l.claim), (g[1] / 2) / (g[0] / 2));
+      case 'prod': return f(u) === f(claimOf('mAB')) && f(v) === f(claimOf('mOM')) && close(f(l.claim), f(u) * f(v));
+      case 'mL': return close(f(l.claim), -g[0] / g[1]);
+      case 'mP': return f(u) === f(claimOf('mL')) && close(f(l.claim) * f(u), -1);
+      case 'yP': return f(u) === f(claimOf('mP')) && f(l.claim) === f(u);
+      case 'gen': return f(u) === f(claimOf('mP')) && l.claim[0] > 0 && close(l.claim[0] + l.claim[1] * f(u), 0);   // (1, m) on it
+      default: return false;
+    }
+  });
+  ok(right.filter((x) => !x).length === 1, where, `${right.filter((x) => !x).length} wrong lines (${r.err}): ${r.lines.map((l) => l.text).join(' | ')}`);
+  r.lines.forEach((l, j) => ok(RF.lineRight(l) === right[j], where, `line "${l.text}": Rules says ${RF.lineRight(l)}, here ${right[j]}`));
+  rfTraps.add(r.err);
+}
+
+const EXPECTED_RULES = ['not-halved', 'add-not-pythagoras', 'quartered', 'lost-minus', 'sign-of-AB', 'upside-down', 'always-minus-one',
+  'swap-no-flip', 'parallel', 'flip-only', 'carry-d', 'h-k-swapped', 'same-length', 'difference', 'same-gradient', 'flipped',
+  'when-even', 'said-never', 'both-flip', 'L-side', 'add-hk', 'forgot-root', 'halved-gradient', 'forgot-square',
+  'midpoint-swapped', 'square-of-sum', 'added-legs', 'square-half', 'lost-quarter', 'root-of-4', 'root-of-sum',
+  'no-sign-change', 'not-flipped', 'c-sign', 'times-one-term', 'rearrange-sign', 'examples-not-proof', 'picture-not-proof',
+  'said-always', 'said-sometimes', 'when-double', 'when-bigger', 'half-not-root', 'product-sign', 'added', 'x-positive-parallel'];
+for (const t of EXPECTED_RULES) ok(rfTraps.has(t), 'rule-finder traps', `trap "${t}" never offered`);
+for (const t of rfTraps) ok(EXPECTED_RULES.includes(t), 'rule-finder traps', `trap "${t}" offered but not on the list here`);
 
 if (failures.length) {
   console.log(failures.join('\n'));

@@ -12,6 +12,7 @@ shell and score persistence.
 | `grid.js` | `Grid`: tappable coordinate plane — snaps to grid points, shows coordinates above the finger |
 | `coord.js` | `Coord`: exact distance (surds), midpoint, gradient, perpendicular, triangle kinds; Point Lab's round builders with named traps and Find-the-mistake |
 | `turn.js` | `Turn`: Turn It's round builders (parallel, quarter turn, negative reciprocal, gradient from an equation, find k, perpendicular check) and its Find-the-mistake |
+| `rules.js` | `Rules`: Rule Finder's letter-expression parser and judge (tests a typed rule on many cases, answers with a counterexample), the explore tables, the two proofs, the always/sometimes/never cards and its Find-the-mistake |
 | `writer.js` | `Writer`: Line Writer's round builders (read m and c, general form, intercepts, line from a point / two points / a graph, parallel, perpendicular, bisector, story lines) and its Find-the-mistake |
 | `chapters.js` | `Chapters`: the school chapters and their games, in order — one list for the hub and the Daily Mix |
 | `stories.js` | `Stories`: nine word-problem families, many skins, all built backwards from the answer |
