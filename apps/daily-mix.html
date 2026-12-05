@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Mix · mathlab</title>
-<link rel="stylesheet" href="../shared/theme.css?v=6494f1f5">
+<link rel="stylesheet" href="../shared/theme.css?v=26b23b6c">
 </head>
 <body>
 <main class="wrap">
@@ -16,7 +16,7 @@
   <div id="game"></div>
 </main>
 
-<script src="../shared/engine.js?v=ed71faea"></script>
+<script src="../shared/engine.js?v=a8668bdc"></script>
 <script src="../shared/chapters.js?v=bdf131b3"></script>
 <script src="../shared/algebra.js?v=f49aaedf"></script>
 <script src="../shared/problems.js?v=7ef0eb90"></script>
@@ -55,8 +55,7 @@ MathLab.app('daily-mix', {
     if (!levelCache.has(key)) levelCache.set(key, available.get(key).build());
     return levelCache.get(key);
   };
-  // the levels that are practice, not settings: skip Mixed (it already mixes) and the extras
-  const playable = (key) => levelsOf(key).filter((lv) => !/^(Mixed|🌶|✍️|Which kind\?|Match the story)/.test(lv.name));
+  const playable = (key) => MathLab.practice(levelsOf(key));
 
   let count = 0;
   let results = [];
