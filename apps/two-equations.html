@@ -21,7 +21,6 @@
 <script>
 MathLab.app('two-equations', {
   emoji: '⚖️',
-  ownHints: true,
   title: 'Two Equations',
   tagline: 'Substitute or eliminate. Then find both x and y.',
   blurb: 'Solve two equations step by step. Each step shows real mistakes to spot. You finish when both answers check out.',
@@ -98,12 +97,16 @@ MathLab.app('two-equations', {
     const typed = mode === 'write';
     const offerChoice = mode === 'mixed' && pr.kind === 'sub';
 
+    // Stuck? is the engine's ladder (look, a common slip, the step); it no longer types the answer in
+    let help = { key: 'start', rungs: [] };
     const round = {
+      stuck: () => help,
       prompt: 'Solve the pair.',
       question: '',
       solution: 'x = ' + qHTML(pr.sol.x) + ', y = ' + qHTML(pr.sol.y),
       mount(stage, submit) {
-        let misses = 0, stuckCount = 0, cur = null;
+        let misses = 0, cur = null;
+
         const found = {};
 
         stage.innerHTML = `
@@ -111,12 +114,10 @@ MathLab.app('two-equations', {
           <ol class="working" data-working></ol>
           <p class="step-prompt" data-prompt></p>
           <div data-area></div>
-          <div class="answer-row"><button type="button" class="ghost" data-stuck>Stuck?</button></div>
         `;
         const working = stage.querySelector('[data-working]');
         const promptEl = stage.querySelector('[data-prompt]');
         const area = stage.querySelector('[data-area]');
-        const stuckBtn = stage.querySelector('[data-stuck]');
 
         const write = (tag, html, now = true) => {
           working.querySelectorAll('li').forEach((li) => li.classList.remove('now'));
@@ -148,6 +149,7 @@ MathLab.app('two-equations', {
           area.innerHTML = '';
           if (i >= steps.length) return finish();
           const st = steps[i];
+          help = { key: script.method + i, rungs: ladderFor(st) };
           promptEl.innerHTML = st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
           const done = () => {
             if (st.kind === 'value') { write('', st.writtenHTML); goal(st.v, st.answer); }
@@ -196,20 +198,31 @@ MathLab.app('two-equations', {
           });
         }
 
-        stuckBtn.addEventListener('click', () => {
-          stuckCount++;
-          if (cur && cur.reveal) cur.reveal();
-          else if (steps && steps[i]) {
-            const st = steps[i];
-            if (cur && cur.inputs) {
-              const inp = Object.values(cur.inputs)[0];
-              inp.value = st.kind === 'value' ? qText(st.answer) : L.dispText(st.layout ? st.layout(st.answer) : st.written || st.dispRight);
-            }
-          }
-        });
+        /** Three rungs for one step: where to look, the slip people make here, then the step itself. */
+        function ladderFor(st) {
+          const LOOK = {
+            pick: 'Look at ① and ②. Find the number in front of each letter.',
+            eq: 'Multiply every term in the line. The number on the right of = gets multiplied too.',
+            value: 'Only one letter is left. Undo the number in front of it.',
+            line: 'Swap the letter for its number. Everything else in the line stays the same.',
+            show: 'Put the whole bracket in where the letter was. Then multiply it out.',
+          };
+          const right = st.options.find((o) => o.ok);
+          const slip = st.options.find((o) => !o.ok && o.why);
+          return [
+            { say: LOOK[st.kind] || 'Read your last line. What does the question ask you to do to it?', pulse: '.working li' },
+            { say: slip ? 'A common slip here: ' + slip.why : 'Do one thing at a time. Write the line out in full.' },
+            { say: (st.kind === 'pick' ? (right && right.why) || st.because : st.because) +
+                (typed && st.writtenHTML ? '<br>The line is: ' + st.writtenHTML : '') },
+          ];
+        }
 
         function finish() {
-          stuckBtn.hidden = true;
+          help = { key: 'finish', rungs: [
+            { say: 'Look at your working. Both values are in it.', pulse: '.goal' },
+            { say: 'The question asks for x and y. Type each one in its own box.' },
+            { say: 'x = ' + qHTML(pr.sol.x) + ' and y = ' + qHTML(pr.sol.y) + '.' },
+          ] };
           promptEl.innerHTML = 'Last step. Write the answer: <b>both</b> values.';
           let wrongTries = 0;
           MathLab.fields(area, {
@@ -248,16 +261,21 @@ MathLab.app('two-equations', {
           box.innerHTML = '<b>Check it in both equations</b><div class="checks">' +
             L.checkHTML(pr.e1, pair, ORDER, '①') + L.checkHTML(pr.e2, pair, ORDER, '②') + '</div>' +
             '<p class="process">' + (script.method === 'substitution' ? 'Substitution' : 'Elimination') + ' · ' + steps.length + ' steps' +
-            (misses === 0 && stuckCount === 0 ? ' · every step yours ⭐️' : ' · finished it') + '</p>';
+            (misses === 0 && !round.helped ? ' · every step yours ⭐️' : ' · finished it') + '</p>';
           stage.appendChild(box);
-          round.firstTry = misses === 0 && stuckCount === 0;
-          submit(true, Math.max(4, 20 - 3 * misses - 3 * stuckCount));
+          round.firstTry = misses === 0 && !round.helped;
+          submit(true, Math.max(4, 20 - 3 * misses - (round.helped ? 3 : 0)));
           const nextBtn = document.querySelector('[data-next]');
           if (nextBtn) nextBtn.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
 
         if (offerChoice) {
           promptEl.innerHTML = '① already says what ' + pr.p.solved + ' equals. Which method do you want?';
+          help = { key: 'method', rungs: [
+            { say: 'Both ways work. Pick the one with less to write.', pulse: '.working li' },
+            { say: '① already says what ' + pr.p.solved + ' is. You can put that straight into ②.' },
+            { say: 'Substitute ① into ②. It is quickest here.' },
+          ] };
           let chosen = 'sub';
           cur = MathLab.choice(area, {
             options: [

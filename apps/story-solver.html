@@ -23,7 +23,6 @@
 <script>
 MathLab.app('story-solver', {
   emoji: '🧾',
-  ownHints: true,
   title: 'Story Solver',
   tagline: 'Story → two equations → answer → does it make sense?',
   blurb: 'Word problems about tickets, coins, deals, shapes, ages and mixtures. Turn each one into two equations.',
@@ -163,26 +162,27 @@ MathLab.app('story-solver', {
     const s = Stories.make(opts.family ? pick([].concat(opts.family)) : undefined);
     const typed = !!opts.typed;
 
+    // Stuck? is the engine's ladder per step (look, think, do); it no longer fills the answer in
+    let help = { key: 'start', rungs: [] };
     const round = {
+      stuck: () => help,
       prompt: '',
       question: '',
       solution: s.sentence,
       explain: () => explainStory(s),
       mount(stage, submit) {
-        let misses = 0, stuck = 0, cur = null;
+        let misses = 0, cur = null;
         stage.innerHTML = `
           <p class="story">${s.text}</p>
           ${figure(s.figure)}
           <div class="letters" data-letters hidden></div>
           <ol class="working" data-working></ol>
           <p class="step-prompt" data-prompt></p>
-          <div data-area></div>
-          <div class="answer-row"><button type="button" class="ghost" data-stuck>Stuck?</button></div>`;
+          <div data-area></div>`;
         const lettersEl = stage.querySelector('[data-letters]');
         const working = stage.querySelector('[data-working]');
         const promptEl = stage.querySelector('[data-prompt]');
         const area = stage.querySelector('[data-area]');
-        const stuckBtn = stage.querySelector('[data-stuck]');
 
         const write = (tag, html) => {
           working.querySelectorAll('li').forEach((li) => li.classList.remove('now'));
@@ -210,15 +210,16 @@ MathLab.app('story-solver', {
           steps[at++]();
         };
 
-        stuckBtn.addEventListener('click', () => {
-          stuck++;
-          if (cur && cur.reveal) cur.reveal();
-          else if (cur && cur.fill) cur.fill();
-        });
+        const ask = (key, look, think, show) => { help = { key, rungs: [{ say: look, pulse: '.story' }, { say: think }, { say: show }] }; };
+        const letters0 = () => s.letters.map((l) => mathHTML(l.v) + ' = ' + qNice(s.sol[l.v])).join(', ');
+        const lettersLine = s.letters.map((l) => mathHTML(l.v) + ' = ' + l.means).join(', ');
 
         /* --- which kind of problem? --- */
         function kindStep() {
           promptEl.innerHTML = 'Before any maths: what kind of problem is this?';
+          ask('kind', 'Read the story again. What two things does it tell you about?',
+            'Is it about totals, a change, a speed, or a mix? Look at what you are given.',
+            'It is <b>' + Stories.KINDS[s.family].label + '</b>. ' + Stories.KINDS[s.family].blurb);
           const others = shuffle(Object.keys(Stories.KINDS).filter((k) => k !== s.family)).slice(0, 3);
           const options = shuffle([s.family, ...others]).map((k) => ({
             html: Stories.KINDS[k].label + '<span class="kind-blurb">' + Stories.KINDS[k].blurb + '</span>',
@@ -241,6 +242,10 @@ MathLab.app('story-solver', {
         /* --- pick each equation --- */
         function eqStep(e, k) {
           promptEl.innerHTML = e.prompt;
+          const slip = e.options.find((o) => !o.ok && o.why);
+          ask('eq' + k, 'Find the sentence in the story that this equation comes from. The letters mean: ' + lettersLine + '.',
+            slip ? 'A common slip here: ' + slip.why : 'Turn each part of the sentence into a term.',
+            e.because + '<br>' + rightHTML(s, e));
           const options = shuffle(e.options.map((o) => ({ html: optHTML(s, e, o), ok: o.ok, why: o.ok ? e.because : o.why, trap: o.trap })));
           cur = MathLab.choice(area, {
             options,
@@ -253,6 +258,9 @@ MathLab.app('story-solver', {
         function typedEquations() {
           promptEl.innerHTML = 'Write ' + (s.eqs.length > 1 ? 'two equations' : 'an equation') + ' for the story, using the letters above.';
           const vars = [...new Set(s.letters.map((l) => l.v))];
+          ask('typed', 'The letters mean: ' + lettersLine + '. Each sentence with a number gives one equation.',
+            'Write one sentence as maths first. Which two amounts does it say are equal?',
+            s.eqs.map((e, k) => (k ? '②' : '①') + ' ' + rightHTML(s, e)).join('<br>'));
           let tries = 0;
           const flds = s.eqs.map((e, k) => ({ key: 'e' + k, label: k ? '②' : '①' }));
           cur = MathLab.fields(area, {
@@ -295,6 +303,10 @@ MathLab.app('story-solver', {
         function solveStep() {
           promptEl.innerHTML = (s.solvePrompt || 'Now solve the pair.') + ' <span class="kind-blurb">Solve on paper, by substitution or elimination. Then type your answers.</span>';
           const letters = s.letters.map((l) => l.v);
+          ask('solve', 'Look at your equations in the working.',
+            solveTip(s).replace(/^<br>/, ''),
+            'The solution is ' + letters.map((k) => mathHTML(k) + ' = ' + qNice(s.sol[k])).join(', ') + '.');
+          help.rungs[0].pulse = '.working li';
           let tries = 0;
           cur = MathLab.fields(area, {
             fields: letters.map((v) => ({ key: v, label: mathHTML(v) + ' =' })),
@@ -341,6 +353,10 @@ MathLab.app('story-solver', {
         /* --- from the letter to every quantity the question asked about --- */
         function derivedStep() {
           promptEl.innerHTML = 'The question asked for all of them. Fill in each one.';
+          ask('derived', 'Look at the labels above. Each one is written with your letter.',
+            'Put ' + letters0() + ' into each expression: ' + s.derived.map((d) => d.label + ' = ' + d.html).join(', ') + '.',
+            s.derived.map((d) => d.label + ' = ' + qNice(d.value(s.sol))).join(', ') + '.');
+          help.rungs[0].pulse = '[data-letters]';
           const keys = s.derived.map((d, i) => 'd' + i);
           let tries = 0;
           cur = MathLab.fields(area, {
@@ -369,6 +385,10 @@ MathLab.app('story-solver', {
         function finalStep() {
           const f = s.final;
           promptEl.innerHTML = f.prompt;
+          ask('final', 'Read the last question. It wants one more thing, not the letters.',
+            'Use the values you found: ' + s.letters.map((l) => mathHTML(l.v) + ' = ' + qNice(s.sol[l.v])).join(', ') + '.',
+            f.options ? 'The answer is: ' + f.options.find((o) => o.ok).label + '.' : 'It is ' + qNice(f.value) + ' ' + f.unit + '. ' + (f.because || ''));
+          help.rungs[0].pulse = '[data-prompt]';
           if (f.options) {
             cur = MathLab.choice(area, {
               options: f.options.map((o) => ({ html: o.label, ok: o.ok, why: o.why, trap: o.trap })),
@@ -396,7 +416,6 @@ MathLab.app('story-solver', {
         }
 
         function settle() {
-          stuckBtn.hidden = true;
           promptEl.innerHTML = '';
           if (opts.kindOnly) {
             const box = document.createElement('div');
@@ -410,12 +429,12 @@ MathLab.app('story-solver', {
               '<div class="checks">' + s.eqs.map((e, i) => (e.layout || s.layout
                 ? L.checkDispHTML(layoutOf(s, e)(e.eq), s.sol, i ? '②' : '①', s.cents2 ? L.qMoney : qNice)
                 : L.checkHTML(e.eq, s.sol, s.order, i ? '②' : '①', s.cents2 ? L.qMoney : qNice))).join('') + '</div>' +
-              '<p class="process">' + (misses === 0 && stuck === 0 ? 'Every step yours ⭐️' : 'Finished it') + '</p>';
+              '<p class="process">' + (misses === 0 && !round.helped ? 'Every step yours ⭐️' : 'Finished it') + '</p>';
             stage.appendChild(box);
             if (s.graph) costGraph(stage, s);
           }
-          round.firstTry = misses === 0 && stuck === 0;
-          submit(true, Math.max(4, 20 - 3 * misses - 3 * stuck));
+          round.firstTry = misses === 0 && !round.helped;
+          submit(true, Math.max(4, 20 - 3 * misses - (round.helped ? 3 : 0)));
           const nb = document.querySelector('[data-next]');
           if (nb) nb.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
