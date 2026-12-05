@@ -1178,6 +1178,182 @@ for (const [level, make] of Object.entries(T.ROUNDS)) for (const stage of [1, 2,
 for (const need of ['parallel:gradL', 'parallel:parallel', 'turn:newx', 'turn:newy', 'turn:perp', 'reciprocal:tofrac', 'reciprocal:flip', 'reciprocal:perp', 'equation:gradL',
   'equation:want', 'findk:need', 'findk:direction', 'findk:step', 'findk:a', 'check:g1', 'check:g2', 'check:product', 'check:verdict']) ok(turnDrawSeen.has(need), 'turn draws', `no drawing was checked for ${need}`);
 
+/* ---------------- Line Writer: her answer drawn on the picture ----------------
+   Every option carries `draw`; every question carries `draw` (the right answer) and `drawOf` (any typed equation).
+   Each drawing is rebuilt here from the WORDS on the button (the text she reads, through the parser) and the round's own
+   numbers, never from the option's value field it was built from, in plain floats with no Writer code:
+     - the right option's drawing, and the question's, are the truth (the real line, the real point, the real bar)
+     - every wrong option is drawn where its button says, and is NOT the truth. The one exception is a right line in
+       the wrong form: it is the same line, so it is drawn as words ("same line, wrong form"), never as a second line
+     - any equation she types is drawn where it says (a line, a vertical line, a bar), and nothing when it is no line */
+
+const wPlain = (h) => String(h).replace(/<span class="frac"><span class="num">([^<]*)<\/span><span class="den">([^<]*)<\/span><\/span>/g, '$1/$2')
+  .replace(/<[^>]+>/g, '').replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim();
+/** A number or a gradient as the button prints it: "-3", "2/3", "undefined". */
+function wReadNum(text) {
+  const t = wPlain(text);
+  if (/undefined/.test(t)) return 'undef';
+  const m = t.match(/^(-?\d+)(?:\/(\d+))?$/);
+  if (!m) throw new Error('cannot read a number from "' + t + '"');
+  return Number(m[1]) / (m[2] ? Number(m[2]) : 1);
+}
+/** A point as the button prints it: "(3, -2)". */
+function wReadPoint(text) {
+  const m = wPlain(text).match(/^\((-?\d+), (-?\d+)\)$/);
+  if (!m) throw new Error('cannot read a point from "' + text + '"');
+  return { x: Number(m[1]), y: Number(m[2]) };
+}
+/** An equation as the button prints it, to ax + by = d for the letters given. */
+function wReadEq(text, xv = 'x', yv = 'y') {
+  const e = L.parseEquation(wPlain(text).toLowerCase());
+  if (!e) throw new Error('cannot read an equation from "' + text + '"');
+  return { a: f(e.co[xv.toLowerCase()] || 0), b: f(e.co[yv.toLowerCase()] || 0), d: f(e.k) };
+}
+// the shapes a drawing can have, built here
+const wLine = (P, slope) => (slope === 'undef' ? { kind: 'line', through: P, dx: 0, dy: 1 } : { kind: 'line', through: P, dx: 1, dy: slope });
+const wEq = ({ a, b, d }) => (a === 0 && b === 0 ? null : b === 0 ? wLine({ x: d / a, y: 0 }, 'undef') : wLine({ x: 0, y: d / b }, -a / b));
+const wBar = (start, rate) => ({ kind: 'bar', start, rate });
+const wSame = (u, v) => (u && v && u.kind === 'bar' ? v.kind === 'bar' && close(u.start, v.start) && close(u.rate, v.rate) : G.sameDraw(u, v));
+const wSameEq = (e1, e2) => wSame(wEq(e1), wEq(e2));
+
+/** What reading `v` of question `q` of round `r` should look like. null: nothing (a typed non-line). `extra` carries the truth of other questions. */
+function wExpected(r, q, v, where) {
+  const T = (id) => writerTruth(r, { ...q, id });
+  switch (r.level + ':' + q.id) {
+    case 'read:m': return wLine({ x: 0, y: T('c') }, v);
+    case 'read:c': return wLine({ x: 0, y: v }, T('m'));
+    case 'read:change': return v === 'slides' ? wLine({ x: 0, y: T('c') + 2 }, T('m')) : 'turns';
+    case 'form:toGeneral': case 'form:toMC': return wEq(v);
+    case 'intercepts:xint': case 'intercepts:yint': return { kind: 'point', at: v };
+    case 'point:c': return wLine({ x: 0, y: v }, f(r.m));
+    case 'two:grad': case 'graph:grad': return wLine(r.A, v);
+    case 'two:c': case 'graph:c': return wLine({ x: 0, y: v }, (r.B.y - r.A.y) / (r.B.x - r.A.x));
+    case 'graph:on': return { kind: 'point', at: v };
+    case 'point:line': case 'two:line': case 'graph:line': case 'through:line': return wEq(v);
+    case 'through:mid': return { kind: 'point', at: v };
+    case 'through:gradL': return r.kind === 'bisector' ? wLine(r.A, v) : wEq(fromText(r.text));   // the truth is L (or AB) itself
+    case 'through:want': return wLine(r.kind === 'bisector' ? { x: (r.A.x + r.B.x) / 2, y: (r.A.y + r.B.y) / 2 } : r.P, v);
+    case 'through:c': return wLine({ x: 0, y: v }, T('want'));
+    case 'story:start': return wBar(v, T('rate'));
+    case 'story:rate': return wBar(T('start'), v);
+    case 'story:line': return wBar(v.start, v.rate);
+  }
+  throw new Error('no expected Line Writer drawing for ' + r.level + ':' + q.id + ' ' + where);
+}
+/** The truth as a reading, from writerTruth. */
+function wTruthReading(r, q) {
+  if (r.level === 'graph' && q.id === 'on') return r.A;                // she may read any corner the line passes through; the one offered is A
+  const t = writerTruth(r, q);
+  if (q.kind === 'line') {
+    if (r.level === 'story') { const [P0, P1] = t.pts; return { start: P0[r.y], rate: P1[r.y] - P0[r.y] }; }
+    const [P0, P1] = t.pts;                                       // two points of the line → ax + by = d
+    const a = P0.y - P1.y, b = P1.x - P0.x;
+    return { a, b, d: a * P0.x + b * P0.y };
+  }
+  if (q.kind === 'form') return t.shape === 'general' ? { a: t.a, b: t.b, d: t.d } : { a: -t.m, b: 1, d: t.c };
+  return t;
+}
+/** The reading of an option from its button. */
+function wOptReading(r, q, o) {
+  if (q.kind === 'num' || q.kind === 'gradient') return wReadNum(o.text);
+  if (q.kind === 'point' || q.kind === 'onpoint') return wReadPoint(o.text);
+  if (q.kind === 'tag') return /slide/i.test(o.text) ? 'slides' : 'turns';
+  if (q.kind === 'form') return wReadEq(o.text);
+  if (q.kind === 'line' && r.level === 'story') { const e = wReadEq(o.text, r.x, r.y); return { start: e.d / e.b, rate: -e.a / e.b }; }
+  if (q.kind === 'line') return wReadEq(o.text);
+  throw new Error('no reading for kind ' + q.kind);
+}
+const wSeen = new Set();
+function checkWriterDraws(r, w) {
+  for (const q of r.qs) {
+    const where = `writer draws ${w} ${q.id}`;
+    wSeen.add(r.level + ':' + q.id);
+    ok(!!q.draw && typeof q.drawOf === 'function', where, 'the question has no draw / drawOf');
+    if (!q.draw) continue;
+    const truthR = wTruthReading(r, q);
+    const wantTruth = wExpected(r, q, truthR, where);
+    // the changed line: slides keeps the gradient and moves c up by 2; turns keeps c and changes the gradient. Judged on the line itself.
+    const changeOk = (d, slides) => {
+      const m0 = writerTruth(r, { ...q, id: 'm' }), c0 = writerTruth(r, { ...q, id: 'c' });
+      if (!(d.kind === 'line' && d.dx !== 0)) return false;
+      const m1 = d.dy / d.dx, c1 = d.through.y - d.through.x * m1;
+      return slides ? close(m1, m0) && close(c1, c0 + 2) : !close(m1, m0) && close(c1, c0);
+    };
+    if (r.level === 'read' && q.id === 'change') ok(changeOk(q.draw, truthR === 'slides'), where, 'the right guess is not drawn as the line it describes');
+    else ok(wSame(q.draw, wantTruth), where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(wantTruth)}`);
+    for (const o of q.opts || []) {
+      ok(!!o.draw, where, `option "${wPlain(o.text)}" has no drawing`);
+      if (!o.draw) continue;
+      const reading = wOptReading(r, q, o);
+      let want;
+      if (r.level === 'read' && q.id === 'change') { ok(changeOk(o.draw, reading === 'slides'), where, `the guess "${wPlain(o.text)}" is not drawn as what it says`); want = o.draw; }
+      else if (r.level === 'through' && q.id === 'gradL') {
+        // L (or AB) with the button's gradient, hung on a point that really lies on L (or on A)
+        const on = r.kind === 'bisector' ? r.A : o.draw.through;
+        if (r.kind !== 'bisector') { const l = fromText(r.text); ok(close(l.a * on.x + l.b * on.y, l.d), where, `option "${wPlain(o.text)}" hangs on ${JSON.stringify(on)}, which is not on L`); }
+        want = wLine(on, reading);
+      } else {
+        want = wExpected(r, q, reading, where);
+        if (q.kind === 'form' && !o.ok && wSameEq(reading, truthR)) want = { kind: 'tag', at: o.draw.at, text: 'same line, wrong form' };   // same line: words
+      }
+      ok(wSame(o.draw, want), where, `option "${wPlain(o.text)}" is drawn as ${JSON.stringify(o.draw)}, the button says ${JSON.stringify(want)}`);
+      if (o.ok) ok(wSame(o.draw, q.draw), where, 'the right option is not drawn as the truth');
+      else ok(!wSame(o.draw, q.draw), where, `wrong option "${wPlain(o.text)}" (${o.trap}) is drawn exactly like the truth`);
+      // the sentence under a wrong answer ("Your line goes down. The right one goes up.") says what the drawing shows: judged on the geometry the button gives
+      if (!o.ok && o.draw.kind !== 'tag' && !(r.level === 'read' && q.id === 'change')) {
+        const said = W.see(o.draw, q.draw), sl = (d) => (d.dx === 0 ? Infinity : d.dy / d.dx);
+        const way = (v) => (v === Infinity ? 'goes straight up' : close(v, 0) ? 'is flat' : v > 0 ? 'goes up' : 'goes down');
+        ok(said !== '' && said.split(/(?<=\.)\s/).every((x) => x.split(' ').length <= 14), where + ' says', `no short sentence for a wrong option (${o.trap}): "${said}"`);
+        if (want.kind === 'line' && wantTruth.kind === 'line') {
+          const a = sl(want), b = sl(wantTruth), m = said.match(/^Your line (goes up|goes down|is flat|goes straight up)\. The right one (goes up|goes down|is flat|goes straight up)\.$/);
+          if (m) ok(m[1] === way(a) && m[2] === way(b) && m[1] !== m[2], where + ' says', `"${said}" but yours is ${way(a)} and the right one ${way(b)}`);
+          else if (/steeper|flatter/.test(said)) ok(way(a) === way(b) && (/steeper/.test(said) ? Math.abs(a) > Math.abs(b) : Math.abs(a) < Math.abs(b)), where + ' says', `"${said}" but the slopes are ${a} and ${b}`);
+          else {
+            const cut = (d, v) => (v === Infinity ? d.through.x : d.through.y - d.through.x * v);
+            const sits = said.match(/sits (higher up|lower down|further right|further left)/);
+            ok(!!sits && (a === b || close(a, b)) && (/higher|right/.test(sits[1]) ? cut(want, a) > cut(wantTruth, b) : cut(want, a) < cut(wantTruth, b)), where + ' says', `"${said}" but the slopes are ${a} and ${b}`);
+          }
+        } else if (want.kind === 'point') {
+          const dx = want.at.x - wantTruth.at.x, dy = want.at.y - wantTruth.at.y;
+          const m = said.match(/^Your dot is (?:(\d+) (right|left))?(?: and )?(?:(\d+) (up|down))? from the right one\.$/);
+          ok(!!m && (m[1] ? Number(m[1]) * (m[2] === 'right' ? 1 : -1) : 0) === dx && (m[3] ? Number(m[3]) * (m[4] === 'up' ? 1 : -1) : 0) === dy, where + ' says', `"${said}" for a dot at ${dx}, ${dy} from the right one`);
+        } else if (want.kind === 'bar') {
+          const grows = (d) => d.rate > 0;
+          if (/grow|shrink/.test(said)) ok(grows(want) !== grows(wantTruth) && (/make it grow/.test(said) ? grows(want) : !grows(want)), where + ' says', `"${said}" but rates are ${want.rate} and ${wantTruth.rate}`);
+          else if (/faster|slower/.test(said)) ok(Math.sign(want.rate) === Math.sign(wantTruth.rate) && (/faster/.test(said) ? Math.abs(want.rate) > Math.abs(wantTruth.rate) : Math.abs(want.rate) < Math.abs(wantTruth.rate)), where + ' says', `"${said}" but rates are ${want.rate} and ${wantTruth.rate}`);
+          else ok(/starts (higher|lower)/.test(said) && close(want.rate, wantTruth.rate) && (/higher/.test(said) ? want.start > wantTruth.start : want.start < wantTruth.start), where + ' says', `"${said}" for starts ${want.start} and ${wantTruth.start}`);
+        }
+      }
+      if (q.kind === 'form' && o.draw.kind === 'tag') ok(o.trap === 'x-negative', where, `only the x-negative trap is the same line, not ${o.trap}`);
+    }
+    // a typed answer: every trap she may type is drawn like its option, and equations nobody listed are drawn where they say
+    if (q.kind === 'line') {
+      const x = r.level === 'story' ? r.x.toLowerCase() : 'x', y = r.level === 'story' ? r.y.toLowerCase() : 'y';
+      const typed = [[y + ' = 2' + x + ' - 3', 2, -3], [y + ' = -1/2' + x + ' + 1', -0.5, 1], [y + ' = 4', 0, 4], [y + ' = ' + x, 1, 0], [y + ' = -3' + x, -3, 0]];
+      for (const [text, m, c] of typed) {
+        const got = q.drawOf(L.parseEquation(text));
+        const want = r.level === 'story' ? wBar(c, m) : wLine({ x: 0, y: c }, m);
+        ok(wSame(got, want), where, `typed "${text}" is drawn as ${JSON.stringify(got)}, should be ${JSON.stringify(want)}`);
+      }
+      if (r.level !== 'story') {
+        for (const [text, a, b, d] of [['3x + 2y = 6', 3, 2, 6], ['x = 4', 1, 0, 4], ['x = -1', 1, 0, -1], ['2x + 3y = 0', 2, 3, 0], ['5 = 3x + y', 3, 1, 5]]) {
+          const e = L.parseEquation(text);
+          ok(wSame(q.drawOf(e), wEq({ a, b, d })), where, `typed "${text}" is not drawn as ${a}x + ${b}y = ${d}`);
+        }
+        ok(q.drawOf({ co: {}, k: { n: 3, d: 1 } }) === null, where, 'an equation with no x and no y was drawn');
+      } else ok(q.drawOf(L.parseEquation('5 = ' + x)) === null, where, 'a story equation with no y was drawn as a bar');
+    }
+  }
+}
+for (const [level, make] of Object.entries(W.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) checkWriterDraws(make(stage), `${level} stage ${stage}`);
+for (const need of ['read:m', 'read:c', 'read:change', 'form:toGeneral', 'form:toMC', 'intercepts:xint', 'intercepts:yint', 'point:c', 'point:line', 'two:grad', 'two:c', 'two:line',
+  'graph:on', 'graph:grad', 'graph:c', 'graph:line', 'through:mid', 'through:gradL', 'through:want', 'through:c', 'through:line', 'story:start', 'story:rate', 'story:line']) ok(wSeen.has(need), 'writer draws', `no drawing was checked for ${need}`);
+// the given line of a form round is the line in its text
+for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
+  const r = W.ROUNDS.form(stage), l = fromText(r.text);
+  ok(wSame(r.given, wEq(l)), 'writer draws form', `the given line is not the line of "${r.text}"`);
+}
+
 /* ---------------- Point Lab: the Stuck? ladders ----------------
    Every question of every round at every stage carries three rungs (look, think, do): words, at most 25 of them,
    a `look` that names a part of the card. Rungs 1 and 2 must not give the answer away, rung 3 must state it, and

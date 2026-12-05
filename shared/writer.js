@@ -597,8 +597,159 @@ const Writer = (() => {
       : v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
         ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dispDeep(x, k)])) : v);
 
-  const RAW = { read: readRound, form: formRound, intercepts: interceptRound, point: pointRound, two: twoRound, graph: graphRound, through: throughRound, story: storyRound };
-  const ROUNDS = Object.fromEntries(Object.entries(RAW).map(([k, make]) => [k, (...a) => dispDeep(make(...a))]));
+  /* ================= drawings of an answer =================
+     Every option, and every typed trap, carries `draw`: what that answer would look like (the spec Grid.mark draws, see
+     shared/README.md; the story levels use `{ kind: 'bar', start, rate }`, a bar that Line Writer draws itself, because
+     their numbers do not fit the ±6 grid). The question carries `draw` (the right answer) and `drawOf(value)`, which draws
+     any equation she types. Built here, from the round's own numbers, so tools/check-coord.mjs can read them. Plain floats. */
 
-  return { ROUNDS, mistakeRound: () => dispDeep(mistakeRound()), lineRight, mcText, mcHTML, genText, general, term, disp, STORIES };
+  const fl = (v) => (v === undefined || v === null ? 0 : typeof v === 'number' ? v : L.num(qn(v)));
+  const Dw = {
+    point: (p) => ({ kind: 'point', at: { x: fl(p.x), y: fl(p.y) } }),
+    line: (P, dx, dy) => ({ kind: 'line', through: { x: fl(P.x), y: fl(P.y) }, dx, dy }),
+    /** y = mx + c */
+    mc: (m, c) => Dw.line({ x: 0, y: c }, qn(m).d, qn(m).n),
+    /** ax + by = d */
+    gen: (a, b, d) => (fl(b) === 0 ? Dw.line({ x: fl(d) / fl(a), y: 0 }, 0, 1) : Dw.line({ x: 0, y: fl(d) / fl(b) }, fl(b), -fl(a))),
+    /** the line through P with gradient g (a fraction, or Coord's "undefined") */
+    slope: (P, g) => (C.isUndef(g) ? Dw.line(P, 0, 1) : Dw.line(P, qn(g).d, qn(g).n)),
+    tag: (at, text) => ({ kind: 'tag', at, text }),
+    bar: (start, rate) => ({ kind: 'bar', start: fl(start), rate: fl(rate) }),
+  };
+  const coefOf = (e, v) => { const k = e.co[v] !== undefined ? e.co[v] : e.co[v.toLowerCase()] !== undefined ? e.co[v.toLowerCase()] : e.co[v.toUpperCase()]; return fl(k); };
+  /** An equation (as the parser returns it) as a line on the grid, or null when it has no x and no y. Any letters. */
+  const eqLine = (e, xv = 'x', yv = 'y') => {
+    if (!e || !e.co) return null;
+    const a = coefOf(e, xv), b = coefOf(e, yv);
+    return a === 0 && b === 0 ? null : Dw.gen(a, b, fl(e.k));
+  };
+  /** An equation y = start + rate·x as a bar (the story levels), or null when y is not on one side. */
+  const eqBar = (e, xv, yv) => {
+    if (!e || !e.co) return null;
+    const a = coefOf(e, xv), b = coefOf(e, yv);
+    return b === 0 ? null : Dw.bar(fl(e.k) / b, -a / b);
+  };
+  /** Do two line drawings lie on one line? (cross-multiplied, the way a line is the same line however it is written) */
+  const sameLineDraw = (u, v) => u.kind === 'line' && v.kind === 'line'
+    && Math.abs(u.dx * v.dy - u.dy * v.dx) < 1e-9 && Math.abs((v.through.x - u.through.x) * u.dy - (v.through.y - u.through.y) * u.dx) < 1e-9;
+
+  /** Give every option of the question `q` its picture: f(value) → spec. */
+  function drawn(q, f) {
+    if (!q) return;
+    for (const o of q.opts || []) o.draw = f(o.val);
+    q.drawOf = f;
+    q.draw = f(q.truth);
+  }
+  /** A point on line ax + by = d that lies well inside the grid (so a gradient can be drawn through it). */
+  function insidePoint(a, b, d) {
+    let best = null;
+    for (let x = -5; x <= 5; x += 0.5) {
+      const y = b ? (d - a * x) / b : 0;
+      if (Math.abs(y) <= 5 && (!best || Math.abs(x) + Math.abs(y) < Math.abs(best.x) + Math.abs(best.y))) best = { x, y };
+    }
+    return best || { x: 0, y: b ? d / b : 0 };
+  }
+
+  function withDraws(r) {
+    const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const eq = (e) => eqLine(e, 'x', 'y');
+    switch (r.level) {
+      case 'read': {
+        const m = qn(r.m), c = qn(r.c);
+        // the guess: what the line does when c grows by 2, or when m changes (the same two lines the picture shows)
+        r.turned = Math.abs(L.num(m)) >= 3 ? L.div(m, 3) : L.mul(m, 2);
+        drawn(q.m, (v) => Dw.mc(v, c));
+        drawn(q.c, (v) => Dw.mc(m, v));
+        drawn(q.change, (v) => (v === 'slides' ? Dw.mc(m, L.add(c, 2)) : Dw.mc(r.turned, c)));
+        break;
+      }
+      case 'form': {
+        const only = r.qs[0];
+        drawn(only, (v) => (v.shape === 'general' ? Dw.gen(v.a, v.b, v.d) : Dw.mc(v.m, v.c)));
+        // the right line in the wrong form (x-term negative) is the same line: it is drawn as words, not as a second line
+        for (const o of only.opts) if (!o.ok && sameLineDraw(o.draw, only.draw)) o.draw = Dw.tag({ x: -3, y: -4.5 }, 'same line, wrong form');
+        r.given = only.draw;
+        break;
+      }
+      case 'intercepts':
+        drawn(q.xint, Dw.point); drawn(q.yint, Dw.point);
+        break;
+      case 'point':
+        drawn(q.c, (v) => Dw.mc(r.m, v));
+        drawn(q.line, eq);
+        break;
+      case 'two':
+        drawn(q.grad, (g) => Dw.slope(r.A, g));
+        drawn(q.c, (v) => Dw.mc(r.m, v));
+        drawn(q.line, eq);
+        break;
+      case 'graph':
+        drawn(q.on, Dw.point);
+        if (q.on) q.on.draw = Dw.point(r.A);          // the question's truth is the line; the point she reads is A
+        drawn(q.grad, (g) => Dw.slope(r.A, g));
+        drawn(q.c, (v) => Dw.mc(r.m, v));
+        drawn(q.line, eq);
+        break;
+      case 'through': {
+        const bis = r.kind === 'bisector';
+        const on = bis ? r.A : insidePoint(r.a, r.b, r.d);   // a point of AB, or of L, to hang the gradient on
+        drawn(q.mid, Dw.point);
+        drawn(q.gradL, (g) => Dw.slope(on, g));
+        drawn(q.want, (g) => Dw.slope(r.P, g));
+        drawn(q.c, (v) => Dw.mc(r.w, v));
+        drawn(q.line, eq);
+        break;
+      }
+      case 'story': {
+        drawn(q.start, (v) => Dw.bar(v, r.rate));
+        drawn(q.rate, (v) => Dw.bar(r.S, v));
+        drawn(q.line, (e) => eqBar(e, r.x, r.y));
+        break;
+      }
+    }
+    if (q.line && r.level !== 'story') q.line.drawOf = eq;
+    return r;
+  }
+
+
+  /**
+   * One plain sentence on what the difference between her drawing and the right one means: "Your line goes down. The right
+   * one goes up." Words follow WRITING.md (short, everyday). '' when there is nothing to say (a drawing of words).
+   */
+  function see(yours, right) {
+    if (!yours || !right || yours.kind !== right.kind) return '';
+    const e = 1e-9;
+    if (yours.kind === 'line') {
+      const slope = (d) => (d.dx === 0 ? Infinity : d.dy / d.dx);
+      const a = slope(yours), b = slope(right);
+      const way = (v) => (v === Infinity ? 'goes straight up' : Math.abs(v) < e ? 'is flat' : v > 0 ? 'goes up' : 'goes down');
+      if (a === b || Math.abs(a - b) < e) {
+        // the same direction: one sits to the side of the other
+        const cut = (d, v) => (v === Infinity ? d.through.x : d.through.y - d.through.x * v);
+        const ca = cut(yours, a), cb = cut(right, b);
+        if (Math.abs(ca - cb) < e) return '';
+        return 'Your line runs the same way, but it sits ' + (a === Infinity ? (ca > cb ? 'further right' : 'further left') : ca > cb ? 'higher up' : 'lower down') + '.';
+      }
+      if (way(a) !== way(b)) return 'Your line ' + way(a) + '. The right one ' + way(b) + '.';
+      return 'Your line is ' + (Math.abs(a) > Math.abs(b) ? 'steeper' : 'flatter') + ' than the right one.';
+    }
+    if (yours.kind === 'point') {
+      const dx = yours.at.x - right.at.x, dy = yours.at.y - right.at.y;
+      const bits = [];
+      if (Math.abs(dx) > e) bits.push(Math.abs(dx) + (dx > 0 ? ' right' : ' left'));
+      if (Math.abs(dy) > e) bits.push(Math.abs(dy) + (dy > 0 ? ' up' : ' down'));
+      return bits.length ? 'Your dot is ' + bits.join(' and ') + ' from the right one.' : '';
+    }
+    if (yours.kind === 'bar') {
+      if (Math.sign(yours.rate) !== Math.sign(right.rate)) return 'Your numbers make it ' + (yours.rate > 0 ? 'grow' : 'shrink') + '. The story ' + (right.rate > 0 ? 'grows' : 'shrinks') + '.';
+      if (Math.abs(yours.rate - right.rate) > e) return 'Your numbers make it change ' + (Math.abs(yours.rate) > Math.abs(right.rate) ? 'faster' : 'slower') + ' than the story.';
+      return Math.abs(yours.start - right.start) > e ? 'Your bar starts ' + (yours.start > right.start ? 'higher' : 'lower') + ' than the story.' : '';
+    }
+    return '';
+  }
+
+  const RAW = { read: readRound, form: formRound, intercepts: interceptRound, point: pointRound, two: twoRound, graph: graphRound, through: throughRound, story: storyRound };
+  const ROUNDS = Object.fromEntries(Object.entries(RAW).map(([k, make]) => [k, (...a) => dispDeep(withDraws(make(...a)))]));
+
+  return { ROUNDS, see, eqLine, eqBar, sameLineDraw, mistakeRound: () => dispDeep(mistakeRound()), lineRight, mcText, mcHTML, genText, general, term, disp, STORIES };
 })();
