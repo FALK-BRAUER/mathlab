@@ -1075,6 +1075,109 @@ for (const [level, make] of Object.entries(C.ROUNDS)) for (const stage of [1, 2,
 for (const need of ['distance:xstep', 'distance:ystep', 'distance:length', 'distance:simplify', 'middle:midx', 'middle:midy', 'middle:mid', 'steps:goal', 'steep:xstep',
   'steep:ystep', 'steep:gradient', 'find:direction', 'find:step', 'find:a', 'triangle:kind', 'triangle:corner']) ok(drawSeen.has(need), 'draws', `no drawing was checked for ${need}`);
 
+/* ---------------- Turn It: her answer drawn on the picture ----------------
+   The same idea as Point Lab above. Every gradient option of every round (and every step option of the turn, and the
+   number steps and the verdict) carries `draw`. Each is rebuilt here from the round's points and the option's value, in
+   plain floats with no Turn or Coord code. Then
+     - the question's drawing and the right option's drawing equal the truth (turnTruth, also floats)
+     - every wrong option's drawing equals what its value looks like, and is NOT the truth
+     - a drawing is also checked against the WORDS on its button: the slope of the drawn line is the number printed on
+       the button, a tag says the printed word. (The value an option was built from is not the witness.)
+     - the lines of a pair of equations (⑥) pass through the grid points they are drawn on, and lines that meet cross there */
+
+/** A gradient as a plain float, or 'undef', read from the words on a button ("−5/3", "undefined", "2", a stacked fraction). */
+const readButton = (html) => {
+  const words = String(html).replace(/<[^>]+>/g, ' ').replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim();
+  if (/undefined/.test(words)) return 'undef';
+  const nums = (words.match(/\d+/g) || []).map(Number);
+  if (nums.length < 1 || nums.length > 2) return NaN;
+  return (words.startsWith('-') ? -1 : 1) * nums[0] / (nums[1] || 1);
+};
+const lineThrough = (P, g) => (g === 'undef' ? { kind: 'line', through: P, dx: 0, dy: 1 } : { kind: 'line', through: P, dx: 1, dy: g });
+const rot90 = (x, y) => [-y, x];                                           // a quarter turn anticlockwise
+/** What the answer `val` to question `id` of a Turn It round should look like, worked out here. */
+function expectedTurnDraw(r, id, val) {
+  const key = r.level + ':' + id, v = val === 'undef' || typeof val === 'string' ? val : f(val);
+  const gradient = (x) => (C.isUndef(x) ? 'undef' : f(x));
+  switch (key) {
+    case 'parallel:gradL': return lineThrough(r.A, C.isUndef(val) ? 'undef' : v);
+    case 'parallel:parallel': return lineThrough(r.P, C.isUndef(val) ? 'undef' : v);
+    case 'turn:newx': return { kind: 'segment', from: r.A, to: { x: r.A.x + v, y: r.A.y } };
+    case 'turn:newy': { const [nx] = rot90(r.B.x - r.A.x, r.B.y - r.A.y); return { kind: 'segment', from: { x: r.A.x + nx, y: r.A.y }, to: { x: r.A.x + nx, y: r.A.y + v } }; }
+    case 'turn:perp': return lineThrough(r.A, C.isUndef(val) ? 'undef' : v);
+    case 'reciprocal:perp': return lineThrough({ x: 0, y: 0 }, C.isUndef(val) ? 'undef' : v);
+    case 'equation:gradL': case 'equation:want': return lineThrough(r.A, C.isUndef(val) ? 'undef' : v);
+    case 'findk:need': return lineThrough(r.unknown === 'y1' ? r.B : r.A, C.isUndef(val) ? 'undef' : v);
+    case 'check:g1': return lineThrough(r.P1, C.isUndef(val) ? 'undef' : v);
+    case 'check:g2': return lineThrough(r.P2, C.isUndef(val) ? 'undef' : v);
+    case 'check:verdict': return { kind: 'tag', at: { x: (r.P1.x + r.P2.x) / 2, y: (r.P1.y + r.P2.y) / 2 }, text: val };
+    case 'check:product': return { kind: 'tag', at: { x: (r.P1.x + r.P2.x) / 2, y: (r.P1.y + r.P2.y) / 2 }, text: null };
+    case 'reciprocal:tofrac': case 'reciprocal:flip': return { kind: 'tag', at: { x: 0, y: -3 }, text: null };
+    default: return expectedDraw({ ...r, level: 'find' }, id, val);        // findk:direction / step / a are Point Lab's, drawn by Coord
+  }
+}
+/** A tag's number, read from its words, against the value it stands for. */
+const tagNumber = (t) => { const m = String(t).replace(/[−–]/g, '-').match(/^(-?\d+)(?:\/(\d+))?$/); return m ? Number(m[1]) / Number(m[2] || 1) : NaN; };
+const turnDrawSeen = new Set();
+function checkTurnDraws(r, w) {
+  if (r.level === 'check') {
+    // ⑥ is built backwards: both lines pass through the grid points they are drawn on, and lines that meet cross at one of them
+    const e1 = fromText(r.t1), e2 = fromText(r.t2);
+    ok(close(e1.a * r.P1.x + e1.b * r.P1.y, e1.d), `turn draws ${w}`, `"${r.t1}" misses its point ${JSON.stringify(r.P1)}`);
+    ok(close(e2.a * r.P2.x + e2.b * r.P2.y, e2.d), `turn draws ${w}`, `"${r.t2}" misses its point ${JSON.stringify(r.P2)}`);
+    if (r.truth !== 'parallel') ok(r.P1.x === r.P2.x && r.P1.y === r.P2.y, `turn draws ${w}`, 'lines that meet are not drawn crossing at one grid point');
+    ok(onGrid(r.P1) && onGrid(r.P2), `turn draws ${w}`, 'a line is built on a point off the grid');
+  }
+  for (const q of r.qs) {
+    const where = `turn draws ${w} ${q.id}`, key = r.level + ':' + q.id;
+    turnDrawSeen.add(key);
+    const tv = r.level === 'findk' && q.id !== 'need' ? drawTruth({ ...r, level: 'find' }, q.id) : turnTruth(r, q);   // the find steps are Point Lab's: its own truth
+    const isTag = key === 'check:verdict' || key === 'check:product' || key === 'reciprocal:tofrac' || key === 'reciprocal:flip';
+    const want = key === 'check:verdict' ? expectedTurnDraw(r, q.id, tv) : expectedTurnDraw(r, q.id, tv === 'undef' ? C.UNDEF : tv);
+    ok(!!q.draw, where, 'the question has no drawing');
+    if (!q.draw) continue;
+    if (isTag) {
+      if (key === 'check:verdict') ok(G.sameDraw(q.draw, want) && q.draw.at.x === want.at.x && q.draw.at.y === want.at.y, where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(want)}`);
+      else ok(close(tagNumber(q.draw.text), tv) && q.draw.at.x === want.at.x && q.draw.at.y === want.at.y, where, `truth tag says "${q.draw.text}", the truth is ${tv}`);
+    } else ok(G.sameDraw(q.draw, expectedTurnDraw(r, q.id, tv === 'undef' ? C.UNDEF : tv)), where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(expectedTurnDraw(r, q.id, tv === 'undef' ? C.UNDEF : tv))}`);
+    for (const o of q.opts || []) {
+      ok(!!o.draw, where, `option "${strip(o.text)}" has no drawing`);
+      if (!o.draw) continue;
+      if (isTag) {
+        if (key === 'check:verdict') {
+          ok(o.draw.kind === 'tag' && o.draw.text === strip(o.text).replace(/\|/g, '').trim(), where, `the button says "${strip(o.text)}" but the tag says "${o.draw.text}"`);
+        } else {
+          // the number on the picture is the number on the button, and the right one is the truth
+          const read = readButton(o.text);
+          ok(close(tagNumber(o.draw.text), read), where, `the button says ${read} but the tag on the picture says "${o.draw.text}"`);
+          ok(!!o.ok === close(read, tv), where, `option ${read}: right=${!!o.ok} but the truth is ${tv}`);
+        }
+        ok(!!o.ok === G.sameDraw(o.draw, q.draw) || key !== 'check:verdict', where, `option "${strip(o.text)}": right=${!!o.ok} but drawn ${G.sameDraw(o.draw, q.draw) ? 'like' : 'unlike'} the truth`);
+        if (key !== 'check:verdict') ok(o.ok || tagNumber(o.draw.text) !== tagNumber(q.draw.text), where, `wrong option "${strip(o.text)}" is written like the truth`);
+        continue;
+      }
+      const exp = expectedTurnDraw(r, q.id, o.val);
+      ok(G.sameDraw(o.draw, exp), where, `option "${strip(o.text)}" is drawn as ${JSON.stringify(o.draw)}, expected ${JSON.stringify(exp)}`);
+      if (q.kind === 'gradient') {
+        // the drawing against the words on the button, not against the option's own value
+        const read = readButton(o.text), d = o.draw;
+        ok(d.kind === 'line' && (read === 'undef' ? d.dx === 0 && d.dy !== 0 : d.dx !== 0 && close(d.dy / d.dx, read)), where,
+          `the button says ${strip(o.text)} (${read}) but the line drawn has gradient ${d.dy}/${d.dx}`);
+      }
+      if (o.ok) ok(G.sameDraw(o.draw, q.draw), where, 'the right option is not drawn as the truth');
+      else ok(!G.sameDraw(o.draw, q.draw), where, `wrong option "${strip(o.text)}" (${o.trap}) is drawn exactly like the truth`);
+    }
+    if (key === 'findk:a') for (const v of [-6, -2.5, 0, 1, 4, 5.5]) ok(G.sameDraw(q.drawOf(v), expectedDraw({ ...r, level: 'find' }, 'a', v)), where, `a typed ${v} is not drawn where ${v} is`);
+    for (const t of q.typed || []) {
+      ok(!!t.draw && G.sameDraw(t.draw, expectedTurnDraw(r, q.id, t.val)), where, `typed trap ${t.trap} is not drawn where its value says`);
+      ok(!G.sameDraw(t.draw, q.draw), where, `typed trap ${t.trap} is drawn exactly like the truth`);
+    }
+  }
+}
+for (const [level, make] of Object.entries(T.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) checkTurnDraws(make(stage), `${level} stage ${stage}`);
+for (const need of ['parallel:gradL', 'parallel:parallel', 'turn:newx', 'turn:newy', 'turn:perp', 'reciprocal:tofrac', 'reciprocal:flip', 'reciprocal:perp', 'equation:gradL',
+  'equation:want', 'findk:need', 'findk:direction', 'findk:step', 'findk:a', 'check:g1', 'check:g2', 'check:product', 'check:verdict']) ok(turnDrawSeen.has(need), 'turn draws', `no drawing was checked for ${need}`);
+
 /* ---------------- Point Lab: the Stuck? ladders ----------------
    Every question of every round at every stage carries three rungs (look, think, do): words, at most 25 of them,
    a `look` that names a part of the card. Rungs 1 and 2 must not give the answer away, rung 3 must state it, and
