@@ -20,6 +20,22 @@ const Turn = (() => {
   const flip = (g) => (isUndef(g) ? Q(0) : L.isZero(g) ? UNDEF : L.div(1, g));
   const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 
+  /* ---------- Stuck? ladders ----------
+     Every question carries `rungs`: [look, think, do]. Look says where to look and lights a part of the card (`pulse`
+     is a selector, or TITLE for the question she is on). Think asks a question with her numbers. Do names the step
+     and may hold the answer of that step. Built from the round's own numbers, so the checker can read and test them.
+     Stage 3 has no picture: the same rungs point at the words of the question instead. */
+  const SEL = {
+    question: '.question', steps: '.grid-wrap .g-xstep, .grid-wrap .g-ystep, .grid-wrap .g-plain',
+    xstep: '.grid-wrap .g-xstep, .grid-wrap .g-plain', ystep: '.grid-wrap .g-ystep, .grid-wrap .g-plain',
+    line: '.grid-wrap .g-seg', turned: '.grid-wrap .g-good', hot: '.grid-wrap .g-pt-hot', grid: '.grid-wrap', turnBtn: '.turn-btn',
+  };
+  const TITLE = '@title';                                  // the question she is answering now: the app finds it
+  const rung = (say, pulse) => (pulse ? { say, pulse } : { say });
+  const pic = (stage, sel) => (stage < 3 ? sel : SEL.question);
+  const upDown = (v) => (v > 0 ? 'up' : 'down');
+  const sgn = (v) => (v > 0 ? 'positive' : 'negative');
+
   /** A gradient p/q in lowest terms, |p|, q ≤ r, not ±1 (so flipping and turning both show). */
   function niceG(r = 4) {
     for (;;) {
@@ -102,6 +118,24 @@ const Turn = (() => {
       ], sameGradient) });
     }
     qs.push({ id: 'parallel', kind: 'gradient', title: stage === 1 ? 'So a line parallel to L has gradient…' : 'Gradient of a line parallel to L?', truth: g, opts: parallelOptions(g) });
+    const flat = dy === 0, up = dx === 0;
+    const rungs = {
+      gradL: [
+        rung('Look at the triangle on line L. It shows how far the line goes across and how far up or down.', SEL.steps),
+        rung(flat ? 'The line goes across but does not go up or down at all. How much does it rise for each 1 across?'
+          : up ? 'The line goes straight up and does not go across at all. What is the across step? Can you divide by it?'
+            : 'The line goes ' + dx + ' across and ' + Math.abs(dy) + ' ' + upDown(dy) + '. Is the gradient positive or negative? Which step goes on top?'),
+        rung(flat ? 'It rises by 0 for each ' + dx + ' across. 0 ÷ ' + dx + ' = 0. The gradient is 0.'
+          : up ? 'The across step is 0. You cannot divide by 0, so the gradient is undefined.'
+            : 'Gradient = y-step ÷ x-step = ' + n(dy) + ' ÷ ' + dx + ' = ' + gText(g) + '.'),
+      ],
+      parallel: [
+        rung(stage < 3 ? 'Look at line L and the point P. The new line goes through P and runs the same way as L.' : 'Parallel lines run the same way and never meet. Look at the gradient of L in the question.', stage < 3 ? SEL.hot : SEL.question),
+        rung(stage < 3 ? 'Slide the same triangle from L to P. Do its steps change?' : 'The new line runs the same way as L. Does its gradient change, or stay the same?', pic(stage, SEL.steps)),
+        rung('Parallel lines have the same gradient as L: ' + gText(g) + '.'),
+      ],
+    };
+    qs.forEach((q) => { q.rungs = rungs[q.id]; });
     return { level: 'parallel', stage, A, B, P, dx, dy, g, qs, answer: 'Gradient ' + gText(g),
       statement: 'Line L has gradient ' + gText(g) + '. Find the gradient of a line parallel to L.' };
   }
@@ -135,6 +169,33 @@ const Turn = (() => {
       ], sameNum) });
     }
     qs.push({ id: 'perp', kind: 'gradient', title: stage === 1 ? 'So the gradient of the turned line is…' : 'Gradient of a line perpendicular to L?', truth: perp(g), opts: perpOptions(g) });
+    const p = perp(g), side = (v) => (v > 0 ? 'right' : 'left');
+    const rungs = {
+      newx: [
+        rung('Look at the arrow that goes up or down. A quarter turn makes it go across.', SEL.ystep),
+        rung('The y-step is ' + n(dy) + ': ' + Math.abs(dy) + ' ' + upDown(dy) + '. After a quarter turn, does it point left or right?'),
+        rung(upDown(dy)[0].toUpperCase() + upDown(dy).slice(1) + ' turns into ' + side(nx) + '. The new x-step is ' + n(nx) + '.'),
+      ],
+      newy: [
+        rung('Look at the arrow that goes across. A quarter turn makes it go up or down.', SEL.xstep),
+        rung('The x-step is ' + n(dx) + ': ' + dx + ' to the right. After a quarter turn, does it point up or down?'),
+        rung('Right turns into up. The new y-step is ' + n(ny) + '.'),
+      ],
+      perp: stage === 1 ? [
+        rung('Look at the turned triangle. Its two arrows are the new x-step and the new y-step.', SEL.turned),
+        rung('New x-step ' + n(nx) + ', new y-step ' + n(ny) + '. Gradient is y-step ÷ x-step. What is ' + n(ny) + ' ÷ ' + br(nx) + '?'),
+        rung(n(ny) + ' ÷ ' + br(nx) + ' = ' + gText(p) + '. It is the same as flipping ' + gText(g) + ' and changing the sign.'),
+      ] : stage === 2 ? [
+        rung('Turn the triangle on L a quarter around A. Where do its arrows point after the turn?', SEL.steps),
+        rung('L goes ' + dx + ' across and ' + Math.abs(dy) + ' ' + upDown(dy) + '. The steps swap places and one sign changes. What are the new steps?'),
+        rung('The new steps are ' + n(nx) + ' across and ' + n(ny) + ' up. Gradient = ' + n(ny) + ' ÷ ' + br(nx) + ' = ' + gText(p) + '.'),
+      ] : [
+        rung('Perpendicular lines meet at a right angle. Think of turning the line a quarter. Look at the gradient of L.', SEL.question),
+        rung('Flip ' + gText(g) + ': top and bottom swap places. Then change the sign.'),
+        rung('Flip ' + gText(g) + ' to get ' + gText(flip(g)) + '. Change the sign: ' + gText(p) + '.'),
+      ],
+    };
+    qs.forEach((q) => { q.rungs = rungs[q.id]; });
     return { level: 'turn', stage, A, B: { x: A.x + dx, y: A.y + dy }, T: { x: A.x + nx, y: A.y + ny }, dx, dy, nx, ny, g, qs,
       answer: 'Gradient ' + gText(perp(g)),
       statement: 'Line L has gradient ' + gText(g) + '. Find the gradient of a line perpendicular to L.' };
@@ -174,6 +235,37 @@ const Turn = (() => {
     }
     const extra = kind === 'mixed' ? [{ text: gHTML(perp(Q(sign * p, q))), val: perp(Q(sign * p, q)), trap: 'mixed-part-only', why: 'Make ' + text + ' a fraction first: ' + L.qText(g) + '. Then flip it and change the sign.' }] : [];
     qs.push({ id: 'perp', kind: 'gradient', title: stage === 1 && qs.length ? 'Now change the sign. The perpendicular gradient is…' : 'Gradient of a line perpendicular to L?', truth: right, opts: perpOptions(g, extra) });
+    // the fraction she flips: the improper form for a mixed number
+    const base = kind === 'mixed' ? L.qText(g) : text, top = Math.abs(g.n || 0), bottom = g.d;
+    const abs = Math.abs(whole * q + p);
+    const flipsFirst = stage === 1 && !isUndef(g) && !L.isZero(g);
+    const rungs = {
+      tofrac: [
+        rung('Look at ' + text + '. It is a whole number and a fraction together. Write it as one fraction.', SEL.question),
+        rung('How many ' + q + 'ths are in ' + whole + ' whole? Then add ' + p + ' more ' + q + 'ths.'),
+        rung('Write ' + whole + ' as ' + q + 'ths: ' + whole + ' = ' + whole * q + '/' + q + '. Add ' + p + '/' + q + ': ' + abs + '/' + q + '.' + (sign < 0 ? ' It is negative: ' + L.qText(g) + '.' : '')),
+      ],
+      flip: [
+        rung('Flip means the top and the bottom swap places. Look at ' + base + '. What is on top, and what is underneath?', SEL.question),
+        rung(kind === 'whole' ? base + ' is ' + base + '/1: ' + n(g.n) + ' on top, 1 underneath. Swap them. What do you get?'
+          : base + ' has a top number and a bottom number. Swap them. What do you get?'),
+        rung('Swap top and bottom: ' + base + ' becomes ' + L.qText(flip(g)) + '. The sign stays for now.'),
+      ],
+      perp: isUndef(g) ? [
+        rung('A straight-up line turned a quarter lies flat. Does a flat line go up or down at all?', SEL.question),
+        rung('A flat line does not go up at all. How much does it go up for each 1 across?'),
+        rung('A straight-up line turns flat. The gradient of a flat line is 0.'),
+      ] : L.isZero(g) ? [
+        rung('A flat line goes straight across. Turn it a quarter. Which way does it point now?', SEL.question),
+        rung('A line pointing straight up has no across step. Can you divide by 0?'),
+        rung('A flat line turns straight up, and a straight-up line has an undefined gradient.'),
+      ] : [
+        rung(flipsFirst ? 'You flipped it. Now look at the sign of the number. A quarter turn changes the sign.' : 'Perpendicular needs two moves: flip it, then change the sign. Look at ' + text + '.', SEL.question),
+        rung(flipsFirst ? 'You have ' + L.qText(flip(g)) + '. Now change its sign. Is it positive or negative after that?' : 'Flip ' + base + ': top and bottom swap. Then change the sign. What number is that?'),
+        rung('Flip ' + base + ' to get ' + L.qText(flip(g)) + '. Change the sign: ' + L.qText(right) + '.'),
+      ],
+    };
+    qs.forEach((x) => { x.rungs = rungs[x.id]; });
     return { level: 'reciprocal', stage, kind, sign, whole, p, q, g, text, qs, answer: 'Gradient ' + gText(right),
       statement: 'Line L has gradient ' + text + '. Find the gradient of a line perpendicular to L.' };
   }
@@ -238,6 +330,26 @@ const Turn = (() => {
       truth: want === 'perpendicular' ? perp(g) : g,
       opts: want === 'perpendicular' ? perpOptions(g, [slipOpt].filter(Boolean)) : parallelOptions(g, [slipOpt].filter(Boolean)) });
     const result = want === 'perpendicular' ? perp(g) : g;
+    const xa = a === 1 ? '' : a, perpWant = want === 'perpendicular';
+    const rungs = {
+      gradL: form === 'general' ? [
+        rung('Get y on its own. Look at the equation: which term is with y, and which term is with x?', SEL.question),
+        rung('Move ' + xa + 'x to the other side of the equals sign. What sign does it get there?'),
+        rung(xa + 'x moves across and becomes −' + xa + 'x.' + (b === 1 ? '' : ' Divide everything by ' + br(b) + '.') + ' The number in front of x is ' + gText(g) + '.'),
+      ] : [
+        rung('y is already on its own. Look at the number in front of x, and its sign.', SEL.question),
+        rung('The gradient is the number in front of x. Which number is that? Not the number with no x.'),
+        rung('The number in front of x is ' + n(m) + ', so the gradient is ' + n(m) + '.'),
+      ],
+      want: [
+        rung(stage < 3 ? 'Look at the question: the new line is ' + want + ' to L. ' + (perpWant ? 'That means a quarter turn.' : 'That means it goes the same way.') : 'Get y on its own. The number in front of x is the gradient of L. Look at the equation.', stage < 3 ? TITLE : SEL.question),
+        rung(stage < 3 ? (perpWant ? 'L has gradient ' + gText(g) + '. Flip it, then change the sign. What do you get?' : 'Do parallel lines have the same gradient, or a different one?')
+          : 'Find the gradient of L first. Then ' + (perpWant ? 'flip it and change the sign.' : 'keep it the same.')),
+        rung(perpWant ? 'L has gradient ' + gText(g) + '. Flip it: ' + gText(flip(g)) + '. Change the sign: ' + gText(result) + '.'
+          : 'Parallel means the same gradient as L: ' + gText(g) + '.'),
+      ],
+    };
+    qs.forEach((q) => { q.rungs = rungs[q.id]; });
     return { level: 'equation', stage, form, want, a, b, d, m, c, g, A, B, text, work, qs, answer: 'Gradient ' + gText(result),
       statement: 'Line L: ' + text + '. Find the gradient of a line ' + want + ' to L.' };
   }
@@ -252,6 +364,40 @@ const Turn = (() => {
     const need = { id: 'need', kind: 'gradient', title: 'First: what must the gradient of AB be?', truth: m,
       opts: want === 'perpendicular' ? perpOptions(g) : parallelOptions(g) };
     const statement = r.statement.replace(/The gradient of AB is [^.]*\./, 'AB is ' + want + ' to a line with gradient ' + gText(g) + '.');
+    const { A, B, dx, dy, unknown } = r, mT = gText(m), pos = L.sign(m) > 0;
+    const coord = unknown === 'x2' ? 'x' : 'y', known = unknown === 'x2' ? A.x : unknown === 'y2' ? A.y : B.y;
+    const goesRight = dx > 0;                                         // from A to B
+    need.rungs = [
+      rung('Look at the question. How are AB and the other line related: parallel or perpendicular?', SEL.question),
+      rung(want === 'perpendicular' ? 'Perpendicular is a quarter turn. The other line has gradient ' + gText(g) + '. Flip it and change the sign. What do you get?'
+        : 'Parallel lines go the same way. Do they have the same gradient, or a different one?'),
+      rung(want === 'perpendicular' ? 'Flip ' + gText(g) + ' to get ' + gText(flip(g)) + '. Change the sign: ' + mT + '.' : 'AB is parallel to the other line, so its gradient is the same: ' + mT + '.'),
+    ];
+    const byId = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    if (byId.direction) {
+      const lineWord = dy > 0 ? 'up' : 'down';
+      byId.direction.rungs = [
+        rung('Look at the gradient of AB: ' + mT + '. Is it positive or negative?', SEL.question),
+        unknown === 'x2' ? rung('From A to B the line goes ' + lineWord + '. The gradient is ' + sgn(L.sign(m)) + '. Do you go right or left to do that?')
+          : rung('From A to B you go ' + (goesRight ? 'right' : 'left') + '. The gradient is ' + sgn(L.sign(m)) + '. Does the line go up or down that way?'),
+        unknown === 'x2' ? rung('The line goes ' + lineWord + ' from A to B and the gradient is ' + sgn(L.sign(m)) + ', so you go ' + (dx > 0 ? 'right' : 'left') + '. B is to the ' + (dx > 0 ? 'right' : 'left') + ' of A.')
+          : rung('From A to B you go ' + (goesRight ? 'right' : 'left') + ' and the line goes ' + lineWord + '. So ' + (unknown === 'y2' ? 'B is ' + (dy > 0 ? 'higher' : 'lower') + ' than A.' : 'A is ' + (dy > 0 ? 'lower' : 'higher') + ' than B.')),
+      ];
+    }
+    if (byId.step) {
+      byId.step.rungs = [
+        rung('Gradient = y-step ÷ x-step. Look at which step you know and which step you need.', SEL.question),
+        unknown === 'x2' ? rung('You know the y-step, ' + n(dy) + ', and the gradient, ' + mT + '. Divide the y-step by the gradient to get the x-step.')
+          : rung('You know the x-step, ' + n(dx) + ', and the gradient, ' + mT + '. Multiply them to get the y-step.'),
+        rung('Work it out. ' + (unknown === 'x2' ? 'x-step = ' + n(dy) + ' ÷ ' + br(m) + ' = ' + n(dx) + '.' : 'y-step = ' + mT + ' × ' + br(dx) + ' = ' + n(dy) + '.')),
+      ];
+    }
+    byId.a.rungs = [
+      rung('Look at the question. Which point has k in it, and which coordinate of the other point do you know?', SEL.question),
+      rung(stage === 1 ? 'The ' + (unknown === 'x2' ? 'x' : 'y') + '-step is ' + n(unknown === 'x2' ? dx : dy) + '. ' + (unknown === 'y1' ? 'Go from B back to A, so take the step away from ' : 'Add the step to ') + n(known) + '. What do you get?'
+        : 'Find the step first: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(known) + '.'),
+      rung('Put it together. ' + r.say),
+    ];
     return { ...r, level: 'findk', want, g, statement, qs: [need, ...r.qs],
       say: 'Gradient of AB = ' + gText(m) + '. ' + r.say };
   }
@@ -309,6 +455,29 @@ const Turn = (() => {
     qs.push({ id: 'verdict', kind: 'tag', title: 'Line 1 and line 2 are…', truth, opts: VERDICTS.map((v) => (v === truth
       ? { text: v, val: v, ok: true, why: whyRight }
       : { text: v, val: v, trap: 'said-' + v, why: v === 'neither' ? (truth === 'perpendicular' ? 'Multiply the gradients: ' + L.qText(prod) + '. That means perpendicular.' : 'Both gradients are ' + L.qText(g1) + '. That means parallel.') : reason[v] })) });
+    const gradRungs = (a, b, t, g, k) => [
+      rung('Look at line ' + k + ': ' + t + '. You need y on its own on one side.', SEL.question),
+      rung('Move ' + (a === 1 ? '' : a) + 'x to the other side. What sign does it get there?' + (b === 1 ? '' : ' Then divide by ' + br(b) + '.')),
+      rung((a === 1 ? '' : a) + 'x moves across and becomes −' + (a === 1 ? '' : a) + 'x.' + (b === 1 ? '' : ' Divide by ' + br(b) + '.') + ' The gradient is ' + L.qText(g) + '.'),
+    ];
+    const rungs = {
+      g1: gradRungs(a1, b1, t1, g1, 1),
+      g2: gradRungs(a2, b2, t2, g2, 2),
+      product: [
+        rung('Look at the two gradients. You multiply them: top times top, and bottom times bottom.', SEL.question),
+        rung('Are the signs the same or different? What does that make the sign of the answer?'),
+        rung('Top times top, bottom times bottom: ' + L.qText(g1) + ' × ' + br(g2) + ' = ' + L.qText(prod) + '.'),
+      ],
+      verdict: [
+        rung(stage < 3 ? 'Look at the product of the gradients. Perpendicular needs exactly −1. Parallel needs equal gradients.' : 'Get both gradients: y on its own, then the number in front of x. Then multiply them.', SEL.question),
+        rung(stage < 3 ? 'Is the product exactly −1: perpendicular? Are the gradients equal: parallel? If neither is true, the answer is neither.'
+          : 'Perpendicular: the gradients multiply to −1. Parallel: the gradients are equal. Anything else is neither.'),
+        rung(truth === 'perpendicular' ? L.qText(g1) + ' × ' + br(g2) + ' = −1, so the lines are perpendicular.'
+          : truth === 'parallel' ? 'Both gradients are ' + L.qText(g1) + ', so the lines are parallel.'
+            : 'The product ' + L.qText(prod) + ' is not −1 and the gradients differ, so the answer is neither.'),
+      ],
+    };
+    qs.forEach((q) => { q.rungs = rungs[q.id]; });
     return { level: 'check', stage, truth, lookalike, a1, b1, d1, a2, b2, d2, g1, g2, t1, t2, qs, answer: 'They are ' + truth,
       statement: 'Line 1: ' + t1 + '. Line 2: ' + t2 + '. Are they perpendicular, parallel or neither?' };
   }
@@ -346,7 +515,29 @@ const Turn = (() => {
         line('neg', [f1], f2, 'Change the sign: ' + L.qText(f2)),
       ];
     }
-    return { level: 'mistake', topic, err, title, lines };
+    const bad = lines.find((l) => !lineRight(l));
+    const FIND = {
+      'rearrange-sign': 'Find the line where the x term moves to the other side. Did its sign change?',
+      'b-over-a': 'Find the line where you divide to get the gradient. Which number goes on top?',
+      'flip-only': 'Find the line that turns the gradient. A turn needs a flip and a sign change. Did it get both?',
+      'sign-only': 'Find the line that turns the gradient. A turn needs a flip and a sign change. Did it get both?',
+      'not-flipped': 'Find the line that flips the number. Did the top and the bottom swap?',
+      'sign-kept': 'Find the line that changes the sign. Did the sign change?',
+    };
+    const FIX = {
+      'rearrange-sign': 'Moving an x term across changes its sign.',
+      'b-over-a': 'Divide by the number in front of y.',
+      'flip-only': 'It needs the sign change too.',
+      'sign-only': 'It needs the flip too.',
+      'not-flipped': 'Swap the top and the bottom.',
+      'sign-kept': 'The sign must change.',
+    };
+    const rungs = [
+      rung('Read the lines one at a time. Does each line follow from the line before?'),
+      rung(FIND[err]),
+      rung('The wrong line is: ' + bad.text + '. ' + FIX[err]),
+    ];
+    return { level: 'mistake', topic, err, title, lines, rungs };
   }
 
   /** Does this worked line follow from its own inputs? Exact. */
@@ -363,5 +554,5 @@ const Turn = (() => {
 
   const ROUNDS = { parallel: parallelRound, turn: turnRound, reciprocal: reciprocalRound, equation: equationRound, findk: findkRound, check: checkRound };
 
-  return { ROUNDS, mistakeRound, lineRight, general, perpOptions, parallelOptions, gText, VERDICTS };
+  return { ROUNDS, mistakeRound, lineRight, general, perpOptions, parallelOptions, gText, VERDICTS, TITLE, SEL };
 })();
