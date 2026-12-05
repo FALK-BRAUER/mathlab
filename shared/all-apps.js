@@ -3856,6 +3856,7 @@ MathLab.app('like-terms', {
     { name: 'Spot the shape', make: spotRound },
     { name: 'Write it down', make: () => collectRound({ groups: 1, perGroup: [3, 3] }) },
     { name: 'Two shapes', make: () => collectRound({ groups: 2, perGroup: [2, 3] }) },
+    { name: 'Mixed', make: () => pick([joinRound, spotRound, () => collectRound({ groups: 1, perGroup: [3, 3] }), () => collectRound({ groups: 2, perGroup: [2, 3] })])() },
   ];
   },
 });
@@ -4027,6 +4028,7 @@ MathLab.app('substitution', {
     { name: '① Products', make: productRound },
     { name: '② Mix it up', make: mixedRound },
     { name: '③ Fractions', make: () => (Math.random() < 0.5 ? sumOverDifference() : multipleOverSum()) },
+    { name: 'Mixed', make: () => pick([productRound, mixedRound, sumOverDifference, multipleOverSum])() },
   ];
   },
 });

@@ -16,7 +16,7 @@
   <div id="game"></div>
 </main>
 
-<script src="../shared/engine.js?v=ce1f93b9"></script>
+<script src="../shared/engine.js?v=ed71faea"></script>
 <script>
 MathLab.app('substitution', {
   emoji: '🔢',
@@ -185,6 +185,7 @@ MathLab.app('substitution', {
     { name: '① Products', make: productRound },
     { name: '② Mix it up', make: mixedRound },
     { name: '③ Fractions', make: () => (Math.random() < 0.5 ? sumOverDifference() : multipleOverSum()) },
+    { name: 'Mixed', make: () => pick([productRound, mixedRound, sumOverDifference, multipleOverSum])() },
   ];
   },
 });
