@@ -29,6 +29,11 @@ const Chapters = (() => {
   }
   /** Current chapter first, then the rest newest first: the hub order. */
   const ordered = () => [byId(current), ...list.filter((c) => c.id !== current).reverse()];
+  /** The hub's chapters: hub order, each game shown once, under the first chapter it appears in. */
+  function hub() {
+    const seen = new Set(top);
+    return ordered().map((c) => ({ ...c, apps: c.apps.filter((k) => !seen.has(k) && seen.add(k)) }));
+  }
 
-  return { list, current, top, byId, mix, ordered };
+  return { list, current, top, byId, mix, ordered, hub };
 })();
