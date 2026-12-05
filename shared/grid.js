@@ -121,10 +121,10 @@ const Grid = (() => {
     const shifted = (b, dx, dy) => ({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h });
     const view = { x: 2, y: 2, w: W + pad.l + pad.r - 4, h: H + pad.t + pad.b - 4 };
     const inView = (b) => b.x >= view.x && b.y >= view.y && b.x + b.w <= view.x + view.w && b.y + b.h <= view.y + view.h;
-    // every offset within 180 px across and 90 up or down, on a 6 px lattice, nearest first; the cheapest clean one wins.
+    // every offset within 240 px across and 150 up or down, on a 6 px lattice, nearest first; the cheapest clean one wins.
     // The reach is wide because a long label ("yours: right-angled isosceles") must clear the whole y-axis to one side.
     const RING = [];
-    for (let a = -180; a <= 180; a += 6) for (let b = -90; b <= 90; b += 6) RING.push([a, b]);
+    for (let a = -240; a <= 240; a += 6) for (let b = -150; b <= 150; b += 6) RING.push([a, b]);
     RING.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
 
     function settle() {
@@ -155,6 +155,13 @@ const Grid = (() => {
         [{ x: pad.l, y: sy(ax) - 1.5, w: W, h: 3 }, { x: sx(ay) - 1.5, y: pad.t, w: 3, h: H }],
       );
       const placed = [];
+      // the dashed and solid marks are obstacles too: a label sits beside its line, not on it (6 px steps along each)
+      const strokes = [];
+      for (const l of svg.querySelectorAll('[data-mark] line')) {
+        const x1 = Number(l.getAttribute('x1')), y1 = Number(l.getAttribute('y1')), x2 = Number(l.getAttribute('x2')), y2 = Number(l.getAttribute('y2'));
+        const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 6));
+        for (let i = 0; i <= steps; i++) strokes.push({ x: x1 + (x2 - x1) * i / steps - 1, y: y1 + (y2 - y1) * i / steps - 1, w: 2, h: 2 });
+      }
       for (const t of svg.querySelectorAll('text.g-label, text.g-text')) {
         if (!t.dataset.ox) { t.dataset.ox = t.getAttribute('x'); t.dataset.oy = t.getAttribute('y'); }
         t.setAttribute('x', t.dataset.ox); t.setAttribute('y', t.dataset.oy);
@@ -168,7 +175,8 @@ const Grid = (() => {
           let cost = Math.hypot(d[0], d[1]) + (inView(nb) ? 0 : 1000);
           for (const f of fixed) cost += Math.max(CLEAR - gapOf(nb, f), 0) * 400;
           for (const f of others) cost += Math.max(CLEAR - gapOf(nb, f), 0) * 400;
-          for (const f of placed) cost += Math.max(3 - gapOf(nb, f), 0) * 4000;   // text on text is worse than a near miss
+          for (const f of placed) cost += Math.max(8 - gapOf(nb, f), 0) * 4000;   // text on text is worse than a near miss
+          for (const f of strokes) cost += Math.max(5 - gapOf(nb, f), 0) * 300;
           if (cost < bestCost) { bestCost = cost; best = d; }
           if (cost === Math.hypot(d[0], d[1])) break;   // clean, and every later offset is further away
         }
@@ -587,11 +595,14 @@ const Grid = (() => {
 
   /**
    * Her answer next to the right one. { yours, right, rightLabel }: no `yours` (she was right) draws the right one
-   * labelled "yours: right"; with `yours` it draws hers dashed and the right one beside it.
+   * labelled "yours: right"; with `yours` it draws hers dashed and the right one beside it. `yours` may be a list
+   * (every wrong answer she gave to this question): they are labelled "yours 1", "yours 2" ...
    */
   function compare(grid, { yours, right, rightLabel } = {}) {
     clearMarks(grid);
-    if (yours) mark(grid, yours, { as: 'yours' });
+    // several wrong answers to one question are all drawn, numbered so each can be told apart
+    const tried = yours ? [].concat(yours) : [];
+    tried.forEach((y, i) => mark(grid, y, { as: 'yours', label: tried.length > 1 && y.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours' }));
     if (right) mark(grid, right, { as: 'right', label: rightLabel !== undefined ? rightLabel : yours ? 'right' : 'yours: right' });
   }
 
@@ -602,11 +613,14 @@ const Grid = (() => {
   /** Show a covered grid and draw on it: paint(grid) puts the given points, then her answer and the right one. */
   function reveal(grid, paint) {
     grid.wrap.classList.remove('g-covered');
+    unstick(grid);   // the answer is in: the picture sits in the page above her answer and the feedback, it no longer follows her
     grid.settle();
     if (paint) paint(grid);
     grid.settle();
-    try { grid.wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
+    try { grid.wrap.scrollIntoView({ block: 'start' }); } catch { /* old browsers */ }
   }
+  /** Let the picture scroll away with the page again (the round is over). */
+  function unstick(grid) { grid.wrap.classList.remove('pic-sticky'); }
   const isCovered = (grid) => grid.wrap.classList.contains('g-covered');
 
   /**
@@ -620,5 +634,5 @@ const Grid = (() => {
     if (scroll) requestAnimationFrame(() => { if (!isCovered(grid)) window.scrollTo({ top: Math.max(0, grid.wrap.getBoundingClientRect().top + window.scrollY - 4) }); });
   }
 
-  return { create, fmtNum, picker, arrow, label, line, stepTriangle, rightAngle, ticks, mark, clearMarks, compare, cover, reveal, isCovered, sticky, sameDraw };
+  return { create, fmtNum, picker, arrow, label, line, stepTriangle, rightAngle, ticks, mark, clearMarks, compare, cover, reveal, isCovered, sticky, unstick, sameDraw };
 })();

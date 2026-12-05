@@ -18,7 +18,7 @@
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
 <script src="../shared/linear.js?v=f5fd35e2"></script>
-<script src="../shared/grid.js?v=22f2be74"></script>
+<script src="../shared/grid.js?v=17bcd0e7"></script>
 <script src="../shared/coord.js?v=d7daf74c"></script>
 <script>
 /*
@@ -137,32 +137,38 @@ MathLab.app('point-lab', {
     for (const e of ledger) {
       if (!e.q.draw || seen.some((d) => Grid.sameDraw(d, e.q.draw))) continue;
       seen.push(e.q.draw);
-      if (e.yours) Grid.mark(grid, e.yours, { as: 'yours' });
-      Grid.mark(grid, e.q.draw, { as: 'right', label: e.yours ? 'right' : 'yours: right' });
+      e.tried.forEach((d, i) => Grid.mark(grid, d, { as: 'yours', label: e.tried.length > 1 && d.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours' }));
+      Grid.mark(grid, e.q.draw, { as: 'right', label: e.tried.length ? 'right' : e.q.draw.kind === 'tag' ? 'yours' : 'yours: right' });
     }
   }
   /** The round is over. At stage 3 the picture appears now. */
   function reveal(stg, paint) {
-    if (stg === 3 && pic) Grid.reveal(pic, (g) => { paint(g); drawLedger(g); });
+    if (stg !== 3 || !pic) return;
+    const shown = pic;
+    Grid.reveal(shown, (g) => { paint(g); drawLedger(g); });
+    // the engine then scrolls the feedback into view; once it has, bring the picture back to the top, so picture, her options and the line under them read top to bottom
+    setTimeout(() => { if (shown === pic) shown.wrap.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 700);
   }
   /** Her wrong answer: dashed on the picture (at stage 3 only noted: the picture is hidden). */
   function showYours(entry, spec) {
+    if (!spec) return;
+    if (!entry.tried.some((d) => Grid.sameDraw(d, spec))) entry.tried.push(spec);   // every wrong answer she gave to this question
     entry.yours = spec;
-    if (!pic || Grid.isCovered(pic) || !spec) return;
+    if (!pic || Grid.isCovered(pic)) return;
     Grid.clearMarks(pic, 'yours');
-    Grid.mark(pic, spec, { as: 'yours' });
+    entry.tried.forEach((d, i) => Grid.mark(pic, d, { as: 'yours', label: entry.tried.length > 1 && d.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours' }));
   }
   /** She has the right answer: it joins hers on the picture. */
   function showRight(entry, rightLabel) {
-    if (!pic || Grid.isCovered(pic) || !entry.yours) return;
-    Grid.compare(pic, { yours: entry.yours, right: entry.q.draw, rightLabel });
+    if (!pic || Grid.isCovered(pic) || !entry.tried.length) return;
+    Grid.compare(pic, { yours: entry.tried, right: entry.q.draw, rightLabel });
   }
 
   /** Ask one of Coord's questions as a choice. done(misses) when she has the right one. */
   function ask(stage, q, done) {
     on(q);
     if (pic && !Grid.isCovered(pic)) Grid.clearMarks(pic);   // a new question: the old comparison goes
-    const entry = { q, yours: null };
+    const entry = { q, yours: null, tried: [] };
     ledger.push(entry);
     const h = choice(stage, {
       title: q.title,
@@ -193,7 +199,7 @@ MathLab.app('point-lab', {
     why.setAttribute('aria-live', 'polite');
     let misses = 0, over = false;
     const goal = { x: L.num(q.truth.x), y: L.num(q.truth.y) };
-    const entry = { q, yours: null };
+    const entry = { q, yours: null, tried: [] };
     ledger.push(entry);
     grid.onTap((p) => {
       if (over) return;
@@ -413,7 +419,7 @@ MathLab.app('point-lab', {
         const typeA = (m0) => {
           on(q.a);
           Grid.clearMarks(grid);
-          const entry = { q: q.a, yours: null };
+          const entry = { q: q.a, yours: null, tried: [] };
           ledger.push(entry);
           let misses = 0;
           fields(stage, {
