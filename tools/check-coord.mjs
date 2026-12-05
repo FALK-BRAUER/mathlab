@@ -493,7 +493,7 @@ function onScreen(r, stage, upTo) {
 }
 const sayOf = (x) => (x && typeof x.say === 'string' ? x.say : '');
 
-function checkLadder(where, r, stage) {
+function checkTurnLadder(where, r, stage) {
   r.qs.forEach((q, qi) => {
     const w = `${where} ${q.id}`;
     ok(Array.isArray(q.rungs) && q.rungs.length === 3, w, 'not exactly 3 rungs');
@@ -523,7 +523,7 @@ function checkLadder(where, r, stage) {
   });
 }
 for (const [level, make] of Object.entries(T.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) {
-  checkLadder(`ladder ${level} stage ${stage}`, make(stage), stage);
+  checkTurnLadder(`ladder ${level} stage ${stage}`, make(stage), stage);
 }
 for (let i = 0; i < N * 3; i++) {
   const r = T.mistakeRound(), w = `ladder mistake ${r.topic}`, bad = turnWrongLines(r)[0];
