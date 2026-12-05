@@ -7,6 +7,7 @@ zz_handoffs/
 # Research notes and reports describe one specific learner; keep them out of the public repo
 research_notes/
 reports/
+worksheets/
 
 # Local Claude Code plans and settings
 .claude/
