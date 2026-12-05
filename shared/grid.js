@@ -301,19 +301,25 @@ const Grid = (() => {
     return t;
   }
 
-  /** An arrow (or a plain segment with { head: false }) from P to Q. cls: xstep | ystep | seg | plain | ghost. */
-  function arrow(grid, P, Q, { cls = 'seg', head: withHead = true, dashed = false, text, side = 1 } = {}) {
-    const g = draw(grid, 'g', { class: 'g-arrow g-' + cls + (dashed ? ' g-dashed' : '') });
+  /** An arrow (or a plain segment with { head: false }) from P to Q. cls: xstep | ystep | seg | plain | ghost.
+      parent: an SVG group to draw into (Turn It turns a whole step triangle as one group). */
+  function arrow(grid, P, Q, { cls = 'seg', head: withHead = true, dashed = false, text, side = 1, parent } = {}) {
+    const g = draw(grid, 'g', { class: 'g-arrow g-' + cls + (dashed ? ' g-dashed' : '') }, parent);
     const ln = el('line', { x1: grid.sx(P.x), y1: grid.sy(P.y), x2: grid.sx(Q.x), y2: grid.sy(Q.y) }, g);
     if (withHead) ln.setAttribute('marker-end', head(grid, cls));
     if (text) {
       // the label sits beside the middle of the arrow, on the side given (+1 / −1)
       const len = Math.hypot(grid.sx(Q.x) - grid.sx(P.x), grid.sy(Q.y) - grid.sy(P.y)) || 1;
       const nx = -(grid.sy(Q.y) - grid.sy(P.y)) / len, ny = (grid.sx(Q.x) - grid.sx(P.x)) / len;
-      const mx = (grid.sx(P.x) + grid.sx(Q.x)) / 2 + nx * 22 * side;
-      const my = (grid.sy(P.y) + grid.sy(Q.y)) / 2 + ny * 22 * side + 7;
+      // a mostly upright arrow gets its label starting beside it, not centred across it
+      const upright = Math.abs(nx) > 0.7;
+      const off = upright ? 8 : 22;
+      const mx = (grid.sx(P.x) + grid.sx(Q.x)) / 2 + nx * off * side;
+      const my = (grid.sy(P.y) + grid.sy(Q.y)) / 2 + ny * off * side + 7;
       const W = 520 + 28;
-      const t = el('text', { x: Math.min(Math.max(mx, 60), W - 60), y: Math.min(Math.max(my, 24), W - 10), 'text-anchor': 'middle', class: 'g-text' }, g);
+      const anchor = upright ? (nx * side > 0 ? 'start' : 'end') : 'middle';
+      const lo = anchor === 'middle' ? 60 : 4;
+      const t = el('text', { x: Math.min(Math.max(mx, lo), W - lo), y: Math.min(Math.max(my, 24), W - 10), 'text-anchor': anchor, class: 'g-text' }, g);
       t.textContent = text;
     }
     return g;
@@ -324,7 +330,7 @@ const Grid = (() => {
    * to B. Labels default to "x-step 4" and "y-step −3"; pass xText / yText to change them
    * ("?" for an unknown step) or null to leave one out.
    */
-  function stepTriangle(grid, A, B, { colour = true, xText, yText, only } = {}) {
+  function stepTriangle(grid, A, B, { colour = true, xText, yText, only, parent } = {}) {
     const C = { x: B.x, y: A.y };
     const dx = B.x - A.x, dy = B.y - A.y;
     const f = grid.fmtNum;
@@ -332,8 +338,9 @@ const Grid = (() => {
     const ys = yText === undefined ? 'y-step ' + f(dy) : yText;
     const out = {};
     // the x-step label goes on the side away from B, the y-step label on the side away from A
-    if (dx && only !== 'y') out.x = arrow(grid, A, C, { cls: colour ? 'xstep' : 'plain', text: xs, side: (dx > 0) === (dy > 0) ? -1 : 1 });
-    if (dy && only !== 'x') out.y = arrow(grid, C, B, { cls: colour ? 'ystep' : 'plain', text: ys, side: (dx > 0) === (dy > 0) ? -1 : 1 });
+    const out_ = (dx > 0) === (dy > 0) ? 1 : -1;            // outside the triangle (screen y points down)
+    if (dx && only !== 'y') out.x = arrow(grid, A, C, { cls: colour ? 'xstep' : 'plain', text: xs, side: dy ? out_ : 1, parent });
+    if (dy && only !== 'x') out.y = arrow(grid, C, B, { cls: colour ? 'ystep' : 'plain', text: ys, side: dx ? out_ : 1, parent });
     return out;
   }
 

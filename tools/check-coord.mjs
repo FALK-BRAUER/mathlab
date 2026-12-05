@@ -1,5 +1,6 @@
 /**
- * Check of the coordinate-geometry chapter: shared/coord.js and every Point Lab round.
+ * Check of the coordinate-geometry chapter: shared/coord.js and shared/turn.js, every round
+ * of Point Lab and of Turn It.
  *
  *   node tools/check-coord.mjs [samples]
  *
@@ -21,8 +22,8 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, '..', 'shared', f), 'utf8');
-const { Coord: C, Linear: L } = new Function(
-  src('engine.js') + '\n' + src('linear.js') + '\n' + src('coord.js') + '\nreturn { MathLab, Linear, Coord };',
+const { Coord: C, Linear: L, Turn: T } = new Function(
+  src('engine.js') + '\n' + src('linear.js') + '\n' + src('coord.js') + '\n' + src('turn.js') + '\nreturn { MathLab, Linear, Coord, Turn };',
 )();
 
 const N = Number(process.argv[2] || 400);
@@ -117,6 +118,38 @@ function truthOf(r, q) {
       const dot = (P, Q, R) => (Q.x - P.x) * (R.x - P.x) + (Q.y - P.y) * (R.y - P.y);
       return dot(r.A, r.B, r.C) === 0 ? 'A' : dot(r.B, r.A, r.C) === 0 ? 'B' : 'C';
     }
+    default: return turnTruth(r, q);
+  }
+}
+
+/** Turn It. A quarter turn by the rotation matrix, not by "flip and change the sign". */
+const slope = (dx, dy) => (dx === 0 ? 'undef' : dy / dx);
+const perpOf = (g) => (g === 'undef' ? 0 : g === 0 ? 'undef' : -1 / g);
+function valueOf(r) {                                      // ③: the number she is shown, from its parts
+  if (r.kind === 'undefined') return 'undef';
+  if (r.kind === 'zero') return 0;
+  if (r.kind === 'fraction') return r.p / r.q;
+  return r.sign * (r.whole + r.p / r.q);
+}
+function turnTruth(r, q) {
+  const rot = (x, y) => [Math.round(x * Math.cos(Math.PI / 2) - y * Math.sin(Math.PI / 2)), Math.round(x * Math.sin(Math.PI / 2) + y * Math.cos(Math.PI / 2))];
+  switch (`${r.level}:${q.id}`) {
+    case 'parallel:gradL': case 'parallel:parallel': return slope(r.B.x - r.A.x, r.B.y - r.A.y);
+    case 'turn:newx': return rot(r.B.x - r.A.x, r.B.y - r.A.y)[0];
+    case 'turn:newy': return rot(r.B.x - r.A.x, r.B.y - r.A.y)[1];
+    case 'turn:perp': { const [x, y] = rot(r.B.x - r.A.x, r.B.y - r.A.y); return slope(x, y); }
+    case 'reciprocal:tofrac': return valueOf(r);
+    case 'reciprocal:flip': return 1 / valueOf(r);
+    case 'reciprocal:perp': return perpOf(valueOf(r));
+    case 'equation:gradL': return r.form === 'general' ? -r.a / r.b : r.m;
+    case 'equation:want': { const g = r.form === 'general' ? -r.a / r.b : r.m; return r.want === 'parallel' ? g : perpOf(g); }
+    case 'findk:need': { const g = r.g.n / r.g.d; return r.want === 'parallel' ? g : perpOf(g); }
+    case 'findk:step': return truthOf({ ...r, level: 'find' }, q);
+    case 'findk:direction': return truthOf({ ...r, level: 'find' }, q);
+    case 'check:g1': return -r.a1 / r.b1;
+    case 'check:g2': return -r.a2 / r.b2;
+    case 'check:product': return (-r.a1 / r.b1) * (-r.a2 / r.b2);
+    case 'check:verdict': return r.a1 * r.a2 + r.b1 * r.b2 === 0 ? 'perpendicular' : r.a1 * r.b2 === r.a2 * r.b1 ? 'parallel' : 'neither';
     default: throw new Error('no independent truth for ' + r.level + ':' + q.id);
   }
 }
@@ -136,15 +169,19 @@ function gradientWith(r, a) {
   return B.x === A.x ? NaN : (B.y - A.y) / (B.x - A.x);
 }
 
-for (const [level, make] of Object.entries(C.ROUNDS)) {
+const turnTrapsSeen = new Set();
+for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen]]) for (const [level, make] of Object.entries(rounds)) {
   for (const stage of [1, 2, 3]) {
     for (let i = 0; i < N; i++) {
       const where = `${level} stage ${stage}`;
       let r;
       try { r = make(stage); } catch (e) { ok(false, where, 'threw ' + e.message); continue; }
       ok(r.qs.length > 0, where, 'no questions');
-      ok(!(r.A.x === r.B.x && r.A.y === r.B.y), where, 'A and B are the same point');
-      for (const p of [r.A, r.B, r.C, r.M, r.goal].filter(Boolean)) ok(onGrid(p), where, 'point off the grid ' + JSON.stringify(p));
+      if (r.A) ok(!(r.A.x === r.B.x && r.A.y === r.B.y), where, 'A and B are the same point');
+      if (r.P && r.dx !== undefined && level === 'parallel') ok(onGrid({ x: r.P.x + r.dx, y: r.P.y + r.dy }), where, 'the parallel step leaves the grid');
+      if (level === 'parallel') ok((r.P.x - r.A.x) * r.dy !== (r.P.y - r.A.y) * r.dx, where, 'P is on L: the parallel line would be L itself');
+      if (level === 'check' && r.truth === 'parallel') ok(r.d2 * r.a1 !== r.d1 * r.a2, where, 'the two parallel lines are the same line');
+      for (const p of [r.A, r.B, r.C, r.M, r.goal, r.P, r.T].filter(Boolean)) ok(onGrid(p), where, 'point off the grid ' + JSON.stringify(p));
       if (level === 'triangle') {
         const cr = (r.B.x - r.A.x) * (r.C.y - r.A.y) - (r.C.x - r.A.x) * (r.B.y - r.A.y);
         ok(cr !== 0, where, 'the three corners are on one line');
@@ -152,10 +189,11 @@ for (const [level, make] of Object.entries(C.ROUNDS)) {
       for (const q of r.qs) {
         const w = `${where} ${q.id}`;
         if (q.kind === 'typed') {
-          const m = f(r.m);
+          // the gradient AB must have: from the round's own m in Point Lab, from the statement in Turn It
+          const m = level === 'findk' ? turnTruth(r, { id: 'need' }) : f(r.m);
           ok(close(gradientWith(r, f(q.truth)), m), w, `a = ${f(q.truth)} does not give gradient ${m}: ${r.statement}`);
           for (const t of q.typed) {
-            trapsSeen.add('typed:' + t.trap);
+            seen.add('typed:' + t.trap);
             ok(!close(gradientWith(r, f(t.val)), m), w, `typed trap ${t.trap} = ${f(t.val)} is right after all: ${r.statement}`);
           }
           continue;
@@ -167,7 +205,7 @@ for (const [level, make] of Object.entries(C.ROUNDS)) {
         ok(hits.length === 1 && hits[0].ok, w, `options equal to the truth: ${hits.map((o) => strip(o.text)).join(', ')}; marked: ${q.opts.filter((o) => o.ok).map((o) => strip(o.text))}`);
         ok(new Set(q.opts.map((o) => strip(o.text))).size === q.opts.length, w, 'two options show the same text: ' + q.opts.map((o) => strip(o.text)).join(' / '));
         ok(q.opts.every((o) => o.why), w, 'an option without a reason');
-        for (const o of q.opts) if (!o.ok) { ok(!!o.trap, w, 'a wrong option without a trap name'); trapsSeen.add(o.trap); }
+        for (const o of q.opts) if (!o.ok) { ok(!!o.trap, w, 'a wrong option without a trap name'); seen.add(o.trap); }
         if (q.tap) ok(onGrid(truth), w, 'the point to tap is off the grid');
       }
     }
@@ -196,6 +234,23 @@ for (let i = 0; i < N * 3; i++) {
   ok(r.lines.filter((l) => !C.lineRight(l)).length === 1, `mistake ${r.topic}`, 'Coord.lineRight disagrees on which line is wrong');
 }
 
+for (let i = 0; i < N * 3; i++) {
+  const r = T.mistakeRound();
+  const wrong = r.lines.filter((l) => {
+    const [a, b] = l.args.map(f);
+    const c = f(l.claim);
+    switch (l.op) {                                                  // recomputed here, floats only
+      case 'neg': return !close(c, -a);
+      case 'divq': return !close(c, a / b);
+      case 'recip': return !close(c, 1 / a);
+      case 'perp': return !close(c * a, -1);
+      default: return true;
+    }
+  });
+  ok(wrong.length === 1, `turn mistake ${r.topic}`, `${wrong.length} wrong lines in: ${r.title} | ${r.lines.map((l) => l.text).join(' | ')}`);
+  ok(r.lines.filter((l) => !T.lineRight(l)).length === 1, `turn mistake ${r.topic}`, 'Turn.lineRight disagrees on which line is wrong');
+}
+
 /* ---------------- every named trap must be reachable ---------------- */
 
 const EXPECTED = ['across-up-swapped', 'added-coords', 'counted-dots', 'added-legs', 'forgot-root', 'root-of-legs',
@@ -208,6 +263,17 @@ const EXPECTED = ['across-up-swapped', 'added-coords', 'counted-dots', 'added-le
   'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
 for (const t of EXPECTED) ok(trapsSeen.has(t), 'traps', `trap "${t}" never offered`);
 for (const t of trapsSeen) ok(EXPECTED.includes(t), 'traps', `trap "${t}" offered but not on the list here`);
+
+const EXPECTED_TURN = ['same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
+  'run-over-rise', 'gradient-sign', 'vertical-zero', 'flat-undefined',
+  'swap-no-sign', 'same-step', 'sign-no-swap', 'sign-on-both',
+  'mixed-part-only', 'mixed-digits', 'not-flipped', 'flip-changed-sign',
+  'rearrange-sign', 'b-over-a', 'intercept-not-gradient', 'first-number',
+  'product-sign', 'added-gradients', 'said-perpendicular', 'said-parallel', 'said-neither',
+  // ⑤ Find k reuses Point Lab's find round
+  'direction-guess', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
+for (const t of EXPECTED_TURN) ok(turnTrapsSeen.has(t), 'turn traps', `trap "${t}" never offered`);
+for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap "${t}" offered but not on the list here`);
 
 if (failures.length) {
   console.log(failures.join('\n'));

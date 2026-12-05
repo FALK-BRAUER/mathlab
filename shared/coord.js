@@ -286,11 +286,13 @@ const Coord = (() => {
 
   /* ================= ⑤ Find k ================= */
 
-  function findRound(stage = 1) {
+  /** fixed: a gradient to build around (Turn It: the perpendicular or parallel one), |n|, d ≤ 3. */
+  function findRound(stage = 1, fixed) {
     let A, B, m, dx, dy;
-    for (;;) {
+    for (let tries = 0; ; tries++) {
+      if (tries > 5000) throw new Error('find: no room on the grid for gradient ' + L.qText(fixed));
       const p = rndNZ(3), q = rnd(1, 3);
-      m = Q(p, q);
+      m = fixed || Q(p, q);
       const t = m.d === 1 ? pick([2, 3]) : 1;                   // steps of at least 2: room for the labels
       dx = t * m.d * pick([1, -1]); dy = L.num(L.mul(m, dx));
       A = { x: rnd(-5, 5), y: rnd(-5, 5) };
@@ -509,6 +511,6 @@ const Coord = (() => {
     sqfree, square, surdText, rootText, dist2, distance, midpoint, gradient, sameGradient, perpendicular,
     gradientHTML, triangle, UNDEF, isUndef, KINDS,
     n, pt, br, pair, inside,
-    ROUNDS, mistakeRound, lineRight, sameNum, samePoint, sameTag,
+    ROUNDS, mistakeRound, lineRight, sameNum, samePoint, sameTag, options, rndNZ,
   };
 })();
