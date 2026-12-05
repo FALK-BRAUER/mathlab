@@ -20,6 +20,23 @@ const Turn = (() => {
   const flip = (g) => (isUndef(g) ? Q(0) : L.isZero(g) ? UNDEF : L.div(1, g));
   const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 
+  /* ---------- drawings of an answer ----------
+     Every gradient option (and every step option of the turn) carries `draw`: what her answer looks like on the grid, as
+     plain data (the specs Grid.mark draws, see shared/README.md). `drawQ(q, f)` gives each option f(its value), and the
+     question f(the truth). Built here from the round's points so tools/check-coord.mjs can read them. */
+  const g2 = (v) => (v && typeof v === 'object' && 'n' in v ? v.n / v.d : v);
+  const Dr = {
+    segment: (P, R) => ({ kind: 'segment', from: { x: g2(P.x), y: g2(P.y) }, to: { x: g2(R.x), y: g2(R.y) } }),
+    /** the whole line through P with gradient g (a fraction, or UNDEF: straight up) */
+    slope: (P, g) => ({ kind: 'line', through: { x: g2(P.x), y: g2(P.y) }, dx: isUndef(g) ? 0 : g.d, dy: isUndef(g) ? 1 : g.n }),
+    tag: (at, text) => ({ kind: 'tag', at: { x: g2(at.x), y: g2(at.y) }, text }),
+  };
+  function drawQ(q, f) {
+    for (const o of q.opts || []) o.draw = f(o.val);
+    q.drawOf = f;
+    q.draw = f(q.truth);
+  }
+
   /* ---------- Stuck? ladders ----------
      Every question carries `rungs`: [look, think, do]. Look says where to look and lights a part of the card (`pulse`
      is a selector, or TITLE for the question she is on). Think asks a question with her numbers. Do names the step
@@ -136,6 +153,7 @@ const Turn = (() => {
       ],
     };
     qs.forEach((q) => { q.rungs = rungs[q.id]; });
+    for (const q of qs) drawQ(q, (v) => Dr.slope(q.id === 'gradL' ? A : P, v));       // her gradient: a line through L's point, or through P
     return { level: 'parallel', stage, A, B, P, dx, dy, g, qs, answer: 'Gradient ' + gText(g),
       statement: 'Line L has gradient ' + gText(g) + '. Find the gradient of a line parallel to L.' };
   }
@@ -196,6 +214,11 @@ const Turn = (() => {
       ],
     };
     qs.forEach((q) => { q.rungs = rungs[q.id]; });
+    for (const q of qs) {
+      if (q.id === 'newx') drawQ(q, (v) => Dr.segment(A, { x: A.x + v, y: A.y }));                                  // the turned x-step, from A
+      else if (q.id === 'newy') drawQ(q, (v) => Dr.segment({ x: A.x + nx, y: A.y }, { x: A.x + nx, y: A.y + v })); // the turned y-step, from its corner
+      else drawQ(q, (v) => Dr.slope(A, v));
+    }
     return { level: 'turn', stage, A, B: { x: A.x + dx, y: A.y + dy }, T: { x: A.x + nx, y: A.y + ny }, dx, dy, nx, ny, g, qs,
       answer: 'Gradient ' + gText(perp(g)),
       statement: 'Line L has gradient ' + gText(g) + '. Find the gradient of a line perpendicular to L.' };
@@ -266,7 +289,12 @@ const Turn = (() => {
       ],
     };
     qs.forEach((x) => { x.rungs = rungs[x.id]; });
-    return { level: 'reciprocal', stage, kind, sign, whole, p, q, g, text, qs, answer: 'Gradient ' + gText(right),
+    // the picture: L through the middle of the grid; her gradient is the line she would turn it into (the two steps before it are numbers, not lines)
+    const O = { x: 0, y: 0 };
+    // the two number steps (a mixed number as a fraction, the flipped fraction) are written on the picture as words: there is no line to draw yet
+    const WORDS_AT = { x: 0, y: -3 };
+    for (const x of qs) drawQ(x, x.id === 'perp' ? (v) => Dr.slope(O, v) : (v) => Dr.tag(WORDS_AT, L.qText(v)));
+    return { level: 'reciprocal', O, stage, kind, sign, whole, p, q, g, text, qs, answer: 'Gradient ' + gText(right),
       statement: 'Line L has gradient ' + text + '. Find the gradient of a line perpendicular to L.' };
   }
 
@@ -350,6 +378,7 @@ const Turn = (() => {
       ],
     };
     qs.forEach((q) => { q.rungs = rungs[q.id]; });
+    for (const q of qs) drawQ(q, (v) => Dr.slope(A, v));                   // her gradient through the point L was built on
     return { level: 'equation', stage, form, want, a, b, d, m, c, g, A, B, text, work, qs, answer: 'Gradient ' + gText(result),
       statement: 'Line L: ' + text + '. Find the gradient of a line ' + want + ' to L.' };
   }
@@ -373,6 +402,7 @@ const Turn = (() => {
         : 'Parallel lines go the same way. Do they have the same gradient, or a different one?'),
       rung(want === 'perpendicular' ? 'Flip ' + gText(g) + ' to get ' + gText(flip(g)) + '. Change the sign: ' + mT + '.' : 'AB is parallel to the other line, so its gradient is the same: ' + mT + '.'),
     ];
+    drawQ(need, (v) => Dr.slope(unknown === 'y1' ? B : A, v));        // the gradient AB needs, as a line through the point she knows
     const byId = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     if (byId.direction) {
       const lineWord = dy > 0 ? 'up' : 'down';
@@ -411,14 +441,20 @@ const Turn = (() => {
     do { a1 = rnd(1, 5); b1 = rndNZ(5); } while (gcd(a1, Math.abs(b1)) !== 1 || a1 === Math.abs(b1));
     const truth = pick(['perpendicular', 'perpendicular', 'parallel', 'neither', 'neither']);
     const lookalike = pick(['sign-only', 'swapped', 'random']);
-    let a2, b2, d2;
-    const d1 = rndNZ(9);
+    let a2, b2;
     if (truth === 'perpendicular') { a2 = Math.abs(b1); b2 = b1 > 0 ? -a1 : a1; }            // (b, −a), x-number made positive
     else if (truth === 'parallel') { const k = rnd(1, 3); a2 = k * a1; b2 = k * b1; }
     else if (lookalike === 'sign-only') { a2 = a1; b2 = -b1; }                               // gradient −g: looks turned, is not
     else if (lookalike === 'swapped') { a2 = Math.abs(b1); b2 = b1 > 0 ? a1 : -a1; }       // gradient 1/g: flipped, sign kept
     else { do { a2 = rnd(1, 5); b2 = rndNZ(5); } while (a1 * a2 + b1 * b2 === 0 || a1 * b2 === a2 * b1); }
-    do d2 = rndNZ(9); while (truth === 'parallel' && d2 * a1 === d1 * a2);                    // parallel, not the same line
+    // Backwards: the lines are chosen through grid points, then the equations are built from them. Two lines that
+    // meet cross at P1, so the picture shows the right angle (or its lookalike); parallel lines each get their own point.
+    let P1, P2, d1, d2;
+    do {
+      P1 = { x: rnd(-3, 3), y: rnd(-3, 3) };
+      P2 = truth === 'parallel' ? { x: rnd(-3, 3), y: rnd(-3, 3) } : P1;
+      d1 = a1 * P1.x + b1 * P1.y; d2 = a2 * P2.x + b2 * P2.y;
+    } while (!d1 || !d2 || (truth === 'parallel' && d2 * a1 === d1 * a2));
     const g1 = Q(-a1, b1), g2 = Q(-a2, b2), prod = L.mul(g1, g2);
     const t1 = general(a1, b1, d1), t2 = general(a2, b2, d2);
     const qs = [];
@@ -478,7 +514,14 @@ const Turn = (() => {
       ],
     };
     qs.forEach((q) => { q.rungs = rungs[q.id]; });
-    return { level: 'check', stage, truth, lookalike, a1, b1, d1, a2, b2, d2, g1, g2, t1, t2, qs, answer: 'They are ' + truth,
+    const at = { x: (P1.x + P2.x) / 2, y: (P1.y + P2.y) / 2 };                // where the verdict is written: the crossing, or between the two lines
+    for (const q of qs) {
+      if (q.id === 'g1') drawQ(q, (v) => Dr.slope(P1, v));
+      else if (q.id === 'g2') drawQ(q, (v) => Dr.slope(P2, v));
+      else if (q.id === 'verdict') drawQ(q, (v) => Dr.tag(at, v));
+      else if (q.id === 'product') drawQ(q, (v) => Dr.tag(at, L.qText(v)));          // a number, written on the picture beside the lines
+    }
+    return { level: 'check', stage, truth, lookalike, a1, b1, d1, a2, b2, d2, P1, P2, g1, g2, t1, t2, qs, answer: 'They are ' + truth,
       statement: 'Line 1: ' + t1 + '. Line 2: ' + t2 + '. Are they perpendicular, parallel or neither?' };
   }
 

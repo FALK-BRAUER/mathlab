@@ -590,14 +590,68 @@ MathLab.app('turn-it', {
     stage.appendChild(d);
     return d;
   };
-  const toTop = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+  /* ---------- the picture: sticky while she answers, her answer drawn on it ----------
+     Stage 1 and 2: the grid is there from the start and stays at the top of the card (Grid.sticky). A wrong answer draws
+     itself dashed as "yours"; the right one joins it when she has found it. Stage 3 is the test: the grid is hidden while
+     she thinks (Grid.cover) and appears when the round is over, with the right answer and her wrong ones on it. */
 
+  let pic = null;                       // the round's grid
+  let ledger = [];                      // every question asked this round: { q, tried } (tried = the drawings of her wrong answers)
+
+  /** The round's grid. paint(grid) draws what is given; at stage 3 it waits for reveal(). */
+  function picture(stage, stg, paint) {
+    const grid = pic = Grid.create(stage, {});
+    Grid.sticky(grid, { scroll: stg < 3 });
+    if (stg === 3) Grid.cover(grid); else paint(grid);
+    return grid;
+  }
+  /** The numbered "yours" marks of one question. */
+  const markTried = (g, tried) => tried.forEach((d, i) => Grid.mark(g, d, { as: 'yours', label: tried.length > 1 && d.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours' }));
+  /** Draw every question of the round: hers (if it was wrong) dashed, the right one solid. The same drawing is shown once. */
+  function drawLedger(grid) {
+    const seen = [];
+    for (const e of ledger) {
+      if (!e.q.draw || seen.some((d) => Grid.sameDraw(d, e.q.draw))) continue;
+      seen.push(e.q.draw);
+      markTried(grid, e.tried);
+      Grid.mark(grid, e.q.draw, { as: 'right', label: e.tried.length ? 'right' : e.q.draw.kind === 'tag' ? 'yours' : 'yours: right' });
+    }
+  }
+  /** The round is over. At stage 3 the picture appears now, with the right answer and every wrong one. */
+  function reveal(stg, paint) {
+    if (stg !== 3 || !pic) return;
+    const shown = pic;
+    Grid.reveal(shown, (g) => { paint(g); drawLedger(g); });
+    // the engine then scrolls the feedback into view; bring the picture back to the top once it has, so picture, options and feedback read top to bottom
+    setTimeout(() => { if (shown === pic) shown.wrap.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 700);
+  }
+  /** Her wrong answer: dashed on the picture (at stage 3 only noted: the picture is hidden). */
+  function showYours(entry, spec) {
+    if (!spec) return;
+    if (!entry.tried.some((d) => Grid.sameDraw(d, spec))) entry.tried.push(spec);   // every wrong answer she gave to this question
+    if (!pic || Grid.isCovered(pic)) return;
+    Grid.clearMarks(pic, 'yours');
+    markTried(pic, entry.tried);
+  }
+  /** She has the right answer: it joins hers on the picture. */
+  function showRight(entry, rightLabel) {
+    if (!pic || Grid.isCovered(pic) || !entry.q.draw) return;
+    Grid.compare(pic, { yours: entry.tried, right: entry.q.draw, rightLabel });
+  }
+
+  /** Ask one of Turn's questions as a choice. done(misses) when she has the right one. */
   function ask(stage, q, done) {
-    choice(stage, {
+    if (pic && !Grid.isCovered(pic)) Grid.clearMarks(pic);   // a new question: the old comparison goes
+    const entry = { q, tried: [] };
+    ledger.push(entry);
+    const h = choice(stage, {
       title: q.title,
-      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap, draw: o.draw })),
+      onMiss: (opt) => showYours(entry, opt.draw),
       onDone: (m) => done(m),
     });
+    // the moment she picks the right one (the engine has marked it "hit"), the right answer joins hers on the picture
+    h.box.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => { if (b.classList.contains('hit')) showRight(entry); }));
   }
   /** Questions one after the other; `after` draws what the answer showed, `then` waits for her. */
   function chain(stage, steps, done, help, misses = 0) {
@@ -641,9 +695,23 @@ MathLab.app('turn-it', {
     '<g class="ys"><line x1="78" y1="40" x2="102" y2="40"/></g><g class="xs"><line x1="78" y1="40" x2="78" y2="4"/></g></svg>' +
     (words ? '<span>Turn a quarter: flip it and change the sign.</span>' : '') + '</div>';
 
+  /** A new round starts: the old picture and its answers are forgotten. */
+  const fresh = () => { pic = null; ledger = []; };
+  /** The direction of a line with gradient g: dx across for dy up. */
+  const dirOf = (g) => (C.isUndef(g) ? [0, 1] : [g.d, g.n]);
+  /** Where a line through P leaves the grid at its upper end (t > 0) or lower end (t < 0), for a label. */
+  function lineEnd(P, dx, dy, upper) {
+    const [ux, uy] = dy < 0 || (dy === 0 && dx < 0) ? [-dx, -dy] : [dx, dy];     // pointing up (or right)
+    const s = upper ? 1 : -1, E = 5.2;
+    let t = Infinity;
+    for (const [p, d] of [[P.x, ux], [P.y, uy]]) if (d) t = Math.min(t, (s * E * Math.sign(d) - p) / d * s);
+    return { x: P.x + s * t * ux, y: P.y + s * t * uy };
+  }
+
   /* ---------- ① Parallel ---------- */
 
   function parallel(stg) {
+    fresh();
     const r = T.ROUNDS.parallel(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
@@ -655,25 +723,21 @@ MathLab.app('turn-it', {
       stuck: help.stuck,
       explain: 'Parallel lines have the same gradient: ' + T.gText(r.g) + '.',
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          grid = Grid.create(stage, {}); toTop(grid.wrap);
-          fullLine(grid, A, dx, dy);
-          Grid.label(grid, A.x, A.y, 'L', { dx: -14, dy: -10 });
-          Grid.stepTriangle(grid, A, B, stg === 1 ? {} : { colour: false, xText: 'x-step', yText: 'y-step' });
-          grid.point(A.x, A.y, { cls: 'given' });
-          grid.point(B.x, B.y, { cls: 'given' });
-          grid.point(P.x, P.y, { cls: 'hot', label: 'P' });
-        }
-        // after her answer: the same triangle slid to P, and the parallel line through it
-        const slide = () => {
-          if (!grid) return;
-          const Pb = { x: P.x + dx, y: P.y + dy };
-          fullLine(grid, P, dx, dy, 'good');
-          Grid.stepTriangle(grid, P, Pb, stg === 1 ? {} : { colour: false, xText: null, yText: null });
-          toTop(grid.wrap);
+        const paint = (g) => {
+          fullLine(g, A, dx, dy);
+          Grid.label(g, A.x, A.y, 'L', { dx: -14, dy: -10 });
+          if (stg < 3) Grid.stepTriangle(g, A, B, stg === 1 ? {} : { colour: false, xText: 'x-step', yText: 'y-step' });
+          g.point(A.x, A.y, { cls: 'given' });
+          g.point(B.x, B.y, { cls: 'given' });
+          g.point(P.x, P.y, { cls: 'hot', label: 'P' });
         };
-        chain(stage, [{ q: q.gradL }, { q: q.parallel, after: slide }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
+        const grid = picture(stage, stg, paint);
+        // after her answer: the same triangle slid to P (the parallel line itself is the green "right" mark)
+        const slide = () => {
+          if (stg === 3) return;
+          Grid.stepTriangle(grid, P, { x: P.x + dx, y: P.y + dy }, stg === 1 ? {} : { colour: false, xText: null, yText: null });
+        };
+        chain(stage, [{ q: q.gradL }, { q: q.parallel, after: slide }], (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); }, help);
       },
     };
   }
@@ -681,6 +745,7 @@ MathLab.app('turn-it', {
   /* ---------- ② Turn it ---------- */
 
   function turn(stg) {
+    fresh();
     const r = T.ROUNDS.turn(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
@@ -693,17 +758,20 @@ MathLab.app('turn-it', {
       stuck: help.stuck,
       explain: 'Before: x-step ' + n(dx) + ', y-step ' + n(dy) + '. Turned: x-step ' + n(nx) + ', y-step ' + n(ny) + '. Gradient ' + n(ny) + ' ÷ ' + C.br(nx) + ' = ' + T.gText(C.perpendicular(r.g)) + '.',
       mount(stage, submit) {
-        if (stg === 3) { help.on(q.perp); ask(stage, q.perp, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
-        const grid = Grid.create(stage, {}); toTop(grid.wrap);
-        fullLine(grid, A, dx, dy);
-        Grid.label(grid, B.x, B.y, 'L', { dx: 14, dy: -10 });
+        const paint = (g) => {
+          fullLine(g, A, dx, dy);
+          Grid.label(g, B.x, B.y, 'L', { dx: 14, dy: -10 });
+          g.point(A.x, A.y, { cls: 'given', label: 'A' });
+        };
+        const end = (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); };
+        const grid = picture(stage, stg, paint);
+        if (stg === 3) { help.on(q.perp); ask(stage, q.perp, end); return; }
         const svgNS = 'http://www.w3.org/2000/svg';
         const tri = document.createElementNS(svgNS, 'g');
         tri.setAttribute('class', 'turnable');
         tri.style.transformOrigin = grid.sx(A.x) + 'px ' + grid.sy(A.y) + 'px';
         grid.layers.lines.appendChild(tri);
         Grid.stepTriangle(grid, A, B, stg === 1 ? { parent: tri } : { parent: tri, colour: false, xText: 'x-step', yText: 'y-step' });
-        grid.point(A.x, A.y, { cls: 'given', label: 'A' });
         // the turn: the old triangle swings round A, then the new one appears upright with its numbers
         const doTurn = (then) => {
           tri.classList.add('turned');
@@ -712,7 +780,6 @@ MathLab.app('turn-it', {
             fullLine(grid, A, nx, ny, 'good');
             Grid.stepTriangle(grid, A, Tp, stg === 1 ? {} : { colour: false, xText: 'x-step', yText: 'y-step' });
             Grid.rightAngle(grid, A, B, Tp);
-            toTop(grid.wrap);                            // the payoff is on screen, not under the buttons
             then();
           }, 1150);
         };
@@ -720,7 +787,7 @@ MathLab.app('turn-it', {
         const steps = stg === 1
           ? [{ q: q.newx, free: true }, { q: q.newy, free: true }, { wait, help: TURN_HELP }, { q: q.perp }]
           : [{ q: q.perp }, { wait, help: TURN_HELP }];
-        chain(stage, steps, (m) => submit(m === 0, undefined, r.answer + '.'), help);
+        chain(stage, steps, end, help);
       },
     };
   }
@@ -728,9 +795,11 @@ MathLab.app('turn-it', {
   /* ---------- ③ Negative reciprocal ---------- */
 
   function reciprocal(stg) {
+    fresh();
     const r = T.ROUNDS.reciprocal(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
+    const { O } = r;
     return {
       prompt: 'Find the negative reciprocal. (Negative reciprocal: flip it and change the sign.)',
       question: 'Line L has gradient ' + r.text + '.',
@@ -739,7 +808,16 @@ MathLab.app('turn-it', {
       explain: q.perp.opts.find((o) => o.ok).why,
       mount(stage, submit) {
         if (stg < 3) div(stage, turnIcon(stg === 1));
-        chain(stage, [{ q: q.tofrac }, { q: q.flip }, { q: q.perp }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
+        // L goes through the middle of the grid; her answer is the line she would turn it into
+        const paint = (g) => {
+          const [dx, dy] = dirOf(r.g);
+          fullLine(g, O, dx, dy);
+          const e = lineEnd(O, dx, dy, true);
+          Grid.label(g, e.x, e.y, 'L', { dx: 10, dy: 4 });
+          g.point(O.x, O.y, { cls: 'given' });
+        };
+        picture(stage, stg, paint);
+        chain(stage, [{ q: q.tofrac }, { q: q.flip }, { q: q.perp }], (m) => { reveal(stg, paint); submit(m === 0, undefined, r.answer + '.'); }, help);
       },
     };
   }
@@ -747,6 +825,7 @@ MathLab.app('turn-it', {
   /* ---------- ④ From the equation ---------- */
 
   function equation(stg) {
+    fresh();
     const r = T.ROUNDS.equation(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
@@ -757,19 +836,24 @@ MathLab.app('turn-it', {
       stuck: help.stuck,
       explain: r.work.join('<br>'),
       mount(stage, submit) {
-        // stage 1: after her gradient, the rearranging appears line by line
+        // L itself, through the two grid points it was built from
+        const drawL = (g, steps) => {
+          fullLine(g, r.A, r.B.x - r.A.x, r.B.y - r.A.y);
+          if (steps) Grid.stepTriangle(g, r.A, r.B, steps === 1 ? {} : { colour: false, xText: null, yText: null });
+          g.point(r.A.x, r.A.y, { cls: 'given' });
+          g.point(r.B.x, r.B.y, { cls: 'given' });
+        };
+        // stage 1 and 2 start with one point of L: her gradient is the line she draws through it
+        const paint = (g) => g.point(r.A.x, r.A.y, { cls: 'given' });
+        const grid = picture(stage, stg, paint);
+        const end = (m) => { reveal(stg, (g) => drawL(g, 0)); submit(m === 0, undefined, r.answer + '.'); };
+        // after her gradient, the whole of L appears with its steps, and (stage 1) the rearranging line by line
         const work = () => {
           if (stg === 1) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line');
           if (stg === 3) return;
-          // the line, through the two grid points it was built from: the steps show the same gradient
-          const grid = Grid.create(stage, {});
-          fullLine(grid, r.A, r.B.x - r.A.x, r.B.y - r.A.y);
-          Grid.stepTriangle(grid, r.A, r.B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
-          grid.point(r.A.x, r.A.y, { cls: 'given' });
-          grid.point(r.B.x, r.B.y, { cls: 'given' });
-          toTop(grid.wrap);
+          drawL(grid, stg);
         };
-        chain(stage, [{ q: q.gradL, after: work }, { q: q.want }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
+        chain(stage, [{ q: q.gradL, after: work }, { q: q.want }], end, help);
       },
     };
   }
@@ -777,6 +861,7 @@ MathLab.app('turn-it', {
   /* ---------- ⑤ Find k ---------- */
 
   function findK(stg) {
+    fresh();
     const r = T.ROUNDS.findk(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
@@ -788,36 +873,39 @@ MathLab.app('turn-it', {
       stuck: help.stuck,
       explain: r.say,
       mount(stage, submit) {
-        let grid = null;
         const known = unknown === 'y1' ? B : A, hidden = unknown === 'y1' ? A : B;
         const name = unknown === 'y1' ? 'A' : 'B';
-        if (stg < 3) {
-          grid = Grid.create(stage, {});
-          grid.point(known.x, known.y, { cls: 'given', label: unknown === 'y1' ? 'B' : 'A' });
+        const paint = (g) => {
+          g.point(known.x, known.y, { cls: 'given', label: unknown === 'y1' ? 'B' : 'A' });
           const vertical = unknown !== 'x2', at = unknown === 'x2' ? B.y : hidden.x;
-          Grid.arrow(grid, vertical ? { x: at, y: -6 } : { x: -6, y: at }, vertical ? { x: at, y: 6 } : { x: 6, y: at }, { cls: 'ghost', head: false });
-          Grid.label(grid, vertical ? at : 5.6, vertical ? 5.6 : at, name + ' is on this line', { dy: vertical ? 4 : -8, anchor: vertical ? 'middle' : 'end' });
-        }
-        const reveal = () => {
-          if (!grid) return;
+          Grid.arrow(g, vertical ? { x: at, y: -6 } : { x: -6, y: at }, vertical ? { x: at, y: 6 } : { x: 6, y: at }, { cls: 'ghost', head: false });
+          Grid.label(g, vertical ? at : 5.6, vertical ? 5.6 : at, name + ' is on this line', { dy: vertical ? 4 : -8, anchor: vertical ? 'middle' : 'end' });
+        };
+        const grid = picture(stage, stg, paint);
+        // the whole of AB, once the answer is known (stage 3 gets it when the picture appears: as the right answer)
+        const finish = () => {
+          if (stg === 3) return;
           Grid.stepTriangle(grid, A, B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
           grid.point(hidden.x, hidden.y, { cls: 'hot', label: name });
-          toTop(grid.wrap);
         };
         const typeK = (m0) => {
           let misses = 0;
           help.on(q.a);
+          if (!Grid.isCovered(grid)) Grid.clearMarks(grid);
+          const entry = { q: q.a, tried: [] };
+          ledger.push(entry);
           fields(stage, {
             fields: [{ key: 'k', label: 'k =' }],
             onSubmit({ k }) {
               const v = L.parseNumber(k);
               if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['k'] };
-              if (L.eq(v, q.a.truth)) { reveal(); setTimeout(() => submit(m0 + misses === 0, undefined, r.answer + '. ' + r.say), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['k'] }; }
+              if (L.eq(v, q.a.truth)) { showRight(entry); finish(); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, r.answer + '. ' + r.say), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['k'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
               if (t) MathLab.note('trap', { trap: t.trap });
+              showYours(entry, t ? t.draw : q.a.drawOf(v));   // a trap, or any number she typed: its point, dashed
               if (misses >= 2) {
-                reveal();
+                showRight(entry); finish(); reveal(stg, paint);
                 setTimeout(() => submit(false, undefined, r.answer + '. ' + r.say), 0);
                 return { ok: false, lock: true, why: (t ? t.why + ' ' : '') + r.answer + '. ' + r.say, wrong: ['k'] };
               }
@@ -835,9 +923,13 @@ MathLab.app('turn-it', {
   /* ---------- ⑥ Perpendicular? ---------- */
 
   function check(stg) {
+    fresh();
     const r = T.ROUNDS.check(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const help = helper();
+    const { P1, P2 } = r;
+    // line k as data: through its grid point, going (b, −a) along the line
+    const dir = [[r.b1, -r.a1], [r.b2, -r.a2]];
     return {
       prompt: 'Perpendicular, parallel or neither? (Multiply the gradients: −1 means perpendicular. The same gradient means parallel.)',
       question: 'Line 1: ' + r.t1 + '<br>Line 2: ' + r.t2,
@@ -845,7 +937,21 @@ MathLab.app('turn-it', {
       stuck: help.stuck,
       explain: 'Gradients ' + L.qText(r.g1) + ' and ' + L.qText(r.g2) + '. ' + q.verdict.opts.find((o) => o.ok).why,
       mount(stage, submit) {
-        chain(stage, [{ q: q.g1 }, { q: q.g2 }, { q: q.product }, { q: q.verdict }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
+        // each line is drawn from its equation, through the grid point it was built from; the number marks which is which
+        const drawLine = (g, k) => {
+          const P = k === 1 ? P1 : P2, [dx, dy] = dir[k - 1];
+          fullLine(g, P, dx, dy);
+          const e = lineEnd(P, dx, dy, k === 1);
+          Grid.label(g, e.x, e.y, 'line ' + k, { dx: 8, dy: k === 1 ? 10 : -6 });
+        };
+        const drawBoth = (g) => { drawLine(g, 1); drawLine(g, 2); };
+        // stage 1: a line appears once she has its gradient; stage 2: both are there from the start
+        const grid = picture(stage, stg, (g) => { if (stg === 2) drawBoth(g); });
+        const square = () => { if (r.truth === 'perpendicular' && stg < 3) Grid.rightAngle(grid, P1, { x: P1.x + dir[0][0], y: P1.y + dir[0][1] }, { x: P1.x + dir[1][0], y: P1.y + dir[1][1] }); };
+        const steps = stg === 1
+          ? [{ q: q.g1, after: () => drawLine(grid, 1) }, { q: q.g2, after: () => drawLine(grid, 2) }, { q: q.product }, { q: q.verdict, after: square }]
+          : stg === 2 ? [{ q: q.product }, { q: q.verdict, after: square }] : [{ q: q.verdict }];
+        chain(stage, steps, (m) => { reveal(stg, drawBoth); submit(m === 0, undefined, r.answer + '.'); }, help);
       },
     };
   }
