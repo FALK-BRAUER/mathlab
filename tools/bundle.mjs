@@ -29,6 +29,7 @@ const stories = read('shared', 'stories.js');
 const coord = read('shared', 'coord.js');
 const turn = read('shared', 'turn.js');
 const writer = read('shared', 'writer.js');
+const rules = read('shared', 'rules.js');
 const chaptersSrc = read('shared', 'chapters.js');
 // the same file the pages load: one list of chapters, read here to order and group the hub
 const Chapters = new Function(chaptersSrc + '\nreturn Chapters;')();
@@ -157,6 +158,10 @@ ${turn}
 
 <script>
 ${writer}
+</script>
+
+<script>
+${rules}
 </script>
 
 <script>

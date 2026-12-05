@@ -501,8 +501,11 @@ const MathLab = (() => {
 
     // a number pad for numbers; letters and brackets only when an equation is being written
     const letters = keys.filter((k) => /^[a-z]$/.test(k));
+    const BASE = ['7', '8', '9', '−', '+', '⌫', '4', '5', '6', '=', '(', ')', '1', '2', '3', '0', '.', '/'];
+    // other extra keys (², ×) sit after the letters
+    const more = keys.filter((k) => !/^[a-z]$/.test(k) && !BASE.includes(k));
     const KEYS = letters.length
-      ? ['7', '8', '9', '−', '+', '⌫', '4', '5', '6', '=', '(', ')', '1', '2', '3', '0', '.', '/', ...letters]
+      ? [...BASE, ...letters, ...more]
       : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '−', '/', '.', '⌫'];
     // numbers: two slim rows, so the question stays on screen above the keys
     pad.style.gridTemplateColumns = 'repeat(' + (letters.length ? 6 : 7) + ', 1fr)';

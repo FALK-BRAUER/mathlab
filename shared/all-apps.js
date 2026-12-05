@@ -1159,6 +1159,377 @@ MathLab.app('line-writer', {
   },
 });
 
+/*
+ * Rule Finder — chapter C, Criterion B investigations (the school's practice tasks 1 and 2):
+ * triangles on the axes (OM = ½ AB, the gradients of AB and OM) and perpendicular partners
+ * (P through the origin, P through (h, k)). The maths and every round live in the shared Rules
+ * module (checked by tools/check-coord.mjs); this file draws and asks.
+ *
+ * The investigation levels follow the task: she changes one number, the case goes into her
+ * table, she says what she notices, writes the rule with letters, and the game tests her rule
+ * on a counterexample first. Separate levels fill in the "why" (the proof with letters) and
+ * sort statements into always / sometimes / never.
+ *   1 Step by step   picture in colour, she predicts each new row, the rule as a choice
+ *   2 Less help      plain picture, the rows fill by themselves
+ *   3 Like the test  the table is given, she types the rule and uses it on a new case
+ */
+MathLab.app('rule-finder', {
+  emoji: '🔎',
+  title: 'Rule Finder',
+  tagline: 'Find a rule from your own cases, write it with letters, test it, and say why it always works.',
+  blurb: 'Investigations: build a table of cases, find the rule, write it with letters, test it, prove it.',
+
+  build() {
+  const { pick, choice, fields, store } = MathLab;
+  const L = Linear, R = Rules;
+  const { n } = Coord;
+
+  /* ---------- stages: how much help a level still gives ---------- */
+
+  const KEY = 'rule-finder-stages';
+  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
+  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
+  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
+  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
+  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
+  function record(lv, first) {
+    const all = store.read(KEY);
+    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
+    store.write(KEY, all);
+  }
+
+  /* ---------- small builders ---------- */
+
+  const div = (host, html, cls) => {
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.innerHTML = html;
+    host.appendChild(d);
+    return d;
+  };
+  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
+
+  function ask(host, q, done) {
+    choice(host, {
+      title: q.title,
+      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      onDone: (m) => done(m),
+    });
+  }
+  /** Questions one after the other; `after` draws what the answer showed. A `free` guess never costs the round. */
+  function chain(host, steps, done, misses = 0) {
+    if (!steps.length) { done(misses); return; }
+    const [first, ...rest] = steps;
+    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + (first.free ? 0 : m)); };
+    if (first.typed) { typeRule(host, first.typed, first.q, next); return; }
+    ask(host, first.q, next);
+  }
+
+  /**
+   * Stage 3: she types the rule. It is tested on the awkward cases first; the first case that
+   * breaks it is shown to her. Any way of writing the same rule counts. A known mistake is named.
+   */
+  function typeRule(host, r, q, done) {
+    const ty = r.typed;
+    const cases = r.inv === 1 ? R.PQ_CASES : R.AB_CASES;
+    const same = (text, truth) => (ty.judge === 'line' ? R.judgeLine(text, truth, cases) : R.judgeExpr(text, truth, cases)).ok;
+    let misses = 0;
+    fields(host, {
+      fields: [{ key: 'e', label: ty.label, long: true }],
+      keys: [...ty.keys, ...(ty.judge === 'expr' ? ['²'] : [])],
+      onSubmit({ e }) {
+        const j = R.judge(r, e);
+        if (j.ok) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + j.say, right: ['e'] }; }
+        if (j.unread) return { ok: false, why: j.say, wrong: ['e'] };
+        misses++;
+        const t = q.opts.find((o) => !o.ok && same(e, o.val));
+        if (t) MathLab.note('trap', { trap: t.trap });
+        if (misses >= 2) {
+          setTimeout(() => done(1), 0);
+          return { ok: false, lock: true, why: j.say + ' The rule: ' + q.truth + '.', wrong: ['e'] };
+        }
+        return { ok: false, why: j.say + (t ? ' ' + t.why : ''), wrong: ['e'] };
+      },
+    });
+  }
+
+  /* ---------- pictures ---------- */
+
+  /** Triangle O, A(p, 0), B(0, q) with M and OM. */
+  function drawTriangle(host, c, { colour, steps }) {
+    const top = Math.max(c.p, c.q) <= 10 ? 12 : 18;
+    const grid = Grid.create(host, { xMin: 0, xMax: top, yMin: 0, yMax: top, xStep: top > 12 ? 2 : 1, yStep: top > 12 ? 2 : 1, labelEvery: top > 12 ? 1 : 2, firstQuadrant: true });
+    const O = { x: 0, y: 0 }, A = { x: c.p, y: 0 }, B = { x: 0, y: c.q }, M = { x: c.p / 2, y: c.q / 2 };
+    Grid.arrow(grid, O, A, { head: false });
+    Grid.arrow(grid, O, B, { head: false });
+    Grid.arrow(grid, A, B, { head: false });
+    Grid.rightAngle(grid, O, A, B);
+    Grid.arrow(grid, O, M, { cls: colour ? 'ystep' : 'plain', head: false, dashed: true });
+    if (steps) Grid.stepTriangle(grid, A, B, { colour });
+    grid.point(c.p, 0, { cls: 'given', label: 'A' });
+    grid.point(0, c.q, { cls: 'given', label: 'B' });
+    grid.point(M.x, M.y, { cls: 'hot', label: 'M' });
+    return grid;
+  }
+
+  /** Does ax + by = d show on the ±6 grid at all? */
+  function shows(a, b, d) {
+    if (!b) return Math.abs(d / a) <= 5.8;
+    const y1 = (d + 5.8 * a) / b, y2 = (d - 5.8 * a) / b;
+    return Math.min(y1, y2) <= 5.8 && Math.max(y1, y2) >= -5.8;
+  }
+  /** L (ax + by = d) and P through (h, k), with the right angle where they cross. */
+  function drawPartners(host, c, { colour }) {
+    const grid = Grid.create(host, {});
+    const h = c.h || 0, k = c.k || 0, K = c.b * h - c.a * k;
+    if (shows(c.a, c.b, c.d)) {
+      Grid.line(grid, c.b ? { x: 0, y: c.d / c.b } : { x: c.d / c.a, y: 0 }, c.b, -c.a);
+      for (let lx = 4.8; lx > -5; lx -= 0.4) {                 // label L where it is still on the grid
+        const ly = (c.d - c.a * lx) / c.b;
+        if (Math.abs(ly) < 5.2) { Grid.label(grid, lx, ly, 'L', { dx: 12, dy: -6 }); break; }
+      }
+    }
+    Grid.line(grid, { x: h, y: k }, c.a, c.b, { cls: colour ? 'good' : 'seg' });
+    const s = c.a * c.a + c.b * c.b;                           // where L and P cross
+    const X = { x: (c.a * c.d + c.b * K) / s, y: (c.b * c.d - c.a * K) / s };
+    if (Math.abs(X.x) < 5.5 && Math.abs(X.y) < 5.5 && shows(c.a, c.b, c.d)) {
+      Grid.rightAngle(grid, X, { x: X.x + c.b, y: X.y - c.a }, { x: X.x + c.a, y: X.y + c.b });
+    }
+    grid.point(h, k, { cls: 'hot', label: c.h === undefined ? 'O' : '(' + n(h) + ', ' + n(k) + ')' });
+    return grid;
+  }
+
+  /* ---------- the investigation levels ---------- */
+
+  const PROMPT = {
+    half: 'Rule 1: how is OM related to AB?',
+    grad: 'Find the rule for the gradients of AB and OM.',
+    product: 'Rule 2: m(AB) × m(OM).',
+    origin: 'Rule 1: P, perpendicular to L, through the origin.',
+    point: 'Rule 2: P, perpendicular to L, through the point (h, k).',
+  };
+  const HINT = {
+    half: 'Look down the AB and OM columns. Compare them row by row.',
+    grad: 'Compare m(AB) and m(OM) in each row: the size, and the sign.',
+    product: 'm(AB) = −q/p and m(OM) = q/p. Multiply the tops, multiply the bottoms.',
+    origin: 'Compare P with L: where did a and b go, and which sign changed?',
+    point: 'P keeps its left side. Put (h, k) into it to get the constant.',
+  };
+
+  function explore(kind) {
+    return (stg) => {
+      const r = R.explore(kind, stg);
+      const K = R.KINDS[kind];
+      const rule = r.qs.find((q) => q.id === 'rule');
+      return {
+        prompt: stageChip(stg) + PROMPT[kind] + ' ' + r.statement + ' ' + (stg < 3
+          ? 'Change one number, add the case to your table. After 3 cases: what do you notice?'
+          : 'Here is the table. Write the rule, then use it.'),
+        question: r.short,
+        solution: rule.truth,
+        hint: HINT[kind],
+        mount(stage, submit) {
+          const pic = div(stage, '');
+          const wrap = div(stage, '<table class="rule-table"><thead><tr>' + K.cols.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody></tbody></table>', 'rule-table-wrap');
+          const body = wrap.querySelector('tbody');
+          const rows = [];
+          const addRow = (c) => {
+            rows.push(c);
+            body.querySelectorAll('tr').forEach((tr) => tr.classList.remove('fresh'));
+            const tr = document.createElement('tr');
+            tr.className = 'fresh';
+            tr.innerHTML = K.cells(c).map((v) => '<td>' + v + '</td>').join('');
+            body.appendChild(tr);
+          };
+          const steps = () => r.qs.map((q) => ({ q, typed: q.id === 'rule' && stg === 3 && r.typed ? r : null }));
+          const done = (m) => submit(m === 0, undefined, 'The rule: ' + rule.truth + '.');
+
+          if (stg === 3) { r.rows.forEach(addRow); chain(stage, steps(), done); return; }
+
+          // her own cases: one number changes at a time
+          let cur = { ...r.start };
+          const draw = () => {
+            pic.innerHTML = '';
+            if (r.inv === 1) drawTriangle(pic, cur, { colour: stg === 1, steps: kind !== 'half' && stg === 1 });
+            else drawPartners(pic, cur, { colour: stg === 1 });
+          };
+          addRow(cur);
+          draw();
+          const ctl = div(stage, '', 'steppers');
+          const go = document.createElement('button');
+          go.type = 'button';
+          go.textContent = 'Add to table';
+          const guess = div(stage, '');
+          const seen = (c) => rows.some((x) => R.caseKey(x) === R.caseKey(c));
+          const refresh = () => {
+            for (const s of ctl.querySelectorAll('.stepper')) s.querySelector('.val').textContent = n(cur[s.dataset.v]);
+            go.disabled = seen(cur);
+            go.textContent = seen(cur) ? 'Already in the table: change a number' : 'Add to table';
+          };
+          for (const [v, [lo, hi, step]] of Object.entries(r.vary)) {
+            const s = div(ctl, '<span>' + v + ':</span><button type="button" data-d="-1">−</button><span class="val"></span><button type="button" data-d="1">+</button>', 'stepper');
+            s.dataset.v = v;
+            s.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+              let x = cur[v] + Number(b.dataset.d) * step;
+              if (kind === 'origin' && v !== 'a' && x === 0) x += Number(b.dataset.d);   // L needs a y-term; d = 0 would put L through O
+              if (x < lo || x > hi) return;
+              cur = { ...cur, [v]: x };
+              guess.innerHTML = '';
+              draw();
+              refresh();
+            }));
+          }
+          ctl.appendChild(go);
+          refresh();
+          const lock = (on) => ctl.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+          const added = () => {
+            addRow(cur);
+            if (rows.length >= r.need) { ctl.remove(); chain(stage, steps(), done); return; }
+            lock(false);
+            refresh();
+          };
+          go.addEventListener('click', () => {
+            if (seen(cur)) return;
+            guess.innerHTML = '';
+            if (stg === 2) { added(); return; }
+            lock(true);
+            ask(guess, R.predict(kind, cur), added);          // predict, then see: a wrong guess is free
+          });
+        },
+      };
+    };
+  }
+
+  /* ---------- why: the proof with letters, some lines missing ---------- */
+
+  function why(topic) {
+    return (stg) => {
+      const w = topic === 'oab' ? R.whyOAB(stg) : R.whyPerp(stg);
+      const last = w.lines[w.lines.length - 1];
+      return {
+        prompt: stageChip(stg) + (topic === 'oab' ? 'O is the origin, M is the midpoint of AB. Why is OM = ½ AB for every triangle? ' : 'P is perpendicular to L through (h, k). Why is P: bx − ay = bh − ak? ')
+          + 'Fill in the missing lines.' + (w.example ? ' (Blue: the same steps with numbers.)' : ''),
+        question: topic === 'oab' ? 'A(p, 0), B(0, q)' : 'L: ax + by = d',
+        solution: last.text,
+        hint: 'Each line follows from the one before. Read the reason under each line.',
+        mount(stage, submit) {
+          const ol = document.createElement('ol');
+          ol.className = 'proof';
+          stage.appendChild(ol);
+          let at = 0, gap = null;
+          const show = (l) => {
+            const li = document.createElement('li');
+            li.innerHTML = '<div class="p-line">' + l.text + '</div>' + (stg < 3 ? '<div class="p-why">' + l.because + '</div>' : '')
+              + (w.example ? '<div class="p-ex">e.g. ' + l.ex + '</div>' : '');
+            ol.appendChild(li);
+          };
+          const reveal = () => {
+            if (gap) { gap.remove(); gap = null; }
+            while (at < w.lines.length) {
+              const l = w.lines[at];
+              if (l.q && !l.done) {
+                gap = document.createElement('li');
+                gap.innerHTML = '<div class="p-line">?</div>';
+                ol.appendChild(gap);
+                return;
+              }
+              show(l);
+              at++;
+            }
+          };
+          reveal();
+          const steps = w.lines.filter((l) => l.q).map((l) => ({ q: l.q, after: () => { l.done = true; reveal(); } }));
+          steps.push({ q: w.reason });
+          chain(stage, steps, (m) => submit(m === 0, undefined, last.text + '.'));
+        },
+      };
+    };
+  }
+
+  /* ---------- always, sometimes, never ---------- */
+
+  function cards(stg) {
+    const r = R.card(stg);
+    return {
+      prompt: stageChip(stg) + r.setup + ' Always true, sometimes true, or never true?',
+      question: r.card.inv === 1 ? 'A(p, 0), B(0, q)' : 'L: ax + by = d',
+      solution: r.card.why,
+      hint: r.card.inv === 1 ? 'Try a few triangles, also p = q. Then think about the letters.' : 'Work out both gradients and multiply them.',
+      mount(stage, submit) {
+        div(stage, r.card.text, 'rule-card');
+        // the card shows the statement, so the verdict question needs no title of its own
+        chain(stage, r.qs.map((q) => ({ q: q.id === 'verdict' ? { ...q, title: '' } : q })), (m) => submit(m === 0, undefined, r.card.why));
+      },
+    };
+  }
+
+  /* ---------- 🔍 Find the mistake ---------- */
+
+  const MISTAKE_WHY = {
+    'midpoint-swapped': 'p is across (x), q is up (y): M = (p/2, q/2).',
+    'not-halved': 'The midpoint is half-way: halve both.',
+    'square-of-sum': 'Pythagoras: square each step, then add.',
+    'half-not-root': 'OM is the ROOT of OM², not half of it.',
+    'added-legs': 'Pythagoras: AB = √(p² + q²), not p + q.',
+    'lost-minus': 'The gradient is negative: the line goes down from left to right.',
+    'upside-down': 'Gradient = y-step ÷ x-step.',
+    'product-sign': 'Negative times positive is negative.',
+    added: 'The rule multiplies the gradients. This line adds them.',
+    'no-sign-change': 'Perpendicular: flip it AND change the sign.',
+    'not-flipped': 'Perpendicular: change the sign AND flip it.',
+    'x-positive-parallel': 'Those are L\'s own numbers. Multiply P by −1 instead: every term changes sign.',
+  };
+
+  function mistake() {
+    const r = R.mistakeRound();
+    const bad = r.lines.find((l) => !R.lineRight(l));
+    return {
+      prompt: 'Someone worked this out. One line is wrong. Tap it.',
+      question: r.title,
+      solution: bad.text,
+      hint: 'Check each line on its own. Does it follow from the line before?',
+      mount(stage, submit) {
+        choice(stage, {
+          options: r.lines.map((l) => (l === bad
+            ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
+            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+          onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
+        });
+      },
+    };
+  }
+
+  /* ---------- levels ---------- */
+
+  const LEVELS = [
+    ['① OM and AB', explore('half')], ['② Gradients of AB and OM', explore('grad')], ['③ m(AB) × m(OM)', explore('product')],
+    ['④ Why OM = ½ AB', why('oab')], ['⑤ P through the origin', explore('origin')], ['⑥ P through (h, k)', explore('point')],
+    ['⑦ Why bx − ay = bh − ak', why('perp')], ['⑧ Always, sometimes, never', cards],
+  ];
+
+  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
+  const level = ([name, fn]) => ({
+    name,
+    make(opts = {}) {
+      const stg = opts.plain ? 3 : stageOf(name);
+      const round = fn(stg);
+      const mount = round.mount;
+      round.mount = (stage, submit) => mount(stage, (ok, pts, said) => {
+        if (!opts.plain) record(name, ok);
+        submit(ok, pts, ok ? said : '');
+      });
+      return round;
+    },
+  });
+
+  return [
+    ...LEVELS.map(level),
+    { name: '🔍 Find the mistake', make: mistake },
+    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+  ];
+  },
+});
+
 MathLab.app('line-lab', {
   emoji: '📈',
   title: 'Line Lab',
