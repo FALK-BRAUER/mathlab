@@ -398,6 +398,7 @@ const MathLab = (() => {
       if (now === ladder.key) return;
       ladder = { key: null, rung: 0 };
       el.rungs.innerHTML = '';
+      el.stage.closest('.card').querySelectorAll('.pulse').forEach((t) => t.classList.remove('pulse'));   // old step's lights off
       el.stuck.disabled = false;
       el.stuck.textContent = 'Stuck?';
     };
@@ -436,21 +437,6 @@ const MathLab = (() => {
       el.stuck.disabled = last;
       try { p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
     });
-
-    // A new step (a new key) clears the old rungs and gives the button back at once. Without this a
-    // ladder used up on step 1 leaves "No more help" greyed out over step 2.
-    const syncLadder = () => {
-      if (answered || ladder.key === null || typeof round.stuck !== 'function') return;
-      if (rungsNow().key === ladder.key) return;
-      ladder = { key: null, rung: 0 };
-      el.rungs.innerHTML = '';
-      el.stage.closest('.card').querySelectorAll('.pulse').forEach((t) => t.classList.remove('pulse'));
-      el.stuck.disabled = false;
-      el.stuck.textContent = 'Stuck?';
-    };
-    if (typeof MutationObserver !== 'undefined') {
-      new MutationObserver(syncLadder).observe(el.stage, { childList: true, subtree: true, characterData: true });
-    }
 
     paintScores();
     newRound();
