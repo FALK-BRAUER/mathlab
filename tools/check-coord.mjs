@@ -269,6 +269,14 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
       if (r.A) ok(!(r.A.x === r.B.x && r.A.y === r.B.y), where, 'A and B are the same point');
       if (r.P && r.dx !== undefined && level === 'parallel') ok(onGrid({ x: r.P.x + r.dx, y: r.P.y + r.dy }), where, 'the parallel step leaves the grid');
       if (level === 'through' && r.kind === 'parallel') { const l = fromText(r.text); ok(!close(l.a * r.P.x + l.b * r.P.y, l.d), where, 'P is on L: the parallel line would be L itself'); }
+      if (level === 'equation') {
+        // ④ is built backwards: the equation she reads passes through the two grid points drawn for it, and the
+        // steps between them give the gradient. Read back from the text, not from the round's own a, b, d.
+        const e = fromText(r.text), dX = r.B.x - r.A.x, dY = r.B.y - r.A.y;
+        ok(onGrid(r.A) && onGrid(r.B), where, 'the line is drawn through a point off the grid');
+        ok(close(e.a * r.A.x + e.b * r.A.y, e.d) && close(e.a * r.B.x + e.b * r.B.y, e.d), where, `"${r.text}" misses its drawn points ${JSON.stringify(r.A)}, ${JSON.stringify(r.B)}`);
+        ok(dX !== 0 && close(dY / dX, -e.a / e.b) && close(dY / dX, f(r.g)), where, `gradient from the points ${dY}/${dX} is not the gradient of "${r.text}"`);
+      }
       if (level === 'parallel') ok((r.P.x - r.A.x) * r.dy !== (r.P.y - r.A.y) * r.dx, where, 'P is on L: the parallel line would be L itself');
       if (level === 'check' && r.truth === 'parallel') ok(r.d2 * r.a1 !== r.d1 * r.a2, where, 'the two parallel lines are the same line');
       for (const p of [r.A, r.B, r.C, r.M, r.goal, r.P, r.T].filter(Boolean)) ok(onGrid(p), where, 'point off the grid ' + JSON.stringify(p));
@@ -291,6 +299,8 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
         const truth = truthOf(r, q);
         const hits = q.opts.filter((o) => same(q.kind, o.val, truth));
         ok(q.opts.length >= 2, w, 'fewer than two options');
+        // Turn It: a flat or straight-up line must not shrink a question to a coin toss
+        if (rounds === T.ROUNDS && q.kind !== 'tag') ok(q.opts.length >= 3, w, `only ${q.opts.length} options: ${q.opts.map((o) => strip(o.text)).join(' / ')}`);
         ok(q.opts.filter((o) => o.ok).length === 1, w, 'not exactly one option marked right');
         ok(hits.length === 1 && hits[0].ok, w, `options equal to the truth: ${hits.map((o) => strip(o.text)).join(', ')}; marked: ${q.opts.filter((o) => o.ok).map((o) => strip(o.text))}`);
         ok(new Set(q.opts.map((o) => strip(o.text))).size === q.opts.length, w, 'two options show the same text: ' + q.opts.map((o) => strip(o.text)).join(' / '));
@@ -374,7 +384,7 @@ const EXPECTED = ['across-up-swapped', 'added-coords', 'counted-dots', 'added-le
 for (const t of EXPECTED) ok(trapsSeen.has(t), 'traps', `trap "${t}" never offered`);
 for (const t of trapsSeen) ok(EXPECTED.includes(t), 'traps', `trap "${t}" offered but not on the list here`);
 
-const EXPECTED_TURN = ['same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
+const EXPECTED_TURN = ['leans-one', 'leans-minus-one', 'flat-or-up', 'divided-gradients', 'product-flipped', 'same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
   'run-over-rise', 'gradient-sign', 'vertical-zero', 'flat-undefined',
   'swap-no-sign', 'same-step', 'sign-no-swap', 'sign-on-both',
   'mixed-part-only', 'mixed-digits', 'not-flipped', 'flip-changed-sign',
@@ -390,7 +400,7 @@ const EXPECTED_WRITER = ['first-number', 'c-is-m', 'bracket-not-expanded', 'zero
   'coords-swapped', 'intercepts-swapped', 'intercept-sign', 'swapped-xy', 'c-is-y', 'm-c-swapped',
   'run-over-rise', 'subtraction-order', 'not-on-line', 'x-intercept-read', 'misread',
   'half-difference', 'not-halved', 'kept-L-numbers', 'not-through-midpoint', 'same-line',
-  'same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
+  'flat-or-up', 'same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
   'start-at-1', 'start-is-first-reading', 'rate-sign', 'rate-not-divided'];
 for (const t of EXPECTED_WRITER) ok(writerTrapsSeen.has(t), 'writer traps', `trap "${t}" never offered`);
 for (const t of writerTrapsSeen) ok(EXPECTED_WRITER.includes(t), 'writer traps', `trap "${t}" offered but not on the list here`);

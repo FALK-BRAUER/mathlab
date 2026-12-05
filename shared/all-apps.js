@@ -555,6 +555,7 @@ MathLab.app('turn-it', {
           const Pb = { x: P.x + dx, y: P.y + dy };
           fullLine(grid, P, dx, dy, 'good');
           Grid.stepTriangle(grid, P, Pb, stg === 1 ? {} : { colour: false, xText: null, yText: null });
+          toTop(grid.wrap);
         };
         chain(stage, [{ q: q.gradL }, { q: q.parallel, after: slide }], (m) => submit(m === 0, undefined, r.answer + '.'));
       },
@@ -594,6 +595,7 @@ MathLab.app('turn-it', {
             fullLine(grid, A, nx, ny, 'good');
             Grid.stepTriangle(grid, A, Tp, stg === 1 ? {} : { colour: false, xText: 'x-step', yText: 'y-step' });
             Grid.rightAngle(grid, A, B, Tp);
+            toTop(grid.wrap);                            // the payoff is on screen, not under the buttons
             then();
           }, 1150);
         };
@@ -639,7 +641,17 @@ MathLab.app('turn-it', {
       explain: r.work.join('<br>'),
       mount(stage, submit) {
         // stage 1: after her gradient, the rearranging appears line by line
-        const work = () => { if (stg === 1) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line'); };
+        const work = () => {
+          if (stg === 1) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line');
+          if (stg === 3) return;
+          // the line, through the two grid points it was built from: the steps show the same gradient
+          const grid = Grid.create(stage, {});
+          fullLine(grid, r.A, r.B.x - r.A.x, r.B.y - r.A.y);
+          Grid.stepTriangle(grid, r.A, r.B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
+          grid.point(r.A.x, r.A.y, { cls: 'given' });
+          grid.point(r.B.x, r.B.y, { cls: 'given' });
+          toTop(grid.wrap);
+        };
         chain(stage, [{ q: q.gradL, after: work }, { q: q.want }], (m) => submit(m === 0, undefined, r.answer + '.'));
       },
     };
@@ -672,6 +684,7 @@ MathLab.app('turn-it', {
           if (!grid) return;
           Grid.stepTriangle(grid, A, B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
           grid.point(hidden.x, hidden.y, { cls: 'hot', label: name });
+          toTop(grid.wrap);
         };
         const typeK = (m0) => {
           let misses = 0;
