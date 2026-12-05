@@ -16,11 +16,11 @@
   <div id="game"></div>
 </main>
 
-<script src="../shared/engine.js?v=945d518c"></script>
+<script src="../shared/engine.js?v=a58cc21a"></script>
 <script src="../shared/linear.js?v=f5fd35e2"></script>
 <script src="../shared/grid.js?v=b08afea5"></script>
 <script src="../shared/coord.js?v=e98c869a"></script>
-<script src="../shared/turn.js?v=afebfd7d"></script>
+<script src="../shared/turn.js?v=380668bd"></script>
 <script>
 /*
  * Turn It — chapter C, textbook 16D: parallel and perpendicular gradients. The maths and every
@@ -40,23 +40,34 @@ MathLab.app('turn-it', {
   blurb: 'Parallel and perpendicular gradients: same gradient, or flip it and change the sign.',
 
   build() {
-  const { pick, choice, fields, store } = MathLab;
+  const { pick, choice, fields } = MathLab;
   const L = Linear, C = Coord, T = Turn;
   const { n, pt } = C;
 
-  /* ---------- stages: how much help a level still gives ---------- */
+  /* ---------- stages: how much help a level still gives (the engine counts first-try rights) ---------- */
 
-  const KEY = 'turn-it-stages';
-  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
-  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
-  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
-  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
-  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
-  function record(lv, first) {
-    const all = store.read(KEY);
-    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
-    store.write(KEY, all);
+  const S = MathLab.stages('turn-it');
+
+  /* ---------- Stuck?: the rungs of the question she is on, built in Turn from the round's numbers ---------- */
+
+  // the title of the question on screen: the last one drawn
+  const lastTitle = (card) => { const t = card.querySelectorAll('.predict > b'); return t.length ? t[t.length - 1] : []; };
+  /** One per round: `on(q)` says which question Stuck? helps with now; `stuck` is what the engine reads. */
+  function helper() {
+    let cur = null;
+    return {
+      on: (q) => { cur = q; },
+      stuck: () => (cur && cur.rungs
+        ? { key: cur.id, rungs: cur.rungs.map((r) => (r.pulse === T.TITLE ? { ...r, pulse: lastTitle } : r)) }
+        : { key: null, rungs: [] }),
+    };
   }
+  // the one step that is not a question: the Turn it button
+  const TURN_HELP = { id: 'turn', rungs: [
+    { say: 'Look under the picture for the Turn it button.', pulse: '.turn-btn' },
+    { say: 'Press it. The triangle swings a quarter turn around A.' },
+    { say: 'Watch the arrows. After the turn, the new triangle shows the new steps.' },
+  ] };
 
   /* ---------- small builders ---------- */
 
@@ -67,7 +78,6 @@ MathLab.app('turn-it', {
     stage.appendChild(d);
     return d;
   };
-  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
   const toTop = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
 
   function ask(stage, q, done) {
@@ -78,11 +88,12 @@ MathLab.app('turn-it', {
     });
   }
   /** Questions one after the other; `after` draws what the answer showed, `then` waits for her. */
-  function chain(stage, steps, done, misses = 0) {
-    if (!steps.length) { done(misses); return; }
+  function chain(stage, steps, done, help, misses = 0) {
+    if (!steps.length) { help.on(null); done(misses); return; }
     const [first, ...rest] = steps;
     // a guess before the reveal (free) never costs the round: a wrong prediction is how she learns
-    const next = (m) => { if (first.after) first.after(); chain(stage, rest, done, misses + (first.free ? 0 : m)); };
+    const next = (m) => { if (first.after) first.after(); chain(stage, rest, done, help, misses + (first.free ? 0 : m)); };
+    help.on(first.q || first.help || null);
     if (first.wait) { first.wait(() => next(0)); return; }
     if (!first.q) { next(0); return; }
     ask(stage, first.q, next);
@@ -123,12 +134,13 @@ MathLab.app('turn-it', {
   function parallel(stg) {
     const r = T.ROUNDS.parallel(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     const { A, B, P, dx, dy } = r;
     return {
-      prompt: stageChip(stg) + (stg === 3 ? 'Parallel: same direction, the lines never meet.' : 'Find the gradient of a line parallel to L. (Parallel: same direction, the lines never meet.)'),
+      prompt: (stg === 3 ? 'Parallel: same direction, the lines never meet.' : 'Find the gradient of a line parallel to L. (Parallel: same direction, the lines never meet.)'),
       question: stg === 3 ? 'Line L has gradient ' + T.gText(r.g) + '.' : '',
       solution: r.answer,
-      hint: 'Slide the step triangle along. It does not turn, so the gradient stays the same.',
+      stuck: help.stuck,
       explain: 'Parallel lines have the same gradient: ' + T.gText(r.g) + '.',
       mount(stage, submit) {
         let grid = null;
@@ -149,7 +161,7 @@ MathLab.app('turn-it', {
           Grid.stepTriangle(grid, P, Pb, stg === 1 ? {} : { colour: false, xText: null, yText: null });
           toTop(grid.wrap);
         };
-        chain(stage, [{ q: q.gradL }, { q: q.parallel, after: slide }], (m) => submit(m === 0, undefined, r.answer + '.'));
+        chain(stage, [{ q: q.gradL }, { q: q.parallel, after: slide }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
       },
     };
   }
@@ -159,16 +171,17 @@ MathLab.app('turn-it', {
   function turn(stg) {
     const r = T.ROUNDS.turn(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     const { A, B, T: Tp, dx, dy, nx, ny } = r;
     return {
-      prompt: stageChip(stg) + (stg === 3 ? 'Perpendicular: at right angles.'
+      prompt: (stg === 3 ? 'Perpendicular: at right angles.'
         : 'Turn the step triangle a quarter. That makes a perpendicular line. (Perpendicular: at right angles.)'),
       question: stg === 3 ? 'Line L has gradient ' + T.gText(r.g) + '.' : '',
       solution: r.answer,
-      hint: 'Turning a quarter swaps the x-step and the y-step, and one of them changes sign.',
+      stuck: help.stuck,
       explain: 'Before: x-step ' + n(dx) + ', y-step ' + n(dy) + '. Turned: x-step ' + n(nx) + ', y-step ' + n(ny) + '. Gradient ' + n(ny) + ' ÷ ' + C.br(nx) + ' = ' + T.gText(C.perpendicular(r.g)) + '.',
       mount(stage, submit) {
-        if (stg === 3) { ask(stage, q.perp, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
+        if (stg === 3) { help.on(q.perp); ask(stage, q.perp, (m) => submit(m === 0, undefined, r.answer + '.')); return; }
         const grid = Grid.create(stage, {}); toTop(grid.wrap);
         fullLine(grid, A, dx, dy);
         Grid.label(grid, B.x, B.y, 'L', { dx: 14, dy: -10 });
@@ -193,9 +206,9 @@ MathLab.app('turn-it', {
         };
         const wait = (go) => turnButton(stage, 'Turn it ¼ ↺', () => doTurn(go));
         const steps = stg === 1
-          ? [{ q: q.newx, free: true }, { q: q.newy, free: true }, { wait }, { q: q.perp }]
-          : [{ q: q.perp }, { wait }];
-        chain(stage, steps, (m) => submit(m === 0, undefined, r.answer + '.'));
+          ? [{ q: q.newx, free: true }, { q: q.newy, free: true }, { wait, help: TURN_HELP }, { q: q.perp }]
+          : [{ q: q.perp }, { wait, help: TURN_HELP }];
+        chain(stage, steps, (m) => submit(m === 0, undefined, r.answer + '.'), help);
       },
     };
   }
@@ -205,17 +218,16 @@ MathLab.app('turn-it', {
   function reciprocal(stg) {
     const r = T.ROUNDS.reciprocal(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     return {
-      prompt: stageChip(stg) + 'Find the negative reciprocal. (Negative reciprocal: flip it and change the sign.)',
+      prompt: 'Find the negative reciprocal. (Negative reciprocal: flip it and change the sign.)',
       question: 'Line L has gradient ' + r.text + '.',
       solution: r.answer,
-      hint: r.kind === 'zero' ? 'A flat line turned a quarter stands straight up.'
-        : r.kind === 'undefined' ? 'A straight-up line turned a quarter lies flat.'
-          : (r.kind === 'mixed' ? 'Make it a fraction first. ' : '') + 'Flip it (swap top and bottom), then change the sign.',
+      stuck: help.stuck,
       explain: q.perp.opts.find((o) => o.ok).why,
       mount(stage, submit) {
         if (stg < 3) div(stage, turnIcon(stg === 1));
-        chain(stage, [{ q: q.tofrac }, { q: q.flip }, { q: q.perp }], (m) => submit(m === 0, undefined, r.answer + '.'));
+        chain(stage, [{ q: q.tofrac }, { q: q.flip }, { q: q.perp }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
       },
     };
   }
@@ -225,11 +237,12 @@ MathLab.app('turn-it', {
   function equation(stg) {
     const r = T.ROUNDS.equation(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     return {
-      prompt: stageChip(stg) + 'Gradient from the equation. (Get y on its own first: then the number in front of x is the gradient.)',
+      prompt: 'Gradient from the equation. (Get y on its own first: then the number in front of x is the gradient.)',
       question: 'Line L: ' + r.text,
       solution: r.answer,
-      hint: r.form === 'general' ? 'Move the x-term across (its sign changes), then divide by the number in front of y.' : 'The gradient is the number in front of x, with its sign.',
+      stuck: help.stuck,
       explain: r.work.join('<br>'),
       mount(stage, submit) {
         // stage 1: after her gradient, the rearranging appears line by line
@@ -244,7 +257,7 @@ MathLab.app('turn-it', {
           grid.point(r.B.x, r.B.y, { cls: 'given' });
           toTop(grid.wrap);
         };
-        chain(stage, [{ q: q.gradL, after: work }, { q: q.want }], (m) => submit(m === 0, undefined, r.answer + '.'));
+        chain(stage, [{ q: q.gradL, after: work }, { q: q.want }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
       },
     };
   }
@@ -254,12 +267,13 @@ MathLab.app('turn-it', {
   function findK(stg) {
     const r = T.ROUNDS.findk(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     const { A, B, unknown } = r;
     return {
-      prompt: stageChip(stg) + 'k is the missing number. First work out the gradient AB must have.',
+      prompt: 'k is the missing number. First work out the gradient AB must have.',
       question: r.statement,
       solution: r.answer,
-      hint: 'Perpendicular: flip it and change the sign. Parallel: the same gradient. Then gradient = y-step ÷ x-step.',
+      stuck: help.stuck,
       explain: r.say,
       mount(stage, submit) {
         let grid = null;
@@ -280,6 +294,7 @@ MathLab.app('turn-it', {
         };
         const typeK = (m0) => {
           let misses = 0;
+          help.on(q.a);
           fields(stage, {
             fields: [{ key: 'k', label: 'k =' }],
             onSubmit({ k }) {
@@ -300,7 +315,7 @@ MathLab.app('turn-it', {
         };
         if (stg === 3) { typeK(0); return; }
         const steps = stg === 1 ? [{ q: q.need }, { q: q.direction }, { q: q.step }] : [{ q: q.need }];
-        chain(stage, steps, typeK);
+        chain(stage, steps, typeK, help);
       },
     };
   }
@@ -310,14 +325,15 @@ MathLab.app('turn-it', {
   function check(stg) {
     const r = T.ROUNDS.check(stg);
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const help = helper();
     return {
-      prompt: stageChip(stg) + 'Perpendicular, parallel or neither? (Multiply the gradients: −1 means perpendicular. The same gradient means parallel.)',
+      prompt: 'Perpendicular, parallel or neither? (Multiply the gradients: −1 means perpendicular. The same gradient means parallel.)',
       question: 'Line 1: ' + r.t1 + '<br>Line 2: ' + r.t2,
       solution: r.answer,
-      hint: 'Get each gradient: move the x-term across, divide by the number with y. Then multiply them.',
+      stuck: help.stuck,
       explain: 'Gradients ' + L.qText(r.g1) + ' and ' + L.qText(r.g2) + '. ' + q.verdict.opts.find((o) => o.ok).why,
       mount(stage, submit) {
-        chain(stage, [{ q: q.g1 }, { q: q.g2 }, { q: q.product }, { q: q.verdict }], (m) => submit(m === 0, undefined, r.answer + '.'));
+        chain(stage, [{ q: q.g1 }, { q: q.g2 }, { q: q.product }, { q: q.verdict }], (m) => submit(m === 0, undefined, r.answer + '.'), help);
       },
     };
   }
@@ -340,7 +356,7 @@ MathLab.app('turn-it', {
       prompt: 'Someone solved this. One line is wrong. Tap it.',
       question: r.title,
       solution: bad.text,
-      hint: 'Check each line on its own. Does it follow from the line before?',
+      stuck: r.rungs,
       mount(stage, submit) {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
@@ -359,26 +375,14 @@ MathLab.app('turn-it', {
     ['④ From the equation', equation], ['⑤ Find k', findK], ['⑥ Perpendicular?', check],
   ];
 
-  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
-  const level = ([name, fn]) => ({
-    name,
-    make(opts = {}) {
-      const stg = opts.plain ? 3 : stageOf(name);
-      const round = fn(stg);
-      const mount = round.mount;
-      round.mount = (stage, submit) => mount(stage, (ok, pts, why) => {
-        if (!opts.plain) record(name, ok);
-        submit(ok, pts, ok ? why : '');
-      });
-      return round;
-    },
-  });
+  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage by the engine. */
+  const levels = LEVELS.map(([name, fn]) => S.level(name, fn, { onSubmit: (ok, why) => (ok ? why : '') }));
 
   return [
-    ...LEVELS.map(level),
+    ...levels,
     { name: '🔍 Find the mistake', make: mistake },
     // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
-    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : pick(levels).make(opts)) },
   ];
   },
 });

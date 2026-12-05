@@ -408,19 +408,21 @@ for (let i = 0; i < N * 3; i++) {
   ok(r.lines.filter((l) => !C.lineRight(l)).length === 1, `mistake ${r.topic}`, 'Coord.lineRight disagrees on which line is wrong');
 }
 
+/** The wrong lines of a Turn It "find the mistake", recomputed here with floats only. */
+const turnWrongLines = (r) => r.lines.filter((l) => {
+  const [a, b] = l.args.map(f);
+  const c = f(l.claim);
+  switch (l.op) {
+    case 'neg': return !close(c, -a);
+    case 'divq': return !close(c, a / b);
+    case 'recip': return !close(c, 1 / a);
+    case 'perp': return !close(c * a, -1);
+    default: return true;
+  }
+});
 for (let i = 0; i < N * 3; i++) {
   const r = T.mistakeRound();
-  const wrong = r.lines.filter((l) => {
-    const [a, b] = l.args.map(f);
-    const c = f(l.claim);
-    switch (l.op) {                                                  // recomputed here, floats only
-      case 'neg': return !close(c, -a);
-      case 'divq': return !close(c, a / b);
-      case 'recip': return !close(c, 1 / a);
-      case 'perp': return !close(c * a, -1);
-      default: return true;
-    }
-  });
+  const wrong = turnWrongLines(r);
   ok(wrong.length === 1, `turn mistake ${r.topic}`, `${wrong.length} wrong lines in: ${r.title} | ${r.lines.map((l) => l.text).join(' | ')}`);
   ok(r.lines.filter((l) => !T.lineRight(l)).length === 1, `turn mistake ${r.topic}`, 'Turn.lineRight disagrees on which line is wrong');
 }
@@ -452,6 +454,90 @@ for (let i = 0; i < N * 3; i++) {
     const e = L.parseEquation(l.text);
     ok(e && close(-f(e.co.x || 0) / f(e.co.y), l.claim[0]) && close(f(e.k) / f(e.co.y), l.claim[1]), `writer mistake ${r.topic}`, 'final line text does not match its claim: ' + l.text);
   }
+}
+
+/* ---------------- Turn It: the Stuck? ladders ----------------
+   Every question of every round at every stage carries three rungs (look, think, do), each with words in it and at
+   most 25 of them. Rungs 1 and 2 must not give the answer away; rung 3 must hold it. The answer is worked out here
+   from the round's own numbers (turnTruth, floats), written as a fraction by code of its own, and looked for as a
+   whole number or fraction in the rung text: "−3/2" is not "3" and not "3/2". A number the player already has on
+   screen (the question, the triangle's labels, an earlier answer) may be quoted in rungs 1 and 2. */
+
+const normText = (h) => String(h).replace(/<[^>]*>/g, ' ').replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim();
+const tokensOf = (h) => normText(h).match(/-?\d+(?:\/\d+)?/g) || [];
+const wordsOf = (h) => normText(h).split(' ').filter(Boolean).length;
+const asFraction = (x) => {                                          // 0.5 → "1/2", -2 → "-2": no Linear involved
+  for (let d = 1; d <= 144; d++) { const p = Math.round(x * d); if (close(p / d, x)) return d === 1 ? String(p) : p + '/' + d; }
+  return String(x);
+};
+const SELS = new Set([...Object.values(T.SEL), T.TITLE]);
+const ladderTrouble = new Set();
+
+/** The answer of a question as text: 'undef' → the word, a number → its fraction, a tag → itself. */
+function answerOf(r, q) {
+  if (q.kind === 'typed') {                                          // k, from the gradient AB must have and the known end
+    const m = turnTruth(r, { id: 'need' }), dX = r.B.x - r.A.x, dY = r.B.y - r.A.y;
+    return asFraction(r.unknown === 'y2' ? r.A.y + m * dX : r.unknown === 'x2' ? r.A.x + dY / m : r.B.y - m * dX);
+  }
+  const t = turnTruth(r, q);
+  return typeof t === 'string' ? (t === 'undef' ? 'undefined' : t) : asFraction(t);
+}
+/** What she can already see when she asks: the question, the picture's labels, the titles, her earlier answers. */
+function onScreen(r, stage, upTo) {
+  const out = new Set(tokensOf(r.statement || ''));
+  if (stage < 3 && (r.level === 'parallel' || r.level === 'turn')) for (const v of [r.dx, r.dy]) { out.add(String(v)); out.add(String(Math.abs(v))); }
+  if (r.level === 'reciprocal') tokensOf(r.text).forEach((t) => out.add(t));
+  r.qs.slice(0, upTo + 1).forEach((q) => tokensOf(q.title).forEach((t) => out.add(t)));   // the questions asked so far
+  r.qs.slice(0, upTo).forEach((q) => out.add(answerOf(r, q)));
+  return out;
+}
+const sayOf = (x) => (x && typeof x.say === 'string' ? x.say : '');
+
+function checkLadder(where, r, stage) {
+  r.qs.forEach((q, qi) => {
+    const w = `${where} ${q.id}`;
+    ok(Array.isArray(q.rungs) && q.rungs.length === 3, w, 'not exactly 3 rungs');
+    if (!Array.isArray(q.rungs)) return;
+    const ans = answerOf(r, q);
+    const seen = onScreen(r, stage, qi);
+    const wordAns = typeof turnTruth(r, q.kind === 'typed' ? { id: 'need' } : q) === 'string' || ans === 'undefined';
+    q.rungs.forEach((x, i) => {
+      const t = normText(sayOf(x));
+      ok(t.split(' ').filter((y) => /[A-Za-z]{3,}/.test(y)).length >= 3, w, `rung ${i + 1} has no words in it: "${t}"`);
+      ok(wordsOf(sayOf(x)) <= 25, w, `rung ${i + 1} has ${wordsOf(sayOf(x))} words: "${t}"`);
+      ok(x.pulse === undefined || SELS.has(x.pulse), w, `rung ${i + 1} lights "${x.pulse}", which is not a part of the card`);
+      if (i < 2) {
+        let gives;
+        if (q.kind === 'tag') {                                      // saying the right word and not the other one points at it
+          const others = q.opts.filter((o) => !o.ok).map((o) => strip(o.text));
+          gives = new RegExp('\\b' + ans + '\\b', 'i').test(t) && !others.some((o) => new RegExp('\\b' + o + '\\b', 'i').test(t));
+        } else if (wordAns) gives = /\bundefined\b/i.test(t) && !/\bundefined\b/i.test(r.statement || '');
+        else gives = !seen.has(ans) && (tokensOf(t).includes(ans) || new RegExp('=\\s*' + ans.replace(/[/]/g, '\\/') + '(?![\\d/])').test(t));
+        ok(!gives, w, `rung ${i + 1} gives the answer ${ans} away: "${t}"`);
+      } else {
+        const has = q.kind === 'tag' ? new RegExp('\\b' + ans + '\\b', 'i').test(t) : wordAns ? /\bundefined\b/i.test(t) : new RegExp('(=|:|\\bis|\\bto get|\\bbecomes)\\s*\\(?' + ans.replace(/[/]/g, '\\/') + '(?![\\d/])').test(t);   // stated as the result, not just mentioned
+        ok(has, w, `rung 3 does not hold the answer ${ans}: "${t}"`);
+      }
+    });
+    ladderTrouble.add(w);
+  });
+}
+for (const [level, make] of Object.entries(T.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) {
+  checkLadder(`ladder ${level} stage ${stage}`, make(stage), stage);
+}
+for (let i = 0; i < N * 3; i++) {
+  const r = T.mistakeRound(), w = `ladder mistake ${r.topic}`, bad = turnWrongLines(r)[0];
+  ok(Array.isArray(r.rungs) && r.rungs.length === 3, w, 'not exactly 3 rungs');
+  if (!Array.isArray(r.rungs)) continue;
+  r.rungs.forEach((x, k) => {
+    const t = normText(sayOf(x));
+    ok(wordsOf(sayOf(x)) <= 25 && /[A-Za-z]{3,}/.test(t), w, `rung ${k + 1}: ${wordsOf(sayOf(x))} words: "${t}"`);
+    if (k < 2) ok(!t.includes(normText(bad.text)), w, `rung ${k + 1} shows the wrong line: "${t}"`);
+    else ok(t.includes(normText(bad.text)), w, `rung 3 does not show the wrong line "${bad.text}": "${t}"`);
+  });
+}
+for (const need of ['parallel', 'turn', 'reciprocal', 'equation', 'findk', 'check']) {
+  ok([...ladderTrouble].some((w) => w.startsWith('ladder ' + need + ' ')), 'ladder', `no ladder was checked for ${need}`);
 }
 
 /* ---------------- every named trap must be reachable ---------------- */

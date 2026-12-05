@@ -437,6 +437,18 @@ const MathLab = (() => {
       try { p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* old browsers */ }
     });
 
+    // a multi-step round moves on to its next question: a new key means a fresh ladder, so the button comes back
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        if (answered || typeof round.stuck !== 'function' || ladder.key === null) return;
+        if (rungsNow().key === ladder.key) return;
+        ladder = { key: null, rung: 0 };
+        el.rungs.innerHTML = '';
+        el.stuck.disabled = false;
+        el.stuck.textContent = 'Stuck?';
+      }).observe(el.stage, { childList: true });
+    }
+
     paintScores();
     newRound();
   }
