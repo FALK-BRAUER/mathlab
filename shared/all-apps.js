@@ -298,14 +298,15 @@ MathLab.app('point-lab', {
             onSubmit({ a }) {
               const v = L.parseNumber(a);
               if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['a'] };
-              if (L.eq(v, q.a.truth)) { setTimeout(() => submit(m0 + misses === 0, undefined, r.answer + '. ' + r.say), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
+              if (L.eq(v, q.a.truth)) { setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
               if (t) MathLab.note('trap', { trap: t.trap });
               if (misses >= 2) {
                 drawUnknown();
-                setTimeout(() => submit(false, undefined, r.answer + '. ' + r.say), 0);
-                return { ok: false, lock: true, why: (t ? t.why + ' ' : '') + r.answer + '. ' + r.say, wrong: ['a'] };
+                // the answer and the worked line appear once each, in the feedback card: "The answer is" and "How it works"
+                setTimeout(() => submit(false, undefined, t ? t.why : ''), 0);
+                return { ok: false, lock: true, why: 'Not quite. The answer is below.', wrong: ['a'] };
               }
               return { ok: false, why: t ? t.why : 'Not quite. Find the missing step first.', wrong: ['a'] };
             },

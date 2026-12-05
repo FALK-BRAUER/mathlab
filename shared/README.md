@@ -9,7 +9,7 @@ shell and score persistence.
 | `engine.js` | `MathLab`: quiz shell, scoring, the learning log, reusable answer UIs (choice with named mistakes, keypad fields) |
 | `algebra.js`, `problems.js` | The expression engine and question repertoire behind Step Builder |
 | `linear.js` | `Linear`: exact fractions, lines, pairs of equations, substitution/elimination step scripts with traps, typed-equation parser |
-| `grid.js` | `Grid`: tappable coordinate plane — snaps to grid points, shows coordinates above the finger |
+| `grid.js` | `Grid`: tappable coordinate plane — snaps to grid points, shows coordinates above the finger; labels are moved off tick numbers, axes and dots by `settle()` |
 | `coord.js` | `Coord`: exact distance (surds), midpoint, gradient, perpendicular, triangle kinds; Point Lab's round builders with named traps and Find-the-mistake |
 | `turn.js` | `Turn`: Turn It's round builders (parallel, quarter turn, negative reciprocal, gradient from an equation, find k, perpendicular check) and its Find-the-mistake |
 | `subject.js` | `Subject`: Make it the subject's rounds (undo chains, squares and roots, x in a fraction, x twice), restrictions, Find-the-mistake, and the typed-answer judge (± read as both signs, tested on cases built backwards) |
