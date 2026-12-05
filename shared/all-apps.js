@@ -424,7 +424,8 @@ MathLab.app('point-lab', {
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },
-    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+    // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
   ];
   },
 });
@@ -771,7 +772,8 @@ MathLab.app('turn-it', {
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },
-    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+    // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
   ];
   },
 });
@@ -1154,7 +1156,8 @@ MathLab.app('line-writer', {
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },
-    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+    // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
   ];
   },
 });
@@ -1525,7 +1528,8 @@ MathLab.app('rule-finder', {
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },
-    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+    // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
   ];
   },
 });
@@ -4659,7 +4663,8 @@ MathLab.app('make-subject', {
   return [
     ...LEVELS.map(level),
     { name: '🔍 Find the mistake', make: mistake },
-    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+    // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
   ];
   },
 });
