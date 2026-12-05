@@ -31,8 +31,10 @@ given, and a wrong answer always shows the right one.
   by code written independently of `isSimplified`.
 - `node tools/check-linear.mjs [samples]` — the equations chapter: two independent solvers
   must agree, every step keeps the solution, every trap is false at the answer.
+- `node tools/check-coord.mjs [samples]` — coordinate geometry: `Coord` against independent maths,
+  every option and trap of every Point Lab round at all three stages.
 - `node tools/check-ui.mjs [rounds] [app…]` — headless Chrome at iPhone size, every level; seeded, `--seed N` replays a red run.
-- `tools/gate.sh` — pre-push gate (engine, algebra, linear, bundle fresh, clean tree). Install once:
+- `tools/gate.sh` — pre-push gate (engine, algebra, linear, coord, bundle fresh, clean tree). Install once:
   `ln -s ../../tools/gate.sh .git/hooks/pre-push`. A push to main deploys, so never `--no-verify`.
 - After changing any app: `node tools/bundle.mjs` (regenerates `index.html`, `dist/`,
   `shared/all-apps.js`).

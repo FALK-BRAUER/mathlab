@@ -225,7 +225,7 @@ const Grid = (() => {
       readout.innerHTML = html || '&nbsp;';
     }
 
-    return { line, point, clear, onTap, say, svg, wrap, opts: o, fmtNum };
+    return { line, point, clear, onTap, say, svg, wrap, opts: o, fmtNum, sx, sy, layers };
   }
 
   const num = (q) => (q && typeof q === 'object' ? q.n / q.d : Number(q || 0));
@@ -274,5 +274,94 @@ const Grid = (() => {
     };
   }
 
-  return { create, fmtNum, picker };
+  /* ---------- drawing aids for coordinate geometry (Point Lab and later chapter-C games) ----------
+     Pictures only. The step triangle is the one picture behind gradient, distance and
+     perpendicular lines, so it looks the same everywhere: x-step blue, y-step orange, and the
+     words always written on the arrows, so colour is never the only thing carrying the meaning.
+     { colour: false } draws the same picture in plain ink, for the faded stage. */
+
+  const draw = (grid, tag, attrs, parent) => el(tag, attrs, parent || grid.layers.lines);
+
+  /** One arrowhead marker per grid and colour class, made on first use. */
+  function head(grid, cls) {
+    const id = 'ah-' + cls + '-' + (grid.svg.dataset.uid || (grid.svg.dataset.uid = Math.random().toString(36).slice(2, 8)));
+    if (!grid.svg.querySelector('#' + id)) {
+      let defs = grid.svg.querySelector('defs');
+      if (!defs) defs = el('defs', {}, grid.svg);
+      const m = el('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse', class: 'g-head g-' + cls }, defs);
+      el('path', { d: 'M0,0 L10,5 L0,10 z' }, m);
+    }
+    return 'url(#' + id + ')';
+  }
+
+  /** A text label at grid point (x, y), nudged by (dx, dy) screen pixels. */
+  function label(grid, x, y, text, { cls = '', dx = 0, dy = 0, anchor = 'middle', parent } = {}) {
+    const t = draw(grid, 'text', { x: grid.sx(x) + dx, y: grid.sy(y) + dy, 'text-anchor': anchor, class: 'g-text ' + cls }, parent);
+    t.textContent = text;
+    return t;
+  }
+
+  /** An arrow (or a plain segment with { head: false }) from P to Q. cls: xstep | ystep | seg | plain | ghost. */
+  function arrow(grid, P, Q, { cls = 'seg', head: withHead = true, dashed = false, text, side = 1 } = {}) {
+    const g = draw(grid, 'g', { class: 'g-arrow g-' + cls + (dashed ? ' g-dashed' : '') });
+    const ln = el('line', { x1: grid.sx(P.x), y1: grid.sy(P.y), x2: grid.sx(Q.x), y2: grid.sy(Q.y) }, g);
+    if (withHead) ln.setAttribute('marker-end', head(grid, cls));
+    if (text) {
+      // the label sits beside the middle of the arrow, on the side given (+1 / −1)
+      const len = Math.hypot(grid.sx(Q.x) - grid.sx(P.x), grid.sy(Q.y) - grid.sy(P.y)) || 1;
+      const nx = -(grid.sy(Q.y) - grid.sy(P.y)) / len, ny = (grid.sx(Q.x) - grid.sx(P.x)) / len;
+      const mx = (grid.sx(P.x) + grid.sx(Q.x)) / 2 + nx * 22 * side;
+      const my = (grid.sy(P.y) + grid.sy(Q.y)) / 2 + ny * 22 * side + 7;
+      const W = 520 + 28;
+      const t = el('text', { x: Math.min(Math.max(mx, 60), W - 60), y: Math.min(Math.max(my, 24), W - 10), 'text-anchor': 'middle', class: 'g-text' }, g);
+      t.textContent = text;
+    }
+    return g;
+  }
+
+  /**
+   * The step triangle from A to B: the x-step along the bottom, then the y-step up or down
+   * to B. Labels default to "x-step 4" and "y-step −3"; pass xText / yText to change them
+   * ("?" for an unknown step) or null to leave one out.
+   */
+  function stepTriangle(grid, A, B, { colour = true, xText, yText, only } = {}) {
+    const C = { x: B.x, y: A.y };
+    const dx = B.x - A.x, dy = B.y - A.y;
+    const f = grid.fmtNum;
+    const xs = xText === undefined ? 'x-step ' + f(dx) : xText;
+    const ys = yText === undefined ? 'y-step ' + f(dy) : yText;
+    const out = {};
+    // the x-step label goes on the side away from B, the y-step label on the side away from A
+    if (dx && only !== 'y') out.x = arrow(grid, A, C, { cls: colour ? 'xstep' : 'plain', text: xs, side: (dx > 0) === (dy > 0) ? -1 : 1 });
+    if (dy && only !== 'x') out.y = arrow(grid, C, B, { cls: colour ? 'ystep' : 'plain', text: ys, side: (dx > 0) === (dy > 0) ? -1 : 1 });
+    return out;
+  }
+
+  /** The small square that marks a right angle at P, between the sides to Q and to R. */
+  function rightAngle(grid, P, Q, R, size = 16) {
+    const u = (T) => {
+      const vx = grid.sx(T.x) - grid.sx(P.x), vy = grid.sy(T.y) - grid.sy(P.y);
+      const l = Math.hypot(vx, vy) || 1;
+      return [vx / l * size, vy / l * size];
+    };
+    const [ax, ay] = u(Q), [bx, by] = u(R);
+    const x = grid.sx(P.x), y = grid.sy(P.y);
+    return draw(grid, 'polyline', { points: `${x + ax},${y + ay} ${x + ax + bx},${y + ay + by} ${x + bx},${y + by}`, class: 'g-right' });
+  }
+
+  /** Tick marks across the middle of PQ: equal sides get the same number of ticks. */
+  function ticks(grid, P, Q, count = 1) {
+    const g = draw(grid, 'g', { class: 'g-ticks' });
+    const x1 = grid.sx(P.x), y1 = grid.sy(P.y), x2 = grid.sx(Q.x), y2 = grid.sy(Q.y);
+    const l = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const ux = (x2 - x1) / l, uy = (y2 - y1) / l;
+    for (let i = 0; i < count; i++) {
+      const off = (i - (count - 1) / 2) * 8;
+      const cx = (x1 + x2) / 2 + ux * off, cy = (y1 + y2) / 2 + uy * off;
+      el('line', { x1: cx - uy * 10, y1: cy + ux * 10, x2: cx + uy * 10, y2: cy - ux * 10 }, g);
+    }
+    return g;
+  }
+
+  return { create, fmtNum, picker, arrow, label, stepTriangle, rightAngle, ticks };
 })();
