@@ -232,6 +232,17 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (typeof MathLab !== "undefined" && MathLab._stuckKey && document.querySelector('[data-rungs] .rung') && shownKey !== MathLab._stuckKey())
           out.ladder.push('old step\'s rungs still shown on the next step');
         if (a % 6 === 0) out.labels.push(...clashes());   // pictures change after each answer in a chain
+        // every step of a multi-step round has its own ladder: open it to the end now and then
+        const sb = document.querySelector('[data-ladder]:not([hidden]) [data-stuck]');
+        if (sb && !sb.disabled && Math.random() < 0.5) {
+          for (let k = 1; k <= 4 && !sb.disabled; k++) {
+            sb.click();
+            const rungs = [...document.querySelectorAll('[data-rungs] .rung')];
+            if (rungs.length !== k) { out.ladder.push('a later step: tap ' + k + ' gave ' + rungs.length + ' rungs'); break; }
+            if ((rungs[k - 1].textContent || '').trim().length < 8) { out.ladder.push('a later step: rung ' + k + ' empty'); break; }
+          }
+          if (!sb.disabled) out.ladder.push('a later step: no last rung');
+        }
         const stage = document.querySelector('[data-stage]');
         const buttons = [...stage.querySelectorAll('button')].filter((b) => !b.disabled && visible(b));
         const svg = stage.querySelector('svg.grid-svg.tappable');

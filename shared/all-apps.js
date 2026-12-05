@@ -1216,23 +1216,13 @@ MathLab.app('rule-finder', {
   blurb: 'Investigations: build a table of cases, find the rule, write it with letters, test it, prove it.',
 
   build() {
-  const { pick, choice, fields, store } = MathLab;
+  const { pick, choice, fields } = MathLab;
   const L = Linear, R = Rules;
   const { n } = Coord;
 
-  /* ---------- stages: how much help a level still gives ---------- */
+  /* ---------- stages: how much help a level still gives (the engine counts them) ---------- */
 
-  const KEY = 'rule-finder-stages';
-  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
-  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
-  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
-  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
-  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
-  function record(lv, first) {
-    const all = store.read(KEY);
-    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
-    store.write(KEY, all);
-  }
+  const ST = MathLab.stages('rule-finder');
 
   /* ---------- small builders ---------- */
 
@@ -1243,7 +1233,19 @@ MathLab.app('rule-finder', {
     host.appendChild(d);
     return d;
   };
-  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
+
+  /**
+   * The Stuck? ladder follows the step she is on. `step.at(q, c)` is called as each question is asked:
+   * its rungs are built for the case `c()` gives (her newest row), and a new key starts the ladder again.
+   */
+  function stepper(r) {
+    let now = null;
+    return {
+      stuck: () => (now ? now() : { key: 'none', rungs: [] }),
+      at: (key, rungs) => { now = () => ({ key, rungs: rungs() }); },
+      question: (q, c) => { now = () => ({ key: q.id, rungs: R.rungsOf(r, q, c()) }); },
+    };
+  }
 
   function ask(host, q, done) {
     choice(host, {
@@ -1253,10 +1255,11 @@ MathLab.app('rule-finder', {
     });
   }
   /** Questions one after the other; `after` draws what the answer showed. A `free` guess never costs the round. */
-  function chain(host, steps, done, misses = 0) {
+  function chain(host, steps, done, onStep, misses = 0) {
     if (!steps.length) { done(misses); return; }
     const [first, ...rest] = steps;
-    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + (first.free ? 0 : m)); };
+    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, onStep, misses + (first.free ? 0 : m)); };
+    if (onStep) onStep(first.q);
     if (first.typed) { typeRule(host, first.typed, first.q, next); return; }
     ask(host, first.q, next);
   }
@@ -1344,26 +1347,21 @@ MathLab.app('rule-finder', {
     origin: 'Rule 1: P, perpendicular to L, through the origin.',
     point: 'Rule 2: P, perpendicular to L, through the point (h, k).',
   };
-  const HINT = {
-    half: 'Look down the AB and OM columns. Compare them row by row.',
-    grad: 'Compare m(AB) and m(OM) in each row: the size, and the sign.',
-    product: 'Work out m(AB) × m(OM) in each row. Does it change when p and q change?',
-    origin: 'Compare P with L: where did a and b go, and which sign changed?',
-    point: 'P keeps its left side. Put (h, k) into it to get the constant.',
-  };
 
   function explore(kind) {
     return (stg) => {
       const r = R.explore(kind, stg);
       const K = R.KINDS[kind];
       const rule = r.qs.find((q) => q.id === 'rule');
+      const help = stepper(r);
+      const newest = (rows) => () => rows[rows.length - 1];
       return {
-        prompt: stageChip(stg) + PROMPT[kind] + ' ' + r.statement + ' ' + (stg < 3
+        prompt: PROMPT[kind] + ' ' + r.statement + ' ' + (stg < 3
           ? 'Change one number, add the case to your table. After 3 cases: what do you notice?'
           : 'Here is the table. Write the rule, then use it.'),
         question: r.short,
         solution: rule.truth,
-        hint: HINT[kind],
+        stuck: help.stuck,
         mount(stage, submit) {
           const pic = div(stage, '');
           const wrap = div(stage, '<table class="rule-table"><thead><tr>' + K.cols.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody></tbody></table>', 'rule-table-wrap');
@@ -1380,7 +1378,7 @@ MathLab.app('rule-finder', {
           const steps = () => r.qs.map((q) => ({ q, typed: q.id === 'rule' && stg === 3 && r.typed ? r : null }));
           const done = (m) => submit(m === 0, undefined, 'The rule: ' + rule.truth + '.');
 
-          if (stg === 3) { r.rows.forEach(addRow); chain(stage, steps(), done); return; }
+          if (stg === 3) { r.rows.forEach(addRow); chain(stage, steps(), done, (q) => help.question(q, newest(r.rows))); return; }
 
           // her own cases: one number changes at a time
           let cur = { ...r.start };
@@ -1391,6 +1389,8 @@ MathLab.app('rule-finder', {
           };
           // The table starts empty: the first button is "Add to table", never a greyed-out "Already in the table".
           draw();
+          const tryNow = () => help.at('try', () => r.tryRungs(cur));
+          tryNow();
           const ctl = div(stage, '', 'steppers');
           const go = document.createElement('button');
           go.type = 'button';
@@ -1420,7 +1420,8 @@ MathLab.app('rule-finder', {
           const lock = (on) => ctl.querySelectorAll('button').forEach((b) => { b.disabled = on; });
           const added = () => {
             addRow(cur);
-            if (rows.length >= r.need) { ctl.remove(); chain(stage, steps(), done); return; }
+            if (rows.length >= r.need) { ctl.remove(); chain(stage, steps(), done, (q) => help.question(q, newest(rows))); return; }
+            tryNow();
             lock(false);
             refresh();
           };
@@ -1429,7 +1430,9 @@ MathLab.app('rule-finder', {
             guess.innerHTML = '';
             if (stg === 2) { added(); return; }
             lock(true);
-            ask(guess, R.predict(kind, cur), added);          // predict, then see: a wrong guess is free
+            const asked = R.predict(kind, cur);
+            help.at('predict:' + R.caseKey(cur), () => asked.rungs);
+            ask(guess, asked, added);                          // predict, then see: a wrong guess is free
           });
         },
       };
@@ -1442,12 +1445,13 @@ MathLab.app('rule-finder', {
     return (stg) => {
       const w = topic === 'oab' ? R.whyOAB(stg) : R.whyPerp(stg);
       const last = w.lines[w.lines.length - 1];
+      let now = null;
       return {
-        prompt: stageChip(stg) + (topic === 'oab' ? 'O is the origin, M is the midpoint of AB. Why is OM = ½ AB for every triangle? ' : 'P is perpendicular to L through (h, k). Why is P: bx − ay = bh − ak? ')
+        prompt: (topic === 'oab' ? 'O is the origin, M is the midpoint of AB. Why is OM = ½ AB for every triangle? ' : 'P is perpendicular to L through (h, k). Why is P: bx − ay = bh − ak? ')
           + 'Fill in the missing lines.' + (w.example ? ' (Blue: the same steps with numbers.)' : ''),
         question: topic === 'oab' ? 'A(p, 0), B(0, q)' : 'L: ax + by = d',
         solution: last.text,
-        hint: 'Each line follows from the one before. Read the reason under each line.',
+        stuck: () => (now ? now() : { key: 'none', rungs: [] }),
         mount(stage, submit) {
           const ol = document.createElement('ol');
           ol.className = 'proof';
@@ -1476,7 +1480,7 @@ MathLab.app('rule-finder', {
           reveal();
           const steps = w.lines.filter((l) => l.q).map((l) => ({ q: l.q, after: () => { l.done = true; reveal(); } }));
           steps.push({ q: w.reason });
-          chain(stage, steps, (m) => submit(m === 0, undefined, last.text + '.'));
+          chain(stage, steps, (m) => submit(m === 0, undefined, last.text + '.'), (q) => { now = () => ({ key: q.id, rungs: q.rungs }); });
         },
       };
     };
@@ -1486,35 +1490,21 @@ MathLab.app('rule-finder', {
 
   function cards(stg) {
     const r = R.card(stg);
+    let now = null;
     return {
-      prompt: stageChip(stg) + r.setup + ' Always true, sometimes true, or never true?',
+      prompt: r.setup + ' Always true, sometimes true, or never true?',
       question: r.card.inv === 1 ? 'A(p, 0), B(0, q)' : 'L: ax + by = d',
       solution: r.card.why,
-      hint: r.card.inv === 1 ? 'Try a few triangles, also p = q. Then think about the letters.' : 'Work out both gradients and multiply them.',
+      stuck: () => (now ? now() : { key: 'none', rungs: [] }),
       mount(stage, submit) {
         div(stage, r.card.text, 'rule-card');
         // the card shows the statement, so the verdict question needs no title of its own
-        chain(stage, r.qs.map((q) => ({ q: q.id === 'verdict' ? { ...q, title: '' } : q })), (m) => submit(m === 0, undefined, r.card.why));
+        chain(stage, r.qs.map((q) => ({ q: q.id === 'verdict' ? { ...q, title: '' } : q })), (m) => submit(m === 0, undefined, r.card.why), (q) => { now = () => ({ key: q.id, rungs: q.rungs }); });
       },
     };
   }
 
   /* ---------- 🔍 Find the mistake ---------- */
-
-  const MISTAKE_WHY = {
-    'midpoint-swapped': 'p is across (x), q is up (y): M = (p/2, q/2).',
-    'not-halved': 'The midpoint is half-way: halve both.',
-    'square-of-sum': 'Pythagoras: square each step, then add.',
-    'half-not-root': 'OM is the ROOT of OM², not half of it.',
-    'added-legs': 'Pythagoras: AB = √(p² + q²), not p + q.',
-    'lost-minus': 'The gradient is negative: the line goes down from left to right.',
-    'upside-down': 'Gradient = y-step ÷ x-step.',
-    'product-sign': 'Negative times positive is negative.',
-    added: 'The rule multiplies the gradients. This line adds them.',
-    'no-sign-change': 'Perpendicular: flip it AND change the sign.',
-    'not-flipped': 'Perpendicular: change the sign AND flip it.',
-    'x-positive-parallel': 'Those are L\'s own numbers. Multiply P by −1 instead: every term changes sign.',
-  };
 
   function mistake() {
     const r = R.mistakeRound();
@@ -1523,11 +1513,11 @@ MathLab.app('rule-finder', {
       prompt: 'Someone worked this out. One line is wrong. Tap it.',
       question: r.title,
       solution: bad.text,
-      hint: 'Check each line on its own. Does it follow from the line before?',
+      stuck: r.rungs,
       mount(stage, submit) {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
-            ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
+            ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (R.MISTAKE_WHY[r.err] || '') }
             : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
         });
@@ -1543,20 +1533,8 @@ MathLab.app('rule-finder', {
     ['⑦ Why bx − ay = bh − ak', why('perp')], ['⑧ Always, sometimes, never', cards],
   ];
 
-  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
-  const level = ([name, fn]) => ({
-    name,
-    make(opts = {}) {
-      const stg = opts.plain ? 3 : stageOf(name);
-      const round = fn(stg);
-      const mount = round.mount;
-      round.mount = (stage, submit) => mount(stage, (ok, pts, said) => {
-        if (!opts.plain) record(name, ok);
-        submit(ok, pts, ok ? said : '');
-      });
-      return round;
-    },
-  });
+  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage by the engine. */
+  const level = ([name, fn]) => ST.level(name, fn, { onSubmit: (ok, said) => (ok ? said : '') });
 
   return [
     ...LEVELS.map(level),

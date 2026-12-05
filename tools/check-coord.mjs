@@ -613,6 +613,52 @@ const rEnvPQ = () => ({ p: 1 + Math.floor(Math.random() * 12), q: 1 + Math.floor
 const nz = () => (1 + Math.floor(Math.random() * 6)) * (Math.random() < 0.5 ? -1 : 1);
 const rEnvAB = () => ({ a: nz(), b: nz(), d: Math.floor(Math.random() * 25) - 12, h: Math.floor(Math.random() * 11) - 5, k: Math.floor(Math.random() * 11) - 5 });
 
+/* ---- Stuck? ladders: three rungs per question, words only, never leaking, rung 3 right ----
+   The answer is the ok option the rest of this section has already judged by its own evaluator, and
+   the bold move in rung 3 is judged by that same evaluator again. */
+const rNorm = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/−/g, '-').replace(/\s+/g, ' ').trim();
+const rWords = (h) => rNorm(h).split(' ').filter(Boolean).length;
+const rEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Does the rung say this text on its own (not inside a longer number or word)? */
+const rSays = (rung, text) => {
+  const a = rNorm(text);
+  return !!a && new RegExp('(?<![A-Za-z0-9.²√/-])' + rEsc(a) + '(?![A-Za-z0-9²√/]|\\.\\d)').test(' ' + rNorm(rung.say) + ' ');
+};
+const lastBold = (rung) => { const m = [...String(rung.say).matchAll(/<b>(.*?)<\/b>/g)]; return m.length ? m[m.length - 1][1] : null; };
+let ladderChecks = 0, ladderSkips = 0;
+/**
+ * rungs: the three rungs. answer: text of the right option. judge(text) → true if a text is the right move.
+ * incidental: strings that may show up in rungs 1–2 because they are numbers of the case itself.
+ */
+function checkLadder(where, rungs, { answer, judge, incidental = [], cols, lastIsBold = true }) {
+  ladderChecks++;
+  ok(Array.isArray(rungs) && rungs.length === 3, where, `ladder has ${rungs && rungs.length} rungs, not 3`);
+  if (!Array.isArray(rungs) || rungs.length !== 3) return;
+  rungs.forEach((r, i) => {
+    ok(rWords(r.say) >= 3, where, `rung ${i + 1} has no words: "${r.say}"`);
+    ok(rWords(r.say) <= 25, where, `rung ${i + 1} has ${rWords(r.say)} words (max 25): "${rNorm(r.say)}"`);
+    ok(!/\b(simply|just|obviously)\b/i.test(r.say), where, `rung ${i + 1} says simply/just/obviously`);
+    if (r.pulse && cols) for (const m of String(r.pulse).matchAll(/nth-child\((\d+)\)/g)) ok(Number(m[1]) >= 1 && Number(m[1]) <= cols, where, `rung ${i + 1} lights column ${m[1]} of ${cols}`);
+  });
+  if (answer === undefined) return;
+  const skip = incidental.some((s) => rNorm(s) === rNorm(answer));
+  if (skip) ladderSkips++;
+  else for (let i = 0; i < 2; i++) ok(!rSays(rungs[i], answer), where, `rung ${i + 1} gives the answer "${rNorm(answer)}": "${rNorm(rungs[i].say)}"`);
+  ok(rSays(rungs[2], answer), where, `rung 3 does not give "${rNorm(answer)}": "${rNorm(rungs[2].say)}"`);
+  if (lastIsBold && judge) {
+    const b = lastBold(rungs[2]);
+    ok(b !== null, where, `rung 3 shows no bold move: "${rNorm(rungs[2].say)}"`);
+    if (b !== null) ok(judge(b), where, `the bold move "${rNorm(b)}" in rung 3 is not right`);
+  }
+}
+/** Numbers of a case that may appear in its rungs: the values, their halves, and ±1 for p = q. */
+function caseNumbers(c) {
+  const out = [];
+  for (const v of Object.values(c)) if (typeof v === 'number') out.push(String(v), String(-v), String(v / 2), String(-v / 2));
+  if (c.p !== undefined && c.p === c.q) out.push('1', '-1');
+  return out.map((s) => s.replace('-', '−'));
+}
+
 /** One choice question: exactly one ok, the ok one is the truth, every other option is not, no repeats. */
 function checkChoice(where, q, isTruth) {
   const oks = q.opts.filter((o) => o.ok);
@@ -713,6 +759,37 @@ for (let i = 0; i < N; i++) for (const kind of Object.keys(RF.KINDS)) for (const
     }
   }
   for (const c of steps) { const q = RF.predict(kind, c); checkChoice(where + ' predict', q, predictTruth(kind, c, q.title)); }
+  // the ladders: every question of the round, on every case she could be at
+  const nCols = RF.KINDS[kind].cols.length;
+  const ladderCases = stage < 3 ? steps : r.rows;
+  if (stage < 3) for (const c of steps) checkLadder(where + ' ladder try', r.tryRungs(c), { cols: nCols });
+  for (const c of steps) {
+    const q = RF.predict(kind, c);
+    checkLadder(where + ' ladder predict', q.rungs, { answer: q.opts.find((o) => o.ok).text, judge: (b) => predictTruth(kind, c, q.title)({ text: b }), incidental: caseNumbers(c), cols: nCols });
+  }
+  for (const q of r.qs) {
+    const right = q.opts.find((o) => o.ok).text;
+    if (q.id === 'verify') {
+      checkLadder(where + ' ladder verify', q.rungs, { answer: right, judge: (b) => predictTruth(kind, r.verify, q.title)({ text: b }), incidental: caseNumbers(r.verify), cols: nCols });
+      ok(!/picture/i.test(q.rungs[0].say), where + ' ladder verify', 'stage 3 has no picture, rung 1 talks about one');
+      continue;
+    }
+    for (const c of ladderCases) for (const pic of [true, false]) {
+      if (stage === 3 && pic) continue;                                  // the test has no picture
+      const rungs = RF.rungsOf({ stage: pic ? 1 : 3 }, q, c);
+      if (q.id === 'notice') {
+        checkLadder(where + ' ladder notice', rungs, { answer: right, judge: (b) => rNorm(b) === rNorm(right), cols: nCols });
+        // rung 2 shows the numbers of her newest row, not of some other case
+        const cells = RF.KINDS[kind].cells(c);
+        const shown = { half: [3, 4], grad: [3, 4], origin: [0, 5], point: [0, 1, 2] }[kind];
+        if (shown) for (const i of shown) ok(rSays(rungs[1], cells[i]), where + ' ladder notice', `rung 2 does not show her row's "${cells[i]}": "${rNorm(rungs[1].say)}"`);
+        if (kind === 'product') ok(rSays(rungs[1], cells[4]), where + ' ladder notice', `rung 2 does not show her row's "${cells[4]}"`);
+      } else {
+        checkLadder(where + ' ladder ' + q.id, rungs, { answer: right, judge: (b) => ruleTruth(kind, q, r)({ text: b }), cols: nCols });
+        if (!pic) ok(!/picture/i.test(rungs[0].say), where + ' ladder ' + q.id, 'no picture at stage 3, rung 1 talks about one');
+      }
+    }
+  }
   for (const q of r.qs) {
     if (q.id === 'notice') { checkChoice(where, q, (o) => o.val === { half: 'half', grad: 'opposite', product: 'p=q', origin: 'swap-flip', point: 'left-side' }[kind]); continue; }
     if (q.id === 'verify') { checkChoice(where + ' verify', q, predictTruth(kind, r.verify, q.title)); continue; }
@@ -762,7 +839,9 @@ for (let i = 0; i < N; i++) for (const topic of ['oab', 'perp']) for (const stag
       return close(evalText(o.text, e), WHY[l.id](e));
     });
     checkChoice(where, l.q, isTrue);
+    checkLadder(where + ' ladder ' + l.id, l.q.rungs, { answer: l.q.opts.find((o) => o.ok).text, judge: (b) => rNorm(b) === rNorm(l.q.opts.find((o) => o.ok).text) && isTrue({ text: b }) });
   }
+  checkLadder(where + ' ladder reason', w.reason.rungs, { answer: w.reason.opts.find((o) => o.ok).text, judge: (b) => rNorm(b) === rNorm(w.reason.opts.find((o) => o.ok).text) });
   checkChoice(where, w.reason, (o) => o.val === 'letters');
   // the number example follows the letters: its last line is right for its own numbers
   const last = w.lines[w.lines.length - 1].ex;
@@ -802,6 +881,19 @@ for (const cd of RF.CARDS) {
     const r = RF.card(stage, cd.id);
     checkChoice(where, r.qs[0], (o) => o.val === verdict);
     for (const q of r.qs.slice(1)) checkChoice(where, q, (o) => o.val === (q.id === 'when' ? 'p=q' : 'letters'));
+    // the ladders: the verdict word only in rung 3, and it is the brute-force verdict
+    const VW = { always: 'Always true', sometimes: 'Sometimes true', never: 'Never true' };
+    checkLadder(where + ' ladder verdict', r.qs[0].rungs, { answer: VW[verdict], judge: (b) => rNorm(b) === rNorm(VW[verdict]) });
+    for (const i of [0, 1]) ok(!/\b(always|sometimes|never)\b/i.test(r.qs[0].rungs[i].say), where + ' ladder verdict', `rung ${i + 1} says the verdict: "${rNorm(r.qs[0].rungs[i].say)}"`);
+    for (const q of r.qs.slice(1)) {
+      const right = q.opts.find((o) => o.ok).text;
+      checkLadder(where + ' ladder ' + q.id, q.rungs, { answer: right, judge: (b) => rNorm(b) === rNorm(right) || rNorm(q.rungs[2].say).includes(rNorm(cd.why)) });
+      // "when": the condition itself (p = q) belongs to rung 3 only
+      if (q.id === 'when') {
+        for (const i of [0, 1]) ok(!rSays(q.rungs[i], 'p = q'), where + ' ladder when', `rung ${i + 1} gives the condition: "${rNorm(q.rungs[i].say)}"`);
+        ok(rSays(q.rungs[2], 'p = q'), where + ' ladder when', 'rung 3 does not give p = q');
+      }
+    }
     ok(r.qs.some((q) => q.id === 'when') === (verdict === 'sometimes'), where, `${cd.id}: "when?" ${verdict}`);
   }
 }
@@ -833,6 +925,14 @@ for (let i = 0; i < N * 3; i++) {
   ok(right.filter((x) => !x).length === 1, where, `${right.filter((x) => !x).length} wrong lines (${r.err}): ${r.lines.map((l) => l.text).join(' | ')}`);
   r.lines.forEach((l, j) => ok(RF.lineRight(l) === right[j], where, `line "${l.text}": Rules says ${RF.lineRight(l)}, here ${right[j]}`));
   rfTraps.add(r.err);
+  // the ladder: the wrong line named by its place, only in rung 3
+  const badAt = right.findIndex((x) => !x);
+  const badText = r.lines[badAt].text;
+  checkLadder(where + ' ladder', r.rungs, { answer: badText, judge: (b) => rNorm(b) === rNorm(badText) });
+  ok(rNorm(r.rungs[2].say).includes('The ' + ['1st', '2nd', '3rd', '4th', '5th', '6th'][badAt] + ' line down'), where + ' ladder', `rung 3 does not name line ${badAt + 1}: "${rNorm(r.rungs[2].say)}"`);
+  ok(!/\b[1-6](st|nd|rd|th)\b/.test(rNorm(r.rungs[0].say + ' ' + r.rungs[1].say)), where + ' ladder', 'rungs 1–2 name a line');
+  const need = r.topic === 'origin' ? [r.lines[0].args[2]] : r.lines[0].args.slice(0, 2);
+  ok(need.every((v) => rSays(r.rungs[1], String(v))), where + ' ladder', 'rung 2 does not use the numbers of the round');
 }
 
 const EXPECTED_RULES = ['not-halved', 'add-not-pythagoras', 'quartered', 'lost-minus', 'sign-of-AB', 'upside-down', 'always-minus-one',
@@ -843,6 +943,9 @@ const EXPECTED_RULES = ['not-halved', 'add-not-pythagoras', 'quartered', 'lost-m
   'said-always', 'said-sometimes', 'when-double', 'when-bigger', 'half-not-root', 'product-sign', 'added', 'x-positive-parallel'];
 for (const t of EXPECTED_RULES) ok(rfTraps.has(t), 'rule-finder traps', `trap "${t}" never offered`);
 for (const t of rfTraps) ok(EXPECTED_RULES.includes(t), 'rule-finder traps', `trap "${t}" offered but not on the list here`);
+
+ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);
+ok(ladderSkips < ladderChecks * 0.1, 'rule-finder ladders', `${ladderSkips} of ${ladderChecks} ladders skipped the leak check`);
 
 if (failures.length) {
   console.log(failures.join('\n'));
