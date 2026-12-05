@@ -21,7 +21,7 @@
 <script src="../shared/grid.js?v=b08afea5"></script>
 <script src="../shared/coord.js?v=e98c869a"></script>
 <script src="../shared/turn.js?v=afebfd7d"></script>
-<script src="../shared/writer.js?v=1dbc7a06"></script>
+<script src="../shared/writer.js?v=b5ad23db"></script>
 <script>
 /*
  * Line Writer — chapter C, textbook 17E–G: the equation of a straight line. The maths and every
@@ -44,19 +44,46 @@ MathLab.app('line-writer', {
   const L = Linear, C = Coord, W = Writer;
   const { n, pt } = C;
 
-  /* ---------- stages: how much help a level still gives ---------- */
+  /* ---------- stages: how much help a level still gives ----------
+     The shared rule (MathLab.stages) counts clean rights, draws the pips and pins ?stage=N. */
 
-  const KEY = 'line-writer-stages';
-  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
-  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
-  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
-  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
-  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
-  function record(lv, first) {
-    const all = store.read(KEY);
-    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
-    store.write(KEY, all);
+  const S = MathLab.stages('line-writer');
+
+  /* ---------- Stuck?: the rungs of the question she is on ----------
+     The round builders give every question three rungs { look, say }. `look` names a part of the
+     card; the engine lights what this returns. A part that is not drawn yet falls back to the next
+     best one, so a rung never lights nothing. */
+
+  let cur = null;                       // the step she is on: { q }
+  let parts = {};                       // the drawn pieces of this round: A, B, P, M, L, tri
+  const flash = (g) => {
+    try {
+      g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center';
+      g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.45, transform: 'scale(1.35)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 700, iterations: 3 });
+    } catch { /* old browsers: the words are enough */ }
+  };
+  function lightUp(look, card) {
+    const grid = card.querySelector('.grid-wrap');
+    const svgPart = [].concat(parts[look] || []).filter((g) => g && g.isConnected);
+    if (svgPart.length) { svgPart.forEach(flash); return []; }
+    if (look === 'options') { const o = [...card.querySelectorAll('.predict .option')]; if (o.length) return o; }
+    if (look === 'work') { const o = [...card.querySelectorAll('.work-line')]; if (o.length) return o; }
+    if (look === 'bar') { const o = card.querySelector('.story-bar'); if (o) return [o]; }
+    if (grid && ['grid', 'A', 'B', 'P', 'M', 'L', 'tri'].includes(look)) return [grid];
+    return [card.querySelector('.question')].filter(Boolean);
   }
+  /** A new step starts a new ladder: the engine only notices on the next tap, so clear the old rungs and the spent button here. */
+  function freshLadder(stage) {
+    const card = stage.closest('.card');
+    if (!card) return;
+    const rungs = card.querySelector('[data-rungs]'), btn = card.querySelector('[data-stuck]');
+    if (rungs) rungs.innerHTML = '';
+    if (btn) { btn.disabled = false; btn.textContent = 'Stuck?'; }
+  }
+  const stuckNow = () => {
+    const q = cur && cur.q;
+    return { key: q ? q.id : null, rungs: q && q.rungs ? q.rungs.map((g) => ({ say: g.say, pulse: (card) => lightUp(g.look, card) })) : [] };
+  };
 
   /* ---------- small builders ---------- */
 
@@ -67,7 +94,6 @@ MathLab.app('line-writer', {
     stage.appendChild(d);
     return d;
   };
-  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
   const toTop = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
   const qs = (r) => Object.fromEntries(r.qs.map((x) => [x.id, x]));
 
@@ -82,6 +108,10 @@ MathLab.app('line-writer', {
   function chain(stage, steps, done, misses = 0) {
     if (!steps.length) { done(misses); return; }
     const [first, ...rest] = steps;
+    if (first.q) {
+      if (cur && cur !== first) freshLadder(stage);
+      cur = first;
+    }
     // a guess before the reveal (free) never costs the round: a wrong prediction is how she learns
     const next = (m) => { if (first.after) first.after(); chain(stage, rest, done, misses + (first.free ? 0 : m)); };
     if (!first.q) { chain(stage, rest, done, misses); return; }         // a step this stage leaves out
@@ -130,12 +160,9 @@ MathLab.app('line-writer', {
     const r = W.ROUNDS.read(stg), q = qs(r);
     const m = Qm(r.m), c = Qm(r.c);
     return {
-      prompt: stageChip(stg) + 'Read the gradient m and the y-intercept c. (Get it into y = mx + c first.)',
+      prompt: 'Read the gradient m and the y-intercept c. (Get it into y = mx + c first.)',
       question: W.disp(r.text),
       solution: r.answer,
-      hint: r.shape === 'scaled' ? 'Divide every term by the number in front of y first.'
-        : r.shape === 'bracket' ? 'Multiply out the bracket first.'
-          : 'm is the number in front of x, with its sign. c is the number on its own.',
       mount(stage, submit) {
         let grid = null;
         const show = () => {
@@ -161,12 +188,11 @@ MathLab.app('line-writer', {
   function form(stg) {
     const r = W.ROUNDS.form(stg), q = r.qs[0];
     return {
-      prompt: stageChip(stg) + (r.dir === 'toGeneral'
+      prompt: (r.dir === 'toGeneral'
         ? 'Write it in general form. (General form: ax + by = d, whole numbers, a positive.)'
         : 'Write it in gradient-intercept form. (y = mx + c: y on its own.)'),
       question: r.html,
       solution: r.answer,
-      hint: r.dir === 'toGeneral' ? 'Multiply EVERY term by the bottom number. Then move the x-term across.' : 'Move the x-term across, then divide every term by the number in front of y.',
       explain: r.work.join('<br>'),
       mount(stage, submit) {
         // stages 1 and 2: the steps appear after her answer, every term changed at once
@@ -182,10 +208,9 @@ MathLab.app('line-writer', {
     const r = W.ROUNDS.intercepts(stg), q = qs(r);
     const cover = (which) => (stg === 1 ? '<span class="cover">Cover the ' + which + '-term: it is 0 on the ' + (which === 'y' ? 'x' : 'y') + '-axis.</span>' : '');
     return {
-      prompt: stageChip(stg) + 'Find where the line crosses the axes. (The x- and y-intercepts.)',
+      prompt: 'Find where the line crosses the axes. (The x- and y-intercepts.)',
       question: W.disp(r.text),
       solution: r.answer,
-      hint: 'x-intercept: y = 0, so cover the y-term. y-intercept: x = 0, so cover the x-term.',
       mount(stage, submit) {
         const note = div(stage, cover('y'), 'why-line');
         let grid = null;
@@ -206,15 +231,14 @@ MathLab.app('line-writer', {
   function point(stg) {
     const r = W.ROUNDS.point(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + (stg < 3 ? 'Put the point into y = mx + c to find c.' : ''),
+      prompt: (stg < 3 ? 'Put the point into y = mx + c to find c.' : ''),
       question: r.statement,
       solution: r.answer,
-      hint: 'Write y = mx + c with the m you know. Put in x and y from the point. Solve for c.',
       mount(stage, submit) {
         let grid = null;
         if (stg < 3) {
           grid = Grid.create(stage, {});
-          grid.point(r.P.x, r.P.y, { cls: 'given', label: pt(r.P) });
+          parts.P = grid.point(r.P.x, r.P.y, { cls: 'given', label: pt(r.P) });
         }
         const draw = () => {
           if (!grid) return;
@@ -231,17 +255,16 @@ MathLab.app('line-writer', {
   function two(stg) {
     const r = W.ROUNDS.two(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + (stg < 3 ? 'Gradient first, then c.' : ''),
+      prompt: (stg < 3 ? 'Gradient first, then c.' : ''),
       question: r.statement,
       solution: r.answer,
-      hint: 'Gradient = y-step ÷ x-step. Then put A or B into y = mx + c to find c.',
       mount(stage, submit) {
         let grid = null;
         if (stg < 3) {
           grid = Grid.create(stage, {});
-          if (stg === 1) Grid.stepTriangle(grid, r.A, r.B);
-          grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
-          grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
+          if (stg === 1) parts.tri = Object.values(Grid.stepTriangle(grid, r.A, r.B));
+          parts.A = grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
+          parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
         }
         const draw = () => { if (grid) drawMC(grid, r.m, r.c, 'good'); };
         chain(stage, [{ q: q.grad }, { q: q.c }, { q: q.line, typed: stg === 3 && {}, after: draw }], finish(submit, r));
@@ -254,17 +277,16 @@ MathLab.app('line-writer', {
   function graph(stg) {
     const r = W.ROUNDS.graph(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + (stg < 3 ? 'Read two points where the line crosses a grid corner exactly.' : ''),
+      prompt: (stg < 3 ? 'Read two points where the line crosses a grid corner exactly.' : ''),
       question: r.statement,
       solution: r.answer,
-      hint: 'Pick two points exactly on a grid corner. Gradient = y-step ÷ x-step. c is where it crosses the y-axis.',
       mount(stage, submit) {
         const grid = Grid.create(stage, {}); toTop(grid.wrap);
         drawMC(grid, r.m, r.c);
         const marks = () => {
-          grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
-          grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
-          if (stg === 1) Grid.stepTriangle(grid, r.A, r.B);
+          parts.A = grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
+          parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
+          if (stg === 1) parts.tri = Object.values(Grid.stepTriangle(grid, r.A, r.B));
         };
         const steps = [{ q: q.on, after: marks }, { q: q.grad, after: () => { if (stg === 2) marks(); } }, { q: q.c }, { q: q.line, typed: stg === 3 && {} }];
         chain(stage, steps, finish(submit, r));
@@ -278,32 +300,29 @@ MathLab.app('line-writer', {
     const r = W.ROUNDS.through(stg), q = qs(r);
     const bis = r.kind === 'bisector';
     return {
-      prompt: stageChip(stg) + (bis ? 'Perpendicular bisector: the line through the midpoint of AB, at right angles to AB.'
+      prompt: (bis ? 'Perpendicular bisector: the line through the midpoint of AB, at right angles to AB.'
         : r.kind === 'parallel' ? 'Parallel: the same gradient as L.' : 'Perpendicular: flip the gradient of L and change the sign.'),
       question: r.statement,
       solution: r.answer,
-      hint: bis ? 'Midpoint M first. Then the gradient of AB, flipped with the sign changed. Then put M in to find c.'
-        : 'Gradient of L first (get y on its own). Then the new gradient. Then put the point in to find c.',
       mount(stage, submit) {
         let grid = null;
         if (stg < 3) {
           grid = Grid.create(stage, {});
           if (bis) {
-            Grid.arrow(grid, r.A, r.B, { cls: 'seg', head: false });
-            grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
-            grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
+            parts.A = [Grid.arrow(grid, r.A, r.B, { cls: 'seg', head: false }), grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' })];
+            parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
           } else {
             const on = r.b ? { x: 0, y: r.d / r.b } : { x: r.d / r.a, y: 0 };
-            Grid.line(grid, on, r.b, -r.a);
+            parts.L = Grid.line(grid, on, r.b, -r.a);
             // label L where it is still on the grid, nearest the right edge
             for (let lx = 4.8; lx > -5; lx -= 0.4) {
               const ly = (r.d - r.a * lx) / r.b;
               if (Math.abs(ly) < 5.2) { Grid.label(grid, lx, ly, 'L', { dx: 12, dy: -6 }); break; }
             }
-            grid.point(r.P.x, r.P.y, { cls: 'hot', label: pt(r.P) });
+            parts.P = grid.point(r.P.x, r.P.y, { cls: 'hot', label: pt(r.P) });
           }
         }
-        const mid = () => { if (grid) grid.point(r.M.x, r.M.y, { cls: 'hot', label: 'M' }); };
+        const mid = () => { if (grid) parts.M = grid.point(r.M.x, r.M.y, { cls: 'hot', label: 'M' }); };
         const draw = () => {
           if (!grid) return;
           drawMC(grid, r.w, r.c, 'good');
@@ -321,10 +340,9 @@ MathLab.app('line-writer', {
     const r = W.ROUNDS.story(stg), q = qs(r);
     const down = r.rate < 0;
     return {
-      prompt: stageChip(stg) + 'Write the story as a line. (c = the start value, m = the rate, with its sign.)',
+      prompt: 'Write the story as a line. (c = the start value, m = the rate, with its sign.)',
       question: '<span class="story-q">' + r.text + '</span>',
       solution: r.answer,
-      hint: 'Start value: at ' + r.x + ' = 0. Rate: how much it changes each step; going down is negative.',
       mount(stage, submit) {
         // the amount as a bar: it drains or grows after her equation, the same rate every step
         let bar = null;
@@ -359,13 +377,14 @@ MathLab.app('line-writer', {
   };
 
   function mistake() {
+    parts = {};
     const r = W.mistakeRound();
     const bad = r.lines.find((l) => !W.lineRight(l));
     return {
       prompt: 'Someone solved this. One line is wrong. Tap it.',
       question: r.title,
       solution: W.disp(bad.text),
-      hint: 'Check each line on its own. Does it follow from the line before?',
+      stuck: r.rungs.map((g) => ({ say: g.say, pulse: (card) => lightUp(g.look, card) })),
       mount(stage, submit) {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
@@ -384,26 +403,21 @@ MathLab.app('line-writer', {
     ['⑤ Two points', two], ['⑥ From a graph', graph], ['⑦ Parallel, perpendicular, bisector', through], ['⑧ Story lines', story],
   ];
 
-  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
-  const level = ([name, fn]) => ({
-    name,
-    make(opts = {}) {
-      const stg = opts.plain ? 3 : stageOf(name);
-      const round = fn(stg);
-      const mount = round.mount;
-      round.mount = (stage, submit) => mount(stage, (ok, pts, why) => {
-        if (!opts.plain) record(name, ok);
-        submit(ok, pts, ok ? why : '');
-      });
-      return round;
-    },
-  });
+  /** A round at this level's stage (the Daily Mix asks for plain); the shared rule counts it towards the next stage. */
+  const level = ([name, fn]) => S.level(name, (stg) => {
+    cur = null; parts = {};
+    const round = fn(stg);
+    round.stuck = stuckNow;
+    return round;
+  }, { onSubmit: (ok, why) => (ok ? why : '') });
+  const LV = LEVELS.map(level);
+  const mistakeLevel = { name: '🔍 Find the mistake', make: mistake };
 
   return [
-    ...LEVELS.map(level),
-    { name: '🔍 Find the mistake', make: mistake },
+    ...LV,
+    mistakeLevel,
     // Mixed asks each level at the stage she has reached there (steps and pictures while it is new) and counts towards it
-    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistake() : level(pick(LEVELS)).make(opts)) },
+    { name: 'Mixed', make: (opts) => (Math.random() < 0.15 ? mistakeLevel.make(opts) : pick(LV).make(opts)) },
   ];
   },
 });
