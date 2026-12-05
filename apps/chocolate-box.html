@@ -42,6 +42,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' + x', f: (x) => N + x, why: 'Eating chocolates makes the number go down, not up.' },
         { text: N + ' ÷ x', f: (x) => N / x, why: 'Nothing is being shared out here.' },
       ],
+      walk: 'You start with ' + N + '. Eating x of them takes x away.',
       value: rnd(3, 9),
       letter: 'x',
     };
@@ -59,6 +60,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' ÷ 2 − x', f: (x) => N / 2 - x, why: 'That halves the box before Aislin eats.' },
         { text: '(' + N + ' + x) ÷ 2', f: (x) => (N + x) / 2, why: 'Aislin eats some, so the pile gets smaller, not bigger.' },
       ],
+      walk: 'First, ' + N + ' − x are left. Brindi eats half of that whole amount. A whole amount needs a bracket.',
       value: pick([4, 8, 10, 14]).valueOf() <= N ? pick([4, 8, 10]) : 4,
       letter: 'x',
     };
@@ -77,6 +79,7 @@ MathLab.app('chocolate-box', {
         { text: paid + ' − ' + price + ' + n', f: (n) => paid - price + n, why: 'Multiply the price by the number of bags.' },
         { text: '(' + paid + ' − ' + price + ')n', f: (n) => (paid - price) * n, why: 'Only the price gets multiplied by n. The $' + paid + ' does not.' },
       ],
+      walk: 'n bags cost ' + price + ' × n = ' + price + 'n. Your change is the note take away the bill.',
       value: rnd(2, 5),
       letter: 'n',
     };
@@ -94,6 +97,7 @@ MathLab.app('chocolate-box', {
         { text: '4x − ' + less, f: (x) => 4 * x - less, why: 'There are two short sides. So take off ' + less + ' twice.' },
         { text: 'x(x − ' + less + ')', f: (x) => x * (x - less), why: 'That is the area. The perimeter is the distance all the way round.' },
       ],
+      walk: 'Long sides: x and x. Short sides: x − ' + less + ' and x − ' + less + '. Add all four sides.',
       value: rnd(5, 12),
       letter: 'x',
     };
@@ -112,6 +116,7 @@ MathLab.app('chocolate-box', {
         { text: N + ' ÷ n + ' + left, f: (n) => N / n + left, why: 'Nobody gets the leftovers. Take them away, do not add them.' },
         { text: '(' + N + ' + ' + left + ') ÷ n', f: (n) => (N + left) / n, why: 'The leftovers mean fewer to share, not more.' },
       ],
+      walk: 'First take the ' + left + ' left over off the ' + N + '. Then share what is left between n friends.',
       value: pick([1, 2, 5, 7].filter((d) => (N - left) % d === 0)) || 1,
       letter: 'n',
     };
@@ -122,12 +127,23 @@ MathLab.app('chocolate-box', {
   function round() {
     const s = pick(STORIES)();
     const options = shuffle([{ ...s.right, ok: true }, ...s.wrong.map((w) => ({ ...w, ok: false }))]);
+    let phase = 'pick';   // then 'value': Stuck? helps with the half she is on
+    const subbed = s.right.text.replace(new RegExp(s.letter, 'g'), s.value);
 
     return {
       prompt: s.story,
       question: '',
-      hint: 'Read one sentence at a time. Write down what each part does. ' +
-            'If something happens to a whole amount, put a bracket round it.',
+      stuck: () => (phase === 'pick'
+        ? { key: 'pick', rungs: [
+            { say: 'Read the story one sentence at a time. What number do you start with?', pulse: '.prompt b' },
+            { say: s.walk },
+            { say: 'Put it together: <b>' + mathHTML(s.right.text) + '</b>.' },
+          ] }
+        : { key: 'value', rungs: [
+            { say: 'Put ' + s.value + ' in place of <i class="var">' + s.letter + '</i> in ' + mathHTML(s.right.text) + '.' },
+            { say: 'That gives ' + subbed + '. Brackets first, then × and ÷, then + and −.' },
+            { say: subbed + ' = <b>' + s.right.f(s.value) + '</b>.' },
+          ] }),
       solution: s.right.text,
       rightWhy: 'Yes! Each part of the story became one part of the expression.',
       explain: '<ol><li>The expression is <b>' + mathHTML(s.right.text) + '</b>.</li>' +
@@ -176,6 +192,7 @@ MathLab.app('chocolate-box', {
 
         /* Second half: the expression is only useful if you can actually use it. */
         function askValue(cleanSoFar) {
+          phase = 'value';
           const want = s.right.f(s.value);
 
           const box2 = document.createElement('div');

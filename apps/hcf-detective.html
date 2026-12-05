@@ -138,7 +138,13 @@ MathLab.app('hcf-detective', {
     return {
       prompt: 'Tap the pieces of the <b>first</b> term that are also in the second.',
       question: mathHTML(label(a)) + '<span class="hcf-and">and</span>' + mathHTML(label(b)),
-      hint: note + ' If they share nothing, the HCF is 1.',
+      // Stuck?: start with one piece, then the rule for repeats, then the pieces to tap
+      stuck: [
+        { say: 'Start with the first piece, ' + mathHTML(pa[0]) + '. Is it in the second list too?', pulse: '[data-a] .chip:first-child' },
+        { say: note + ' Each piece in the second list can match only once.', pulse: '[data-b] .chip' },
+        { say: want.length ? 'The pieces in both are ' + want.map((p) => mathHTML(p)).join(' · ') + '. Tap those, then Check.'
+                           : 'They share no piece. Tap nothing and press Check: the HCF is 1.' },
+      ],
       solution: asTerm(want),
       rightWhy: 'Yes! You took exactly the pieces in both terms. Multiply them for the HCF.',
       explain: '<ol><li>Break the first term into pieces: ' + pa.map((p) => mathHTML(p)).join(' · ') + '.</li>' +

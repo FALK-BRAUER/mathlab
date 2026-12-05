@@ -70,8 +70,11 @@ MathLab.app('like-terms', {
     return {
       prompt: 'Tap every block with the <b>same shape</b> as the glowing one. Then press Check.',
       question: '',
-      hint: 'Same letters <i>and</i> same powers. The number in front does not matter. ' +
-            '3<i class="var">pq</i> and −7<i class="var">pq</i> are the same shape.',
+      stuck: [
+        { say: 'The glowing block is ' + mathHTML(formatTerm(target)) + '. Its shape is its letters and powers: ' + mathHTML(formatTerm({ coeff: 1, vars: target.vars })) + '.' },
+        { say: 'Cover the number in front with your finger. Same letters, same powers? Then it matches. Order does not matter: pq = qp.' },
+        { say: 'Same shape here: ' + likes.map((t) => mathHTML(formatTerm(t))).join(', ') + '. Tap those, then Check.' },
+      ],
       solution: likes.map((t) => formatTerm(t)).join(', '),
       rightWhy: 'Yes! Same letters, same powers. The number in front never matters.',
       explain: '<ol><li>The shape of ' + mathHTML(formatTerm(target)) + ' is its letters and powers: ' + mathHTML(formatTerm({ coeff: 1, vars: target.vars })) + '.</li>' +
@@ -165,8 +168,14 @@ MathLab.app('like-terms', {
     const round = {
       prompt: 'Tap two blocks to join them. Only the <b>same shape</b> can join.',
       question: '',
-      hint: 'The + and − signs just sit between blocks. They are not orders. ' +
-            'Joining adds the numbers in front. The shape stays the same.',
+      stuck: (() => {
+        const first = terms.filter((t) => signature(t) === signature(terms[0]));
+        return [
+          { say: 'Find two blocks with the same letters and the same powers. The number in front does not matter.' },
+          { say: 'The sign in front belongs to the block: −3x means minus three x. Joining adds the numbers in front.' },
+          { say: 'Start with these: ' + first.map((t) => mathHTML(formatTerm(t))).join(', ') + '. They are all the same shape.' },
+        ];
+      })(),
       solution: '',   // filled in once the round resolves
 
       mount(stage, submit) {
@@ -323,8 +332,15 @@ MathLab.app('like-terms', {
     return {
       prompt: 'Collect the like terms (same letters, same powers). Write the answer:',
       question: mathHTML(formatSum(shown)),
-      hint: 'Find the matching shapes. Add the numbers in front of them. ' +
-            'Keep the letters and powers as they are.',
+      stuck: (() => {
+        const groupOf = (t) => terms.filter((x) => signature(x) === signature(t));
+        const sumText = (t) => groupOf(t).map((x) => x.coeff).join(' + ').replace(/\+ -/g, '− ');
+        return [
+          { say: 'Find the terms with the same letters and powers. Each kind gets added on its own.', pulse: '.question' },
+          { say: 'Start with ' + mathHTML(formatTerm({ coeff: 1, vars: totals[0].vars })) + ': ' + groupOf(totals[0]).map((x) => mathHTML(formatTerm(x))).join(', ') + '. Add the numbers in front: ' + sumText(totals[0]) + '.' },
+          { say: totals.map((t) => sumText(t) + ' = ' + t.coeff + ' → ' + mathHTML(formatTerm(t))).join('<br>') + '<br>Different shapes stay apart.' },
+        ];
+      })(),
       solution: answer,
       explain: '<ol>' + totals.map((t) => {
         const same = terms.filter((x) => signature(x) === signature(t));
