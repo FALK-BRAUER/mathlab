@@ -267,6 +267,69 @@ function shownStrings(v, key, out = []) {
   return out;
 }
 const bareFraction = (r) => shownStrings(r, '').map((t) => t.replace(/<[^>]*>/g, '')).find((t) => BARE_FRACTION.test(t));
+
+/* ---------------- Stuck? ladders (Line Writer) ----------------
+   Every question carries three rungs of at most 25 words. Rungs 1 and 2 must not hold the answer, rung 3
+   must. Judged here without Writer's own text: the truth comes from writerTruth, a number is turned into
+   text by a search for a small denominator, and an equation is read back through the parser and tested
+   against the two points of the truth, so "y = 2x + 2" and "y = 2x+2" are the same and "y = 2x + 3" is not. */
+const plainText = (h) => String(h).replace(/<span class="frac"><span class="num">([^<]*)<\/span><span class="den">([^<]*)<\/span><\/span>/g, '$1/$2')
+  .replace(/<[^>]+>/g, '').replace(/[−–]/g, '-').replace(/\s+/g, ' ').trim();
+const asFrac = (v) => { for (let d = 1; d <= 12; d++) if (close(v * d, Math.round(v * d))) return String(Math.round(v * d)) + (d === 1 ? '' : '/' + d); return String(v); };
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const fragments = (say) => plainText(say).split(/\.\s+|\.$/).filter(Boolean).flatMap((t) => [t, ...t.split(': ')]);
+const lastFragment = (say) => { const t = plainText(say).split(/\.\s+|\.$/).filter(Boolean).pop(); return t.split(': ').pop(); };
+const lowerKeys = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v]));
+function equationOf(frag) { try { return L.parseEquation(frag.toLowerCase()); } catch { return null; } }
+/** Is this fragment the equation the truth asks for? */
+function isTheEquation(kind, frag, truth) {
+  if (kind === 'line') {
+    const e = equationOf(frag);
+    return !!e && same('line', e, { pts: truth.pts.map(lowerKeys) });
+  }
+  if (!/=/.test(frag) || (truth.shape === 'mc' && !/^y\s*=/.test(frag))) return false;
+  let t;
+  try { t = fromText(frag); } catch { return false; }
+  return truth.shape === 'general' ? close(t.a, truth.a) && close(t.b, truth.b) && close(t.d, truth.d)
+    : close(-t.a / t.b, truth.m) && close(t.d / t.b, truth.c);
+}
+const points = (say) => [...plainText(say).matchAll(/\((-?\d+), (-?\d+)\)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+/** Does the rung give the answer away? Numbers are only named as the answer ("m = 2", "÷ … = 2"), never as one of her own numbers. */
+function givesAnswer(kind, say, truth) {
+  const text = plainText(say);
+  if (kind === 'num' || kind === 'gradient') {
+    const a = reEsc(asFrac(truth));
+    return new RegExp('(?:\\b(?:m|c|gradient|y-intercept|start|rate)\\b\\s*(?:=|is)\\s*|÷[^.=]*=\\s*)\\(?' + a + '\\)?(?!\\d|[/.]\\d)').test(text);
+  }
+  if (kind === 'point') return text.replace(/\s/g, '').includes(`(${asFrac(truth.x)},${asFrac(truth.y)})`);
+  if (kind === 'tag') return text.includes(truth);
+  if (kind === 'onpoint') return points(say).some((p) => same('onpoint', p, truth));
+  return fragments(say).some((fr) => isTheEquation(kind, fr, truth));
+}
+/** Does the rung hold the answer? Numbers: as a whole number or fraction, not inside another. */
+function holdsAnswer(kind, say, truth) {
+  const text = plainText(say);
+  if (kind === 'num' || kind === 'gradient') {
+    const a = asFrac(truth);
+    return new RegExp('(?<![\\d./' + (a.startsWith('-') ? '' : '-') + '])' + reEsc(a) + '(?!\\d|[/.]\\d)').test(text);
+  }
+  if (kind === 'point') return text.replace(/\s/g, '').includes(`(${asFrac(truth.x)},${asFrac(truth.y)})`);
+  if (kind === 'tag') return text.includes(truth);
+  if (kind === 'onpoint') return points(say).some((p) => same('onpoint', p, truth));
+  return isTheEquation(kind, lastFragment(say), truth);
+}
+const RUNG_WORDS = 25;
+function checkRungs(w, q, truth) {
+  ok(Array.isArray(q.rungs) && q.rungs.length === 3, w, `${(q.rungs || []).length} rungs, not 3`);
+  if (!q.rungs || q.rungs.length !== 3) return;
+  q.rungs.forEach((g, i) => {
+    const t = plainText(g.say || '');
+    ok(t.split(' ').filter(Boolean).length >= 4 && typeof g.look === 'string', w + ` rung ${i + 1}`, 'empty rung: "' + t + '"');
+    ok(t.split(' ').filter(Boolean).length <= RUNG_WORDS, w + ` rung ${i + 1}`, `${t.split(' ').length} words: ${t}`);
+    if (i < 2) ok(!givesAnswer(q.kind, g.say || '', truth), w + ` rung ${i + 1}`, 'gives the answer away: ' + t);
+  });
+  ok(holdsAnswer(q.kind, q.rungs[2].say || '', truth), w + ' rung 3', 'does not give the answer: ' + plainText(q.rungs[2].say || ''));
+}
 const turnTrapsSeen = new Set(), writerTrapsSeen = new Set();
 for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], [W.ROUNDS, writerTrapsSeen]]) for (const [level, make] of Object.entries(rounds)) {
   for (const stage of [1, 2, 3]) {
@@ -308,6 +371,7 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
         }
         const truth = truthOf(r, q);
         const hits = q.opts.filter((o) => same(q.kind, o.val, truth));
+        if (rounds === W.ROUNDS) checkRungs(w, q, truth);
         ok(q.opts.length >= 2, w, 'fewer than two options');
         // Turn It: a flat or straight-up line must not shrink a question to a coin toss
         if (rounds === T.ROUNDS && q.kind !== 'tag') ok(q.opts.length >= 3, w, `only ${q.opts.length} options: ${q.opts.map((o) => strip(o.text)).join(' / ')}`);
@@ -376,6 +440,14 @@ for (let i = 0; i < N * 3; i++) {
   });
   ok(wrong.length === 1, `writer mistake ${r.topic}`, `${wrong.length} wrong lines in: ${r.title} | ${r.lines.map((l) => l.text).join(' | ')}`);
   ok(r.lines.filter((l) => !W.lineRight(l)).length === 1, `writer mistake ${r.topic}`, 'Writer.lineRight disagrees on which line is wrong');
+  {
+    // Stuck? for Find the mistake: three rungs, none names the wrong line until the last
+    const w = `writer mistake ${r.topic} ladder`, said = r.rungs.map((g) => plainText(g.say)), bad = plainText(wrong[0].text.replace(/\s*\{.*\}\s*$/, ''));
+    ok(r.rungs.length === 3, w, `${r.rungs.length} rungs, not 3`);
+    said.forEach((t, i) => { ok(t.split(' ').length >= 4 && t.split(' ').length <= RUNG_WORDS, w, `rung ${i + 1} has ${t.split(' ').length} words: ${t}`); });
+    ok(said.slice(0, 2).every((t) => !t.includes(bad)), w, 'rung 1 or 2 shows the wrong line');
+    ok(said[2].includes(bad), w, 'rung 3 does not show the wrong line: ' + said[2]);
+  }
   for (const l of r.lines) if (l.op === 'final') {                  // the text must say what the line claims
     const e = L.parseEquation(l.text);
     ok(e && close(-f(e.co.x || 0) / f(e.co.y), l.claim[0]) && close(f(e.k) / f(e.co.y), l.claim[1]), `writer mistake ${r.topic}`, 'final line text does not match its claim: ' + l.text);
