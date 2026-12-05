@@ -1046,6 +1046,19 @@ function checkDraws(r, w) {
       ok(!!o.draw, where, `option "${strip(o.text)}" has no drawing`);
       if (!o.draw) continue;
       ok(G.sameDraw(o.draw, expectedDraw(r, q.id, o.val)), where, `option "${strip(o.text)}" is drawn as ${JSON.stringify(o.draw)}, expected ${JSON.stringify(expectedDraw(r, q.id, o.val))}`);
+      if (r.level === 'steep' && q.id === 'gradient') {
+        // what she READS on the button ("undefined", "5", "-5/3", a stacked fraction) against the slope of what is drawn for it:
+        // the drawing is checked against the printed words, not against the option's own value field, which it was built from
+        const words = String(o.text).replace(/<[^>]+>/g, ' ').replace(/[−–]/g, '-').trim();
+        const nums = (words.match(/\d+/g) || []).map(Number);
+        const d = o.draw;
+        if (/undefined/.test(words)) ok(d.kind === 'line' && d.dx === 0 && d.dy !== 0, where, `"undefined" is not drawn straight up: ${JSON.stringify(d)}`);
+        else {
+          const read = (words.startsWith('-') ? -1 : 1) * nums[0] / (nums[1] || 1);
+          ok(nums.length >= 1 && nums.length <= 2 && d.kind === 'line' && d.dx !== 0 && close(d.dy / d.dx, read) && d.through.x === r.A.x && d.through.y === r.A.y, where,
+            `the button says ${words} (${read}) but the line drawn through A has gradient ${d.dy}/${d.dx}`);
+        }
+      }
       if (o.ok) ok(G.sameDraw(o.draw, q.draw), where, `the right option is not drawn as the truth`);
       else ok(!G.sameDraw(o.draw, q.draw), where, `wrong option "${strip(o.text)}" (${o.trap}) is drawn exactly like the truth`);
     }

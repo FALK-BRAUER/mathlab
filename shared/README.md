@@ -45,12 +45,13 @@ Points are `{ x, y }` in grid units. Give every option `draw: spec`, and every t
 
 | Call | Does |
 |---|---|
-| `Grid.mark(grid, spec, { as: 'yours' \| 'right', label })` | Draws one answer. `yours` is dashed in `--yours`, `right` is solid in `--good`. Default labels "yours" and "right". Outside the grid it says "off the grid" at the edge. Every mark has `data-mark="yours"` or `"right"`; labels go through `settle()`. |
-| `Grid.compare(grid, { yours, right, rightLabel })` | Clears old marks, draws hers and the right one. Leave out `yours` when she was right: the right one is labelled "yours: right". |
+| `Grid.mark(grid, spec, { as: 'yours' \| 'right', label })` | Draws one answer. `yours` is dashed in `--yours`, `right` is solid in `--good`. Default labels "yours" and "right". Outside the grid it says "off the grid" at the edge. Every mark has `data-mark="yours"` or `"right"`; labels go through `settle()`, which keeps them 8 px from each other and 5 px off every drawn line. |
+| `Grid.compare(grid, { yours, right, rightLabel })` | Clears old marks, draws hers and the right one. `yours` may be a list (every wrong answer she gave to this question): they are labelled "yours 1", "yours 2". Leave out `yours` when she was right: the right one is labelled "yours: right". |
 | `Grid.clearMarks(grid, which?)` | Takes the marks off (`'yours'`, `'right'`, or both). Call it when a new question starts. |
 | `Grid.sameDraw(a, b)` | Do two specs draw the same thing? (a line is the same line however it is written) |
 | `Grid.sticky(grid, { scroll })` | Picture stays at the top of the card, at most 45% of the screen (class `.pic-sticky` in theme.css; the page keeps that much room at the top, so a field she goes to is never under it). `scroll: true` brings it to the top now. Works while the grid is inside one container with her options below it. |
-| `Grid.cover(grid)` / `Grid.reveal(grid, paint)` | Stage 3: `cover` hides the grid while she thinks; draw nothing on it yet. `reveal` shows it, then runs `paint(grid)` (the given points, her answer, the right one). |
+| `Grid.cover(grid)` / `Grid.reveal(grid, paint)` | Stage 3: `cover` hides the grid while she thinks; draw nothing on it yet. `reveal` shows it, drops the sticky (so it never sits over her answer or the feedback), runs `paint(grid)` (the given points, her answers, the right one) and scrolls the picture to the top. |
+| `Grid.unstick(grid)` | The picture scrolls with the page again. |
 | `Grid.isCovered(grid)` | Is it still hidden? |
 
 **The pattern** (Point Lab, `apps/point-lab.html`: `picture`, `showYours`, `showRight`, `drawLedger`, `reveal`):

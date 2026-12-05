@@ -163,6 +163,14 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
       const fixed = [...svg.querySelectorAll('.g-tick, .g-name')].filter((e) => e.textContent.trim()).map((e) => ({ what: 'tick ' + e.textContent, b: box(e) }));
       const dots = [...svg.querySelectorAll('.g-pt circle')].map((c) => ({ c, what: 'dot', b: box(c) }));
       const labels = [...svg.querySelectorAll('text.g-label, text.g-text')].filter((t) => t.textContent.trim() && getComputedStyle(t).opacity !== '0');
+      // the strokes of her answer and the right one, in screen pixels, sampled every few pixels
+      const strokes = [];
+      for (const l of svg.querySelectorAll('[data-mark] line')) {
+        const m = l.getScreenCTM(), p = (x, y) => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f });
+        const a = p(+l.getAttribute('x1'), +l.getAttribute('y1')), b = p(+l.getAttribute('x2'), +l.getAttribute('y2'));
+        const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+        for (let i = 0; i <= n; i++) strokes.push({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, w: 0, h: 0, line: l });
+      }
       labels.forEach((t, i) => {
         const b = box(t);
         if (!b.w) return;
@@ -171,10 +179,17 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
           const g = gap(b, o.b);
           if (g < CLEAR - 0.5) found.push('"' + t.textContent.slice(0, 18) + '" ' + Math.round(g) + 'px from ' + o.what);
         }
+        const mine = t.closest('[data-mark]');
         for (const u of labels.slice(i + 1)) {
           if (!u.textContent.trim()) continue;
           const g = gap(b, box(u));
-          if (g < 0.5) found.push('"' + t.textContent.slice(0, 18) + '" overlaps "' + u.textContent.slice(0, 18) + '"');
+          // her answer and the right one are read side by side: their words keep 5 px apart, not just off each other
+          if (g < ((mine || u.closest('[data-mark]')) ? 5 : 0.5)) found.push('"' + t.textContent.slice(0, 18) + '" ' + (g < 0.5 ? 'overlaps' : 'touches (' + Math.round(g) + 'px)') + ' "' + u.textContent.slice(0, 18) + '"');
+        }
+        // and a word of the pair sits beside a line, never on one (hers or the right one's)
+        if (mine) {
+          const onLine = strokes.find((s) => gap(b, s) < 3);
+          if (onLine) found.push('"' + t.textContent.slice(0, 18) + '" sits on a ' + (onLine.line.closest('[data-mark]').dataset.mark) + ' line');
         }
       });
     }
@@ -188,6 +203,8 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     // Her answer drawn on the picture. A miss is read from the page (a struck-out option, a red line under a tapped grid,
     // a typed field marked wrong), never from the marks, so a picture that forgets to draw her answer shows up here.
     const stageEl = () => document.querySelector('[data-stage]');
+    // apps that draw her answer on the picture (Grid.mark). An app joins this list when it is wired; the others are not asked yet.
+    const DRAWS = ['point-lab'].some((a) => location.pathname.endsWith('/' + a + '.html'));
     const typedDrawable = (v) => /^-?\d+(\/\d+)?$/.test(v) && Math.abs(eval(v)) <= 6;
     const missSig = () => {
       const st = stageEl();
@@ -249,7 +266,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (ms.sig !== lastSig) {
           lastSig = ms.sig;
           // a new miss: her answer must be on the picture now (unless it is a typed number the grid cannot show)
-          if (ms.any && svgNow && !svgNow.closest('.g-covered') && !ms.typed.some((v) => !typedDrawable(v)) && !svgNow.querySelector('[data-mark="yours"]'))
+          if (DRAWS && ms.any && svgNow && !svgNow.closest('.g-covered') && !ms.typed.some((v) => !typedDrawable(v)) && !svgNow.querySelector('[data-mark="yours"]'))
             out.marks.push('a wrong answer left no "yours" mark on the picture');
           if (ms.typed.some((v) => !typedDrawable(v))) undrawn = true;
         }
@@ -257,12 +274,23 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (next && !next.hidden) {
           finished = true;
           // stage 3: the picture was hidden while she thought; it must be there now, with the answer on it
-          if (sawCovered) {
+          if (sawCovered && DRAWS) {
             const shown = stageEl().querySelector('svg.grid-svg');
             if (!shown || shown.closest('.g-covered') || !visible(shown)) out.marks.push('the stage-3 picture is still hidden after the answer');
             else {
               if (!shown.querySelector('[data-mark="right"]')) out.marks.push('the stage-3 picture shows no right answer after the answer');
               if (document.querySelector('[data-feedback].bad') && !undrawn && !shown.querySelector('[data-mark="yours"]')) out.marks.push('the stage-3 picture shows no "yours" after a wrong answer');
+            }
+          }
+          // answered: if the picture still follows her down the page it must not sit over her answer, an option or the feedback
+          // (read where the page rests now, no scrolling first: this is what she sees when the round ends)
+          const still = sawCovered ? document.querySelector('.pic-sticky:not(.g-covered)') : null;   // stage 1 and 2 keep the picture sticky to the end, and are scrolled-in checked above
+          if (still) {
+            const sr = still.getBoundingClientRect();
+            for (const el of stageEl().querySelectorAll('input, .option, .why-line, [data-feedback]')) {
+              if (!visible(el) || still.contains(el)) continue;
+              const er = el.getBoundingClientRect();
+              if (er.top >= 0 && er.top < sr.bottom - 1 && er.bottom > sr.top + 1) { out.sticky.push('after the answer the picture covers ' + ((el.value || el.textContent || el.tagName).trim().slice(0, 16)) + ' (' + Math.round(er.top) + '<' + Math.round(sr.bottom) + ')'); break; }
             }
           }
           // once answered, the ladder goes: help is for the question, not the feedback
