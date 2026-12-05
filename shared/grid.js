@@ -108,6 +108,72 @@ const Grid = (() => {
       overlay: el('g', { 'pointer-events': 'none' }, svg),
     };
 
+
+    /* ---------- label placement ----------
+       Labels are first put where the drawing code wants them, then settle() moves each one the
+       shortest way that clears the tick numbers, the axes, the dots and the labels placed before it.
+       It runs after every drawing call and always starts again from the wanted position, so the
+       result does not depend on the order things were drawn in. Tick numbers that a dot sits on
+       slide away from their axis instead. */
+    const CLEAR = 14;   // check-ui insists on 12; the 2 px extra covers the text box changing size when the web font arrives
+    const gapOf = (a, b) => Math.hypot(Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w), 0), Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h), 0));
+    const boxOf = (t) => { try { const b = t.getBBox(); return b.width ? { x: b.x, y: b.y, w: b.width, h: b.height } : null; } catch { return null; } };
+    const shifted = (b, dx, dy) => ({ x: b.x + dx, y: b.y + dy, w: b.w, h: b.h });
+    const view = { x: 2, y: 2, w: W + pad.l + pad.r - 4, h: H + pad.t + pad.b - 4 };
+    const inView = (b) => b.x >= view.x && b.y >= view.y && b.x + b.w <= view.x + view.w && b.y + b.h <= view.y + view.h;
+    // every offset within 84 px across and 72 up or down, on a 6 px lattice; the cheapest clean one wins
+    const RING = [];
+    for (let a = -84; a <= 84; a += 6) for (let b = -72; b <= 72; b += 6) RING.push([a, b]);
+
+    function settle() {
+      const dots = [...svg.querySelectorAll('.g-pt circle')].map((c) => {
+        const r = Number(c.getAttribute('r')) + 1.5, cx = Number(c.getAttribute('cx')), cy = Number(c.getAttribute('cy'));
+        return { c, b: { x: cx - r, y: cy - r, w: 2 * r, h: 2 * r } };
+      });
+      // tick numbers under a dot slide away from their axis
+      const ticks = [];
+      for (const t of base.querySelectorAll('.g-tick')) {
+        if (!t.dataset.ox) { t.dataset.ox = t.getAttribute('x'); t.dataset.oy = t.getAttribute('y'); }
+        t.setAttribute('x', t.dataset.ox); t.setAttribute('y', t.dataset.oy);
+        const b = boxOf(t);
+        if (!b) continue;
+        const alongY = t.getAttribute('text-anchor') === 'end';
+        let best = [0, 0], bestV = Infinity;
+        for (let s = 0; s <= 36; s += 6) {
+          const d = alongY ? [-s, 0] : [0, s];
+          const v = dots.reduce((m, o) => Math.max(m, CLEAR - gapOf(shifted(b, d[0], d[1]), o.b)), 0);
+          if (v < bestV) { bestV = v; best = d; }
+          if (v === 0) break;
+        }
+        t.setAttribute('x', Number(t.dataset.ox) + best[0]); t.setAttribute('y', Number(t.dataset.oy) + best[1]);
+        ticks.push(shifted(b, best[0], best[1]));
+      }
+      const fixed = ticks.concat(
+        [...base.querySelectorAll('.g-name')].map(boxOf).filter(Boolean),
+        [{ x: pad.l, y: sy(ax) - 1.5, w: W, h: 3 }, { x: sx(ay) - 1.5, y: pad.t, w: 3, h: H }],
+      );
+      const placed = [];
+      for (const t of svg.querySelectorAll('text.g-label, text.g-text')) {
+        if (!t.dataset.ox) { t.dataset.ox = t.getAttribute('x'); t.dataset.oy = t.getAttribute('y'); }
+        t.setAttribute('x', t.dataset.ox); t.setAttribute('y', t.dataset.oy);
+        const b = boxOf(t);
+        if (!b) continue;
+        const own = t.parentNode.classList && t.parentNode.classList.contains('g-pt') ? t.parentNode.querySelector('circle') : null;
+        const others = dots.filter((o) => o.c !== own).map((o) => o.b);
+        let best = [0, 0], bestCost = Infinity;
+        for (const d of RING) {
+          const nb = shifted(b, d[0], d[1]);
+          let cost = Math.hypot(d[0], d[1]) + (inView(nb) ? 0 : 1000);
+          for (const f of fixed) cost += Math.max(CLEAR - gapOf(nb, f), 0) * 400;
+          for (const f of others) cost += Math.max(CLEAR - gapOf(nb, f), 0) * 400;
+          for (const f of placed) cost += Math.max(3 - gapOf(nb, f), 0) * 4000;   // text on text is worse than a near miss
+          if (cost < bestCost) { bestCost = cost; best = d; }
+        }
+        t.setAttribute('x', Number(t.dataset.ox) + best[0]); t.setAttribute('y', Number(t.dataset.oy) + best[1]);
+        placed.push(shifted(b, best[0], best[1]));
+      }
+    }
+
     /** Draw the equation a·X + b·Y = k (X, Y = the grid's two letters), clipped to the window. */
     function line(eqn, { cls = 'a', label, vars = [o.xName, o.yName], layer = 'lines', dashed = false } = {}) {
       const a = num(eqn.co[vars[0]]), b = num(eqn.co[vars[1]]), k = num(eqn.k);
@@ -132,6 +198,7 @@ const Grid = (() => {
         const t = el('text', { x: lx, y: ly, class: 'g-label', 'text-anchor': 'middle' }, g);
         t.textContent = label;
       }
+      settle();
       return g;
     }
 
@@ -144,12 +211,14 @@ const Grid = (() => {
         const t = el('text', { x: sx(x) + (right ? 13 : -13), y: sy(y) - 12, class: 'g-label', 'text-anchor': right ? 'start' : 'end' }, g);
         t.textContent = label;
       }
+      settle();
       return g;
     }
 
     function clear(layer) {
       const names = layer ? [layer] : ['lines', 'points', 'overlay'];
       for (const n of names) layers[n].innerHTML = '';
+      settle();
     }
 
     /* ---------- taps ---------- */
@@ -225,7 +294,7 @@ const Grid = (() => {
       readout.innerHTML = html || '&nbsp;';
     }
 
-    return { line, point, clear, onTap, say, svg, wrap, opts: o, fmtNum, sx, sy, layers };
+    return { line, point, clear, onTap, say, settle, svg, wrap, opts: o, fmtNum, sx, sy, layers };
   }
 
   const num = (q) => (q && typeof q === 'object' ? q.n / q.d : Number(q || 0));
@@ -254,6 +323,7 @@ const Grid = (() => {
         const dot = grid.point(p.x, p.y, { cls: 'user', layer: 'points', label: '(' + grid.fmtNum(p.x) + ', ' + grid.fmtNum(p.y) + ')' });
         g.appendChild(dot);
       }
+      grid.settle();
       if (onChange) onChange(pts.slice());
     }
 
@@ -298,6 +368,7 @@ const Grid = (() => {
   function label(grid, x, y, text, { cls = '', dx = 0, dy = 0, anchor = 'middle', parent } = {}) {
     const t = draw(grid, 'text', { x: grid.sx(x) + dx, y: grid.sy(y) + dy, 'text-anchor': anchor, class: 'g-text ' + cls }, parent);
     t.textContent = text;
+    grid.settle();
     return t;
   }
 
@@ -324,6 +395,7 @@ const Grid = (() => {
       const lo = anchor === 'middle' ? 60 : 4;
       const t = el('text', { x: Math.min(Math.max(mx, lo), W - lo), y: Math.min(Math.max(my, 24), W - 10), 'text-anchor': anchor, class: 'g-text' }, g);
       t.textContent = text;
+      grid.settle();
     }
     return g;
   }

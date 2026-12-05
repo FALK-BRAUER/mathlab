@@ -1,7 +1,7 @@
 /**
  * Play every app in a real (headless) Chrome at iPhone size and look for breakage.
  *
- *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR] [--seed N] [--query '?stage=2']
+ *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR] [--seed N] [--query '?stage=2'] [--repeats]
  *
  * The node checkers prove the maths. They cannot see a button that is off-screen, a page
  * that scrolls sideways on a phone, or a click handler that throws. This drives the pages
@@ -12,6 +12,10 @@
  *   - horizontal page scroll (the page wider than the phone)
  *   - a visible tap target under 44 px tall
  *   - a level that never reaches "Next question" (a round she cannot finish)
+ *   - with --repeats only: the same sentence of 20+ characters shown twice on the finished screen (after a miss the
+ *     field, "The answer is" and "How it works" must not all say it). Opt-in: Point Lab levels 1, 3 and 6 still repeat.
+ *   - a grid label (point name, step label, line name) within 12 px of a tick number, an axis
+ *     letter or another dot, or overlapping another label (box geometry, measured on screen)
  *
  * Every page gets a seeded Math.random, so the questions and the taps come from the seed.
  * The seed is printed; rerun with --seed N to replay a red run. Timer races can still differ.
@@ -37,6 +41,8 @@ const SEED = seedAt >= 0 ? Number(args.splice(seedAt, 2)[1]) >>> 0 : (Math.rando
 // --query '?stage=3' is added to every page URL (Point Lab pins a stage with it)
 const queryAt = args.indexOf('--query');
 const query = queryAt >= 0 ? args.splice(queryAt, 2)[1] : '';
+const repeatsAt = args.indexOf('--repeats');
+const REPEATS = repeatsAt >= 0 && args.splice(repeatsAt, 1);
 const baseAt = args.indexOf('--base');
 const base = baseAt >= 0 ? args.splice(baseAt, 2)[1].replace(/\/?$/, '/') : null;
 const ROUNDS = Number(args.find((a) => /^\d+$/.test(a)) || 6);
@@ -131,17 +137,50 @@ const evaluate = async (fn, ...a) => {
 };
 
 /* ---- runs inside the page ---- */
-function playLevel(levelIndex, rounds, keepLast) {
+function playLevel(levelIndex, rounds, keepLast, repeats) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const visible = (e) => {
     const r = e.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]');
   };
+  // Every label on every visible grid against the tick numbers, axis letters and dots. Boxes are read
+  // from the page (getBoundingClientRect), the 12 px gap is in grid units, so it scales with the phone.
+  const CLEAR = 12;
+  const clashes = () => {
+    const found = [];
+    // a dot still popping in, or a label still fading, is not where it will rest: finish them first
+    document.getAnimations().forEach((an) => { try { an.finish(); } catch { an.pause(); an.currentTime = 0; } });   // endless pulses rest at their first frame
+    for (const svg of document.querySelectorAll('svg.grid-svg')) {
+      const sr = svg.getBoundingClientRect();
+      if (!sr.width || !visible(svg)) continue;
+      const k = sr.width / svg.viewBox.baseVal.width;
+      const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      const gap = (a, b) => Math.hypot(Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w), 0), Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h), 0)) / k;
+      const fixed = [...svg.querySelectorAll('.g-tick, .g-name')].filter((e) => e.textContent.trim()).map((e) => ({ what: 'tick ' + e.textContent, b: box(e) }));
+      const dots = [...svg.querySelectorAll('.g-pt circle')].map((c) => ({ c, what: 'dot', b: box(c) }));
+      const labels = [...svg.querySelectorAll('text.g-label, text.g-text')].filter((t) => t.textContent.trim() && getComputedStyle(t).opacity !== '0');
+      labels.forEach((t, i) => {
+        const b = box(t);
+        if (!b.w) return;
+        const own = t.parentNode.classList.contains('g-pt') ? t.parentNode.querySelector('circle') : null;
+        for (const o of fixed.concat(dots.filter((d) => d.c !== own))) {
+          const g = gap(b, o.b);
+          if (g < CLEAR - 0.5) found.push('"' + t.textContent.slice(0, 18) + '" ' + Math.round(g) + 'px from ' + o.what);
+        }
+        for (const u of labels.slice(i + 1)) {
+          if (!u.textContent.trim()) continue;
+          const g = gap(b, box(u));
+          if (g < 0.5) found.push('"' + t.textContent.slice(0, 18) + '" overlaps "' + u.textContent.slice(0, 18) + '"');
+        }
+      });
+    }
+    return found;
+  };
   return (async () => {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [] };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [] };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
       // before any answer, "Next" must not be on screen — or she can skip the question
@@ -172,6 +211,12 @@ function playLevel(levelIndex, rounds, keepLast) {
           // a drawn undo chain ends complete: as many undo steps as build steps (Make it the subject)
           const fwd = document.querySelector('.chain .c-fwd'), back = document.querySelector('.chain .c-back');
           if (fwd && back && back.querySelectorAll('.c-op').length !== fwd.querySelectorAll('.c-op').length) out.short++;
+          out.labels.push(...clashes());
+          // what she can read, sentence by sentence: none may appear twice
+          const seen = new Map();
+          const sentences = repeats ? document.querySelector('#game').innerText.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x.length >= 20) : [];
+          for (const sent of sentences) seen.set(sent, (seen.get(sent) || 0) + 1);
+          for (const [sent, n] of seen) if (n > 1) out.repeats.push(n + '× "' + sent.slice(0, 40) + '"');
           for (const b of document.querySelectorAll('#game button, #game input')) {
             if (!visible(b)) continue;
             const h = b.getBoundingClientRect().height;
@@ -186,6 +231,7 @@ function playLevel(levelIndex, rounds, keepLast) {
         const shownKey = document.querySelector('[data-ladder]').dataset.key;
         if (typeof MathLab !== "undefined" && MathLab._stuckKey && document.querySelector('[data-rungs] .rung') && shownKey !== MathLab._stuckKey())
           out.ladder.push('old step\'s rungs still shown on the next step');
+        if (a % 6 === 0) out.labels.push(...clashes());   // pictures change after each answer in a chain
         const stage = document.querySelector('[data-stage]');
         const buttons = [...stage.querySelectorAll('button')].filter((b) => !b.disabled && visible(b));
         const svg = stage.querySelector('svg.grid-svg.tappable');
@@ -243,7 +289,7 @@ for (const f of files) {
       writeFileSync(join(shots, f.replace('.html', '') + '-' + i + '.png'), Buffer.from(data, 'base64'));
     }
     const before = errors.length;
-    const res = await evaluate(playLevel, i, ROUNDS, !!shots);
+    const res = await evaluate(playLevel, i, ROUNDS, !!shots, !!REPEATS);
     if (shots) {
       await evaluate(() => { const b = document.querySelector('.bridge, .checks, .report, [data-feedback]'); if (b) b.scrollIntoView({ block: 'start' }); });
       await sleep(150);
@@ -253,7 +299,9 @@ for (const f of files) {
     const errs = errors.slice(before);
     const small = [...new Set(res.small)];
     const ladder = [...new Set(res.ladder)];
-    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || ladder.length;
+    const clash = [...new Set(res.labels)];
+    const repeated = [...new Set(res.repeats)];
+    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || ladder.length || clash.length || repeated.length;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
       (res.stuck ? `  STUCK ${res.stuck}` : '') +
@@ -261,7 +309,9 @@ for (const f of files) {
       (res.short ? `  UNDO-ROW-SHORT ${res.short}` : '') +
       (res.wide.length ? `  WIDE ${Math.max(...res.wide)}px` : '') +
       (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : '') +
-      (ladder.length ? `  LADDER ${ladder.slice(0, 3).join(' | ')}` : ''));
+      (ladder.length ? `  LADDER ${ladder.slice(0, 3).join(' | ')}` : '') +
+      (repeated.length ? `  REPEATED ${repeated.slice(0, 2).join(' | ')}` : '') +
+      (clash.length ? `  LABELS ${clash.length}: ${clash.slice(0, 3).join(' | ')}` : ''));
     for (const e of [...new Set(errs)].slice(0, 5)) console.log('     ' + String(e).split('\n').slice(0, 3).join(' / '));
   }
 }
