@@ -399,6 +399,7 @@ const MathLab = (() => {
       const r = typeof rungs[ladder.rung] === 'string' ? { say: rungs[ladder.rung] } : rungs[ladder.rung];
       ladder.rung += 1;
       const last = ladder.rung >= rungs.length;
+      el.ladder.dataset.of = rungs.length;   // for tools/check-ui.mjs: every rung is shown, none skipped
       if (last) round.helped = true;
       note('stuck', { rung: ladder.rung, of: rungs.length });
       const p = document.createElement('p');
