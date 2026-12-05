@@ -390,6 +390,20 @@ const MathLab = (() => {
       if (round.solution) rungs.push({ say: 'The answer is <b>' + round.solution + '</b>.' });
       return { key: 'round', rungs };
     };
+    /* A multi-step round moves on without touching the button: when the step's key changes, the
+       old rungs go and Stuck? is fresh again (the button may be disabled after the last rung). */
+    const freshStep = () => {
+      if (answered || ladder.key === null || typeof round.stuck !== 'function') return;
+      const now = (round.stuck() || {}).key;
+      if (now === ladder.key) return;
+      ladder = { key: null, rung: 0 };
+      el.rungs.innerHTML = '';
+      el.stuck.disabled = false;
+      el.stuck.textContent = 'Stuck?';
+    };
+    // for tools/check-ui.mjs: the step she is on now, to compare with the rungs on screen
+    MathLab._stuckKey = () => String(rungsNow().key);
+    new MutationObserver(freshStep).observe(el.stage, { childList: true, subtree: true, characterData: true });
     el.stuck.addEventListener('click', () => {
       if (answered) return;
       const { key, rungs } = rungsNow();
@@ -400,6 +414,7 @@ const MathLab = (() => {
       ladder.rung += 1;
       const last = ladder.rung >= rungs.length;
       el.ladder.dataset.of = rungs.length;   // for tools/check-ui.mjs: every rung is shown, none skipped
+      el.ladder.dataset.key = String(key);   // for tools/check-ui.mjs: rungs on screen belong to this step
       if (last) round.helped = true;
       note('stuck', { rung: ladder.rung, of: rungs.length });
       const p = document.createElement('p');
@@ -412,7 +427,9 @@ const MathLab = (() => {
       el.rungs.appendChild(p);
       if (r.pulse) {
         const card = el.stage.closest('.card');   // the question, the given values and the stage
-        const targets = typeof r.pulse === 'function' ? [].concat(r.pulse(card) || []) : [...card.querySelectorAll(r.pulse)];
+        // a pulse function may return one element, an array or a NodeList
+        const got = typeof r.pulse === 'function' ? r.pulse(card) : card.querySelectorAll(r.pulse);
+        const targets = !got ? [] : got instanceof Element ? [got] : [...got];
         targets.forEach((t) => { t.classList.remove('pulse'); void t.getBoundingClientRect(); t.classList.add('pulse'); });
       }
       el.stuck.textContent = last ? 'No more help' : 'More help';
