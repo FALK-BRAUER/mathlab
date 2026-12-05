@@ -180,7 +180,32 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [] };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [], labels: [], repeats: [], later: 0 };
+    // Rules for a ladder that declares its answers (round.stuck → { ans }): a rung is at most 25 words,
+    // and rungs 1 and 2 do not say the answer. Written apart from the apps' own `leaks` on purpose:
+    // two derivations that disagree are the point.
+    const flat = (t) => String(t).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[−–]/g, '-')
+      .replace(/\s+/g, ' ').replace(/\s*([(,)])\s*/g, '$1').toLowerCase().trim();
+    const checkRung = (k) => {
+      const box = document.querySelector('[data-ladder]');
+      const ans = box.dataset.ans ? JSON.parse(box.dataset.ans) : null;
+      if (!ans) return;   // only ladders that declare their answers opt in
+      const rung = document.querySelectorAll('[data-rungs] .rung')[k - 1];
+      const raw = rung.dataset.say || '';
+      const words = raw.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').split(/\s+/).filter(Boolean).length;
+      if (words > 25) out.ladder.push('rung ' + k + ' has ' + words + ' words: ' + flat(raw).slice(0, 50));
+      if (Number(box.dataset.of) !== 3) out.ladder.push('ladder has ' + box.dataset.of + ' rungs, not 3');
+      if (k < Number(box.dataset.of)) {
+        const text = flat(raw);
+        for (const a of ans) {
+          const t = flat(a);
+          if (!t) continue;
+          const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const pre = /^[a-z0-9]/.test(t) ? '(?<![a-z0-9./-])' : '', post = /[a-z0-9]$/.test(t) ? '(?![a-z0-9/]|\\.\\d)' : '';
+          if (new RegExp(pre + esc + post).test(text)) out.ladder.push('rung ' + k + ' gives away "' + a + '": ' + text.slice(0, 50));
+        }
+      }
+    };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
       // before any answer, "Next" must not be on screen — or she can skip the question
@@ -188,12 +213,13 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
       if (nx && nx.hidden && nx.getBoundingClientRect().height > 0) out.early++;
       // the in-card Stuck? ladder: every tap adds one rung with words in it, then it stops
       const stuckBtn = document.querySelector('[data-ladder]:not([hidden]) [data-stuck]');
-      if (stuckBtn && r === 0) {
+      if (stuckBtn) {
         for (let k = 1; k <= 4 && !stuckBtn.disabled; k++) {
           stuckBtn.click();
           const rungs = [...document.querySelectorAll('[data-rungs] .rung')];
           if (rungs.length !== k) { out.ladder.push('tap ' + k + ' gave ' + rungs.length + ' rungs'); break; }
           if ((rungs[k - 1].textContent || '').trim().length < 4) { out.ladder.push('rung ' + k + ' empty'); break; }
+          checkRung(k);
         }
         if (!stuckBtn.disabled) out.ladder.push('no last rung');
         const of = Number(document.querySelector('[data-ladder]').dataset.of);
@@ -232,23 +258,27 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (typeof MathLab !== "undefined" && MathLab._stuckKey && document.querySelector('[data-rungs] .rung') && shownKey !== MathLab._stuckKey())
           out.ladder.push('old step\'s rungs still shown on the next step');
         if (a % 6 === 0) out.labels.push(...clashes());   // pictures change after each answer in a chain
-        // every step of a multi-step round has its own ladder: open it to the end now and then
-        const sb = document.querySelector('[data-ladder]:not([hidden]) [data-stuck]');
-        if (sb && !sb.disabled && Math.random() < 0.5) {
-          for (let k = 1; k <= 4 && !sb.disabled; k++) {
-            sb.click();
-            const rungs = [...document.querySelectorAll('[data-rungs] .rung')];
-            if (rungs.length !== k) { out.ladder.push('a later step: tap ' + k + ' gave ' + rungs.length + ' rungs'); break; }
-            if ((rungs[k - 1].textContent || '').trim().length < 8) { out.ladder.push('a later step: rung ' + k + ' empty'); break; }
-          }
-          if (!sb.disabled) out.ladder.push('a later step: no last rung');
-        }
         const stage = document.querySelector('[data-stage]');
         const buttons = [...stage.querySelectorAll('button')].filter((b) => !b.disabled && visible(b));
         const svg = stage.querySelector('svg.grid-svg.tappable');
         const inputs = [...stage.querySelectorAll('input')].filter((i) => !i.disabled && visible(i));
         const roll = Math.random();
         out.actions++;
+        // a later step of a multi-step round has a ladder of its own: when the card shows no rungs
+        // (a new step, or none asked yet), ask for all of them now and then and check each one
+        const help = document.querySelector('[data-ladder]:not([hidden]) [data-stuck]');
+        if (help && !help.disabled && !document.querySelector('[data-rungs] .rung') && Math.random() < 0.5) {
+          for (let k = 1; k <= 4 && !help.disabled; k++) {
+            help.click();
+            const n = document.querySelectorAll('[data-rungs] .rung').length;
+            if (n !== k) { out.ladder.push('later step: tap ' + k + ' gave ' + n + ' rungs'); break; }
+            const last = document.querySelectorAll('[data-rungs] .rung')[n - 1];
+            if ((last.textContent || '').trim().length < 8) { out.ladder.push('later step: rung ' + k + ' empty'); break; }
+            checkRung(n);
+          }
+          if (!help.disabled) out.ladder.push('later step: no last rung');
+          out.later++;
+        }
         if (svg && roll < 0.45) {
           const rect = svg.getBoundingClientRect();
           const x = rect.left + Math.random() * rect.width, y = rect.top + Math.random() * rect.height;
@@ -274,6 +304,10 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     return out;
   })();
 }
+
+// Levels with several steps per round: each step has its own ladder, and Stuck? must work again on step 2.
+// If no later step could be asked in these levels, the ladder is stuck on its first step.
+const MULTI_STEP = { crossing: ['① Step by step'] };
 
 const appsDir = join(root, 'apps');
 const files = readdirSync(appsDir).filter((f) => f.endsWith('.html'))
@@ -312,6 +346,8 @@ for (const f of files) {
     const ladder = [...new Set(res.ladder)];
     const clash = [...new Set(res.labels)];
     const repeated = [...new Set(res.repeats)];
+    const noLater = ROUNDS >= 3 && (MULTI_STEP[f.replace('.html', '')] || []).includes(name) && !res.later;
+    if (noLater) ladder.push('no later step could ask for help: Stuck? stays locked after step 1');
     const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || ladder.length || clash.length || repeated.length;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
@@ -320,6 +356,7 @@ for (const f of files) {
       (res.short ? `  UNDO-ROW-SHORT ${res.short}` : '') +
       (res.wide.length ? `  WIDE ${Math.max(...res.wide)}px` : '') +
       (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : '') +
+      (res.later ? `  (${res.later} later-step ladders asked)` : '') +
       (ladder.length ? `  LADDER ${ladder.slice(0, 3).join(' | ')}` : '') +
       (repeated.length ? `  REPEATED ${repeated.slice(0, 2).join(' | ')}` : '') +
       (clash.length ? `  LABELS ${clash.length}: ${clash.slice(0, 3).join(' | ')}` : ''));

@@ -1559,6 +1559,24 @@ MathLab.app('line-lab', {
   const lineHTML = (d) => L.dispHTML(d);
   const pt = (x, y) => '(' + qText(x) + ', ' + qText(y) + ')';
 
+  /* ---------------- Stuck? ladders: look, think, do ---------------- */
+
+  const flat = (t) => String(t).replace(/<[^>]+>/g, '').replace(/−/g, '-').replace(/\s+/g, ' ').replace(/([(,]) /g, '$1').replace(/ \)/g, ')').toLowerCase().trim();
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** Does the text say one of these answers? (a number is not found inside a longer number, a word not inside a longer word) */
+  const leaks = (text, ans) => ans.some((a) => {
+    const t = flat(a);
+    const pre = /^[a-z0-9]/.test(t) ? '(?<![a-z0-9./-])' : '', post = /[a-z0-9]$/.test(t) ? '(?![a-z0-9/]|\\.\\d)' : '';
+    return new RegExp(pre + esc(t) + post).test(flat(text));
+  });
+  /** `withNum` unless it would give an answer away; then `without`. */
+  const safe = (ans, withNum, without) => (leaks(withNum, ans) ? without : withNum);
+  /** One ladder for the whole round. `ans`: what rungs 1 and 2 must not say (tools/check-ui.mjs checks it). */
+  const ladderOf = (rungs, ans = []) => () => ({ key: 'round', rungs, ans });
+  const termText = (q, v) => (eq(q, 1) ? '' : eq(q, -1) ? '−' : qText(q)) + v;
+  const goText = (m) => 'go ' + m.d + ' across' + (m.n === 0 ? ' and stay level' : ' and ' + (m.n < 0 ? -m.n + ' down' : m.n + ' up'));
+  const ON_GRID = '.grid-svg', EQN = '.question', BOXES = '[data-stage] input', BTN = '[data-stage] .answer-row button';
+
   /** The gradient a slip produces, named — so feedback can say WHICH mistake it was. */
   function diagnoseGradient(got, m, c, written) {
     if (isZero(got) && eq(L.abs(m), 1)) {
@@ -1669,13 +1687,29 @@ MathLab.app('line-lab', {
     const constFirst = kind === 'cm' || (kind === 'negx' && Math.random() < 0.5);
     const shown = lineHTML(constFirst ? L.layoutFor(e, 'y', true) : L.layoutLine(e));
 
+    const ans = [qText(m), qText(c)];
+    const why3 = kind === 'flat' ? 'There is no x term.'
+      : kind === 'origin' ? 'There is no number on its own.'
+      : kind === 'negx' ? (m.n < 0 ? '−x means −1 × x.' : 'x means 1 × x.')
+      : constFirst ? 'The sign in front of a term belongs to that term.'
+      : '<i class="var">m</i> is the number in front of x. <i class="var">c</i> is the number on its own.';
+    const think = kind === 'flat' ? 'There is no x term. So what number is x multiplied by? Does the line go up or down?'
+      : kind === 'origin' ? 'Is there a number on its own? If there is none, where does the line cross the y-axis?'
+      : kind === 'negx' ? 'A bare x, or −x, still has a hidden number in front. Which number do you multiply x by?'
+      : constFirst ? 'The number on its own comes first here. The sign in front of each term belongs to that term.'
+      : 'Match it to y = <i class="var">m</i>x + <i class="var">c</i>. Which part is <i class="var">m</i>? Which part is <i class="var">c</i>?';
     const round = {
+      stuck: ladderOf([
+        { say: kind === 'flat' ? 'Look at the letters in the equation. Is there an x? Is there a number on its own?'
+          : 'Find the term with x in it. Then find the number that stands on its own, with no letter.', pulse: EQN },
+        { say: think, pulse: EQN },
+        { say: 'The gradient is ' + qHTML(m) + '. The y-intercept is ' + qHTML(c) + '. ' + why3, pulse: BOXES },
+      ], ans),
       prompt: 'What are the gradient (how steep it is) and the y-intercept (where it crosses the y-axis)?',
       question: shown,
       solution: 'gradient ' + qHTML(m) + ', y-intercept ' + qHTML(c),
       explain: () => explainRead(e, m, c, shown),
       rightWhy: 'Yes! Gradient ' + qHTML(m) + ' is the number in front of x. Y-intercept ' + qHTML(c) + ' is the number on its own.',
-      hint: 'Match it to y = <i class="var">m</i>x + <i class="var">c</i>. The number in front of x is the gradient. The number on its own is where it crosses the y-axis.',
       mount(stage, submit) {
         MathLab.fields(stage, {
           fields: [{ key: 'm', label: 'gradient', long: true }, { key: 'c', label: 'y-intercept', long: true }],
@@ -1715,13 +1749,22 @@ MathLab.app('line-lab', {
       : L.layoutStd(e, ['x', 'y']);
     const steps = (isZero(a) ? '' : lineHTML({ L: [L.T(b, 'y')], R: [L.T(neg(a), 'x'), L.T(k)] }) + ', then ÷ ' + qHTML(b) + ': ') + lineHTML(L.layoutLine(e));
 
+    const ans = [qText(m), qText(c)];
+    const moveText = isZero(a) ? 'There is no x term, so nothing moves.'
+      : safe(ans, 'Move ' + termText(a, 'x') + ' to the other side. Its sign flips.', 'Move the x term to the other side. Its sign flips.');
+    const divText = eq(b, 1) ? 'The y term has no number in front, so y is on its own.'
+      : safe(ans, 'Then divide every term by ' + qText(b) + '.', 'Then divide every term by the number in front of y.');
     return {
+      stuck: ladderOf([
+        { say: 'Which letter must end up on its own? Find the y term. Find the x term that has to move.', pulse: EQN },
+        { say: moveText + ' ' + divText, pulse: EQN },
+        { say: (eq(b, 1) ? 'Move across: ' + lineHTML(L.layoutLine(e)) : steps) + '. So the gradient is ' + qHTML(m) + ' and the y-intercept is ' + qHTML(c) + '.', pulse: BOXES },
+      ], ans),
       prompt: 'Get <i class="var">y</i> on its own first. Then find the gradient (how steep it is) and the y-intercept (where it crosses the y-axis).',
       question: lineHTML(disp),
       explain: () => explainRearrange(e, lineHTML(disp)),
       rightWhy: 'Yes! With y on its own: ' + lineHTML(L.layoutLine(e)) + '.',
       solution: 'gradient ' + qHTML(m) + ', y-intercept ' + qHTML(c) + ' &nbsp;(' + steps + ')',
-      hint: 'Move the x-term to the other side. Its sign flips. Then divide EVERY term by the number in front of y.',
       mount(stage, submit) {
         MathLab.fields(stage, {
           fields: [{ key: 'm', label: 'gradient', long: true }, { key: 'c', label: 'y-intercept', long: true }],
@@ -1763,20 +1806,61 @@ MathLab.app('line-lab', {
     return L.E({ x: a, y: b }, a * p.x + b * p.y);
   };
 
+  /** Stuck? for "draw it": one ladder per dot still to place, then one for the check. */
+  function drawStuck(e, m, c, taps) {
+    const check = { key: 'check', ans: [], rungs: [
+      { say: 'Look at your two dots. Is each one on the line? Does your line start where it should?', pulse: ON_GRID },
+      { say: m === null ? 'Both dots need the same x as the equation.' : 'Is your line going ' + (m.n < 0 ? 'down' : m.n === 0 ? 'level' : 'up') + ' as it goes right? The gradient says which.', pulse: EQN },
+      { say: 'If both dots are right, tap Check my line. If not, tap a dot and drag it.', pulse: BTN },
+    ] };
+    if (m === null) {
+      const k = L.div(e.k, L.coef(e, 'x'));
+      const word = isZero(L.coef(e, 'y')) ? 'x' : 'y';
+      if (taps >= 2) return check;
+      return taps === 0
+        ? { key: 'v0', ans: [pt(k, 0), pt(k, 3)], rungs: [
+          { say: 'Look at the letters in the equation. Which letter is there? Which letter is missing?', pulse: EQN },
+          { say: 'Every point on this line has the same ' + word + '. What can the other letter be?', pulse: EQN },
+          { say: 'Tap any point with x = ' + qText(k) + ', like ' + pt(k, 0) + '.', pulse: ON_GRID },
+        ] }
+        : { key: 'v1', ans: [pt(k, 3), pt(k, -3)], rungs: [
+          { say: 'Look at your dot. Which x does it have? The second dot needs the same x.', pulse: ON_GRID },
+          { say: 'Keep x the same. Change only y. Where is a different point straight above or below your dot?', pulse: ON_GRID },
+          { say: 'Tap a different point with x = ' + qText(k) + ', like ' + pt(k, 3) + ' or ' + pt(k, -3) + '.', pulse: ON_GRID },
+        ] };
+    }
+    if (taps >= 2) return check;
+    const p2 = pt(m.d, L.add(c, m.n));
+    if (taps === 0) {
+      return { key: 'd0', ans: [pt(0, c)], rungs: [
+        { say: isZero(c) ? 'Look at the equation. There is no number on its own. Where does the line start on the y-axis?'
+          : 'Look at the equation. Find the number on its own, with no x. The line starts at that height.', pulse: EQN },
+        { say: 'The y-axis is the up-and-down line. On it x is 0. Put x = 0 in. What is y?', pulse: ON_GRID },
+        { say: 'Put x = 0 in: y = ' + qText(c) + '. Tap ' + pt(0, c) + (isZero(c) ? ', the origin.' : '.'), pulse: ON_GRID },
+      ] };
+    }
+    return { key: 'd1', ans: [p2], rungs: [
+      { say: 'Look at the gradient (how steep it is) in the equation: ' + qHTML(m) + '. It tells you how to step from your first dot.', pulse: EQN },
+      { say: 'The gradient ' + qText(m) + ' means: ' + goText(m) + '. Count the squares on the grid from your first dot.', pulse: ON_GRID },
+      { say: 'From ' + pt(0, c) + ' ' + goText(m) + '. You land on ' + p2 + '. Tap it.', pulse: ON_GRID },
+    ] };
+  }
+
   function drawRound(target, prompt) {
     const { e, m, c, label } = target;
+    let pk = null;
     return {
+      stuck: () => drawStuck(e, m, c, pk ? pk.points().length : 0),
       prompt: prompt || 'Tap two points on this line. You can drag a point before you let go.',
       question: label,
       solution: label,
       explain: () => explainDraw(e, m, c),
       rightWhy: 'Both your points make the equation true. So your line is this line.',
       noHint: false,
-      hint: m === null ? 'Every point on this line has the same ' + (isZero(L.coef(e, 'y')) ? 'x' : 'y') + '.'
-        : 'Start at the y-intercept (where it crosses the y-axis): (0, ' + qText(c) + '). Then use the gradient ' + qText(m) + '. It tells you how far up for each step across.',
       mount(stage, submit) {
         const grid = Grid.create(stage, {});
         const pick2 = Grid.picker(grid, { max: 2, line: true });
+        pk = pick2;
         const row = document.createElement('div');
         row.className = 'answer-row';
         row.innerHTML = '<button type="button">Check my line</button>';
@@ -1841,13 +1925,22 @@ MathLab.app('line-lab', {
     if (origin) {
       const m = pick(SLOPES.whole);
       const e = L.normal(L.lineMC(m, 0));
+      const h = { pk: null };
       return {
+        stuck: () => (h.pk && h.pk.points().length >= 1 ? { key: 'o1', ans: [pt(1, m)], rungs: [
+          { say: 'One point is not enough for a line. You need a second point on it.', pulse: ON_GRID },
+          { say: 'Pick x = 1. Put it in the equation. What is y?', pulse: EQN },
+          { say: 'When x = 1, y = ' + qText(m) + '. Tap ' + pt(1, m) + '.', pulse: ON_GRID },
+        ] } : { key: 'o0', ans: [pt(0, 0)], rungs: [
+          { say: 'On the x-axis y = 0. On the y-axis x = 0. Put each one into the equation.', pulse: EQN },
+          { say: 'What do you get each time? Is it the same point both times?', pulse: ON_GRID },
+          { say: 'Both intercepts are ' + pt(0, 0) + ', the origin. Tap it. Then tap one more point on the line.', pulse: ON_GRID },
+        ] }),
         prompt: 'Tap where this line crosses the x-axis and where it crosses the y-axis.',
         question: lineHTML(L.layoutStd(e, ['x', 'y'])),
         solution: 'both are (0, 0). The line goes through the origin, so you need one more point to draw it',
         explain: 'Put y = 0. Then the x-term must be 0, so x = 0. Put x = 0. Then y = 0 too. So both intercepts are the same point: the origin, (0, 0). To draw the line you need a second point. Pick x = 1 and work out y.',
-        hint: 'Put y = 0 and solve for x. Then put x = 0 and solve for y. Look closely at what you get.',
-        mount(stage, submit) { originMount(stage, submit, e); },
+        mount(stage, submit) { originMount(stage, submit, e, h); },
       };
     }
     const { eq: e, xInt, yInt } = L.interceptLine();
@@ -1855,15 +1948,40 @@ MathLab.app('line-lab', {
     const a = L.coef(e, 'x'), b = L.coef(e, 'y');
     const working = 'Put y = 0: ' + lineHTML({ L: [L.T(a, 'x')], R: [L.T(e.k)] }) + ', so x = ' + qHTML(xInt) + ' → ' + pt(xInt, 0) +
       '. Put x = 0: ' + lineHTML({ L: [L.T(b, 'y')], R: [L.T(e.k)] }) + ', so y = ' + qHTML(yInt) + ' → ' + pt(0, yInt) + '.';
+    const xWork = lineHTML({ L: [L.T(a, 'x')], R: [L.T(e.k)] }), yWork = lineHTML({ L: [L.T(b, 'y')], R: [L.T(e.k)] });
+    let pk = null;
+    const have = (x, y) => !!pk && pk.points().some((p) => p.x === x && p.y === y);
+    const stuck = () => {
+      if (!have(L.num(xInt), 0)) {
+        return { key: 'x', ans: [pt(xInt, 0)], rungs: [
+          { say: 'The x-axis is the flat one. Every point on it has y = 0.', pulse: ON_GRID },
+          { say: eq(a, 1) ? 'Put y = 0 into the equation. What is x?' : 'Put y = 0 into the equation. You get ' + xWork + '. Solve it for x.', pulse: EQN },
+          { say: 'With y = 0: ' + (eq(a, 1) ? '' : xWork + ', so ') + 'x = ' + qHTML(xInt) + '. Tap ' + pt(xInt, 0) + '.', pulse: ON_GRID },
+        ] };
+      }
+      if (!have(0, L.num(yInt))) {
+        return { key: 'y', ans: [pt(0, yInt)], rungs: [
+          { say: 'The y-axis is the up-and-down one. Every point on it has x = 0.', pulse: ON_GRID },
+          { say: eq(b, 1) ? 'Put x = 0 into the equation. What is y?' : 'Put x = 0 into the equation. You get ' + yWork + '. Solve it for y.', pulse: EQN },
+          { say: 'With x = 0: ' + (eq(b, 1) ? '' : yWork + ', so ') + 'y = ' + qHTML(yInt) + '. Tap ' + pt(0, yInt) + '.', pulse: ON_GRID },
+        ] };
+      }
+      return { key: 'check', ans: [], rungs: [
+        { say: 'Look at your two dots. One should be on the flat axis and one on the up-and-down axis.', pulse: ON_GRID },
+        { say: 'The dot on the x-axis has y = 0. The dot on the y-axis has x = 0.', pulse: ON_GRID },
+        { say: 'If both dots are where they should be, tap Check.', pulse: BTN },
+      ] };
+    };
     return {
+      stuck,
       prompt: 'Tap the two points where this line crosses the axes.',
       question: lineHTML(disp),
       explain: '<ol><li>On the x-axis every point has y = 0. ' + working.split('. Put x = 0')[0] + '.</li><li>On the y-axis every point has x = 0. Put x = 0' + working.split('. Put x = 0')[1] + '</li><li>An intercept sits ON an axis. So it always has a 0 in it.</li></ol>',
       solution: pt(xInt, 0) + ' and ' + pt(0, yInt),
-      hint: 'On the x-axis y = 0. On the y-axis x = 0. Put each one in and solve.',
       mount(stage, submit) {
         const grid = Grid.create(stage, {});
         const pick2 = Grid.picker(grid, { max: 2, line: true });
+        pk = pick2;
         const row = document.createElement('div');
         row.className = 'answer-row';
         row.innerHTML = '<button type="button">Check</button>';
@@ -1909,9 +2027,10 @@ MathLab.app('line-lab', {
     };
   }
 
-  function originMount(stage, submit, e) {
+  function originMount(stage, submit, e, h) {
     const grid = Grid.create(stage, {});
     const pick2 = Grid.picker(grid, { max: 2, line: true });
+    h.pk = pick2;
     const row = document.createElement('div');
     row.className = 'answer-row';
     row.innerHTML = '<button type="button">Check</button>';
@@ -1959,12 +2078,28 @@ MathLab.app('line-lab', {
       o: 'There is no number on its own. So when x = 0, y = 0. The line goes through the origin.',
       s: 'It has an x-term, so it is slanted. It has a number on its own, so it misses the origin.',
     };
+    const second = {
+      v: 'There is only an x. So x is fixed, but y can be anything. Picture the dots. Which way do they run?',
+      h: 'There is only a y. So y is fixed, but x can be anything. Picture the dots. Which way do they run?',
+      o: 'There is an x term. Put x = 0. What is y? Does the line go through the origin?',
+      s: 'There is an x term and a number on its own. Put x = 0. What is y? Is it 0?',
+    };
+    const third = {
+      v: 'Only x, no y: every dot has the same x. The line is vertical.',
+      h: 'Only y, no x: every dot has the same y. The line is horizontal.',
+      o: 'With x = 0, y = 0. So the line goes through the origin. It is slanted.',
+      s: 'With x = 0, y is not 0. So it misses the origin. It is slanted.',
+    };
     return {
+      stuck: ladderOf([
+        { say: 'Which letters are in the equation? Is there a number on its own?', pulse: EQN },
+        { say: second[target.key], pulse: EQN },
+        { say: third[target.key] + ' Pick: ' + target.label + '.', pulse: '[data-stage] button' },
+      ], [target.label, target.label.split(' (')[0]]),
       prompt: 'What kind of line is this?',
       question: lineHTML(L.layoutLine(target.e)),
       solution: target.label,
       explain: '<ol><li>Only x, no y (x = number): the line is vertical.</li><li>Only y, no x (y = number): the line is horizontal. Its gradient (how steep it is) is 0.</li><li>An x-term and no number on its own: slanted, through the origin.</li><li>An x-term and a number on its own: slanted. It crosses the y-axis at that number.</li></ol>',
-      hint: 'Which letters are in it? Is there a number on its own?',
       mount(stage, submit) {
         const opts = MathLab.shuffle(kinds.map((kd) => ({
           html: kd.label,
@@ -2071,6 +2206,28 @@ MathLab.app('crossing', {
   const ptQ = (x, y) => '(' + qText(x) + ', ' + qText(y) + ')';
   const lineHTML = (d) => L.dispHTML(d);
 
+  /* ---------------- Stuck? ladders: look, think, do ---------------- */
+
+  const ON_GRID = '.grid-svg', EQS = '.eqs', EQA = '.eqn.a', EQB = '.eqn.b', BTN = '[data-stage] .answer-row button';
+  /** One ladder for the whole round. `ans`: what rungs 1 and 2 must not say (tools/check-ui.mjs checks it). */
+  const ladderOf = (rungs, ans = []) => () => ({ key: 'round', rungs, ans });
+  const goText = (m) => 'go ' + m.d + ' across and ' + (m.n < 0 ? -m.n + ' down' : m.n + ' up');
+  /** The last step of both drawing levels: tap where the two lines meet. */
+  const crossRungs = (sol) => [
+    { say: 'Both lines are drawn. Follow the blue line with your finger. Then follow the orange one.', pulse: ON_GRID },
+    { say: 'The crossing point is on both lines. Ignore where each line meets an axis. Where do the two meet each other?', pulse: ON_GRID },
+    { say: 'The lines cross at ' + ptQ(sol.x, sol.y) + '. Put it in both equations: both come out true. Tap it.', pulse: ON_GRID },
+  ];
+  /** Two dots for a line from its equation, for "draw both". */
+  const lineRungs = (e, name, box) => {
+    const m = L.gradient(e), c = L.yIntercept(e);
+    return [
+      { say: 'Line ' + name + ' is in the box above. Find two easy points on it. The axes are good places to look.', pulse: box },
+      { say: 'Put x = 0 into line ' + name + '. What is y? That is one point. Then try y = 0.', pulse: box },
+      { say: 'Put x = 0: y = ' + qText(c) + '. Tap ' + ptQ(0, c) + '. Then ' + goText(m) + ' from it and tap that dot too.', pulse: ON_GRID },
+    ];
+  };
+
   /** Working for "where does this line cross the y-axis / x-axis" — with this line's numbers. */
   function axisWork(e, axis) {
     const a = L.coef(e, 'x'), b = L.coef(e, 'y');
@@ -2097,41 +2254,82 @@ MathLab.app('crossing', {
     const useXInt = xiB && L.isInt(xiB) && Math.abs(xiB.n) <= 6 && !L.isZero(xiB);
     const a = lineHTML(L.layoutLine(e1)), b = lineHTML(L.layoutStd(B, ORDER));
 
+    const bSecond = useXInt ? { x: L.num(xiB), y: 0 } : (() => {
+      for (let x = 1; x <= 6; x++) { const y = L.div(L.sub(e2.k, L.mul(L.coef(e2, 'x'), x)), L.coef(e2, 'y')); if (L.isInt(y) && Math.abs(y.n) <= 6) return { x, y: y.n }; }
+      return { x: 0, y: L.num(L.yIntercept(e2)) };
+    })();
+    const aB = L.coef(B, 'x'), bB = L.coef(B, 'y');
+    const p2A = ptQ(m1.d, L.add(c1, m1.n));
     const phases = [
       { line: 0, ask: 'Line A: ' + a + '. Where does it cross the <b>y-axis</b>? Tap that point.',
+        ans: [ptQ(0, c1)],
+        rungs: [
+          { say: 'Line A is in y = mx + c form. Find the number on its own, with no x.', pulse: EQA },
+          { say: 'The y-axis is the up-and-down line. On it x is 0. Put x = 0 in. What is y?', pulse: ON_GRID },
+          { say: 'When x = 0, y = ' + qText(c1) + '. Tap ' + ptQ(0, c1) + '.', pulse: ON_GRID },
+        ],
         ok: (p) => p.x === 0 && eq(Q(p.y), c1),
         because: 'In y = mx + c, the number on its own is ' + qText(c1) + '. That is the y-intercept (where it crosses the y-axis): ' + ptQ(0, c1) + '.',
         wrong: (p) => (p.y === 0 && eq(Q(p.x), c1) ? { trap: 'intercept-x-axis', why: 'That is on the x-axis. The y-intercept sits on the y-axis, where x = 0. It is ' + ptQ(0, c1) + '.' }
           : p.x === 0 && eq(Q(p.y), L.neg(c1)) ? { trap: 'intercept-sign', why: 'Check the sign. The number on its own is ' + qText(c1) + '.' }
           : { trap: 'intercept-other', why: 'On the y-axis, x = 0. Put x = 0 into y = mx + c. You get y = c = ' + qText(c1) + '.' }) },
       { line: 0, ask: 'Now use the gradient (how steep it is), ' + L.qHTML(m1) + '. From ' + ptQ(0, c1) + ' go ' + m1.d + ' right and ' + (m1.n < 0 ? -m1.n + ' down' : m1.n + ' up') + '. Tap that point.',
+        ans: [p2A],
+        rungs: [
+          { say: 'You are on ' + ptQ(0, c1) + '. The gradient of A is ' + L.qHTML(m1) + '. Does the line go up or down as you go right?', pulse: EQA },
+          { say: 'Gradient ' + qText(m1) + ' means: ' + goText(m1) + '. Count the squares on the grid from your dot.', pulse: ON_GRID },
+          { say: 'From ' + ptQ(0, c1) + ' ' + goText(m1) + '. You land on ' + p2A + '. Tap it.', pulse: ON_GRID },
+        ],
         ok: (p) => L.satisfies(e1, { x: Q(p.x), y: Q(p.y) }) && !(p.x === 0),
         because: 'Gradient ' + qText(m1) + ' means ' + (m1.n < 0 ? 'down ' + -m1.n : 'up ' + m1.n) + ' for every ' + m1.d + ' across. So ' + ptQ(m1.d, L.add(c1, m1.n)) + ' is on the line too.',
         wrong: (p) => (L.satisfies(e1, { x: Q(p.x), y: Q(-p.y + 2 * L.num(c1)) }) ? { trap: 'gradient-sign', why: 'Wrong direction. ' + (m1.n < 0 ? 'A negative gradient goes DOWN as you go right.' : 'A positive gradient goes UP as you go right.') }
           : { trap: 'gradient-wrong', why: 'Across first (' + m1.d + '), then ' + (m1.n < 0 ? 'down ' + -m1.n : 'up ' + m1.n) + '. Count the squares from ' + ptQ(0, c1) + '.' }) },
       { line: 1, ask: 'Line B: ' + b + '. Put <b>x = 0</b>. Where does it cross the y-axis? Tap it.',
+        ans: [ptQ(0, L.yIntercept(e2))],
+        rungs: [
+          { say: 'Line B has x and y on the left. To find where it meets the y-axis, which letter is 0?', pulse: EQB },
+          { say: 'Put x = 0 into line B. You get ' + lineHTML({ L: [L.T(bB, 'y')], R: [L.T(B.k)] }) + '. Solve it for y.', pulse: EQB },
+          { say: axisWork(B, 'y') + '. Tap it.', pulse: ON_GRID },
+        ],
         ok: (p) => p.x === 0 && eq(Q(p.y), L.yIntercept(e2)),
         because: axisWork(B, 'y') + '.',
         wrong: (p) => (p.y === 0 ? { trap: 'intercepts-swapped', why: 'x = 0 is the y-axis, the one going up and down. ' + axisWork(B, 'y') + '.' }
           : { trap: 'intercept-other', why: axisWork(B, 'y') + '.' }) },
       useXInt
         ? { line: 1, ask: 'Put <b>y = 0</b> in line B. Where does it cross the x-axis? Tap it.',
+          ans: [ptQ(bSecond.x, bSecond.y)],
+          rungs: [
+            { say: 'Line B needs a second point. Use the x-axis, the flat one. Which letter is 0 there?', pulse: EQB },
+            { say: 'Put y = 0 into line B. You get ' + lineHTML({ L: [L.T(aB, 'x')], R: [L.T(B.k)] }) + '. Solve it for x.', pulse: EQB },
+            { say: axisWork(B, 'x') + '. Tap it.', pulse: ON_GRID },
+          ],
           ok: (p) => p.y === 0 && eq(Q(p.x), xiB),
           because: axisWork(B, 'x') + '. That is two points, so line B is drawn.',
           wrong: (p) => (p.x === 0 ? { trap: 'intercepts-swapped', why: 'y = 0 is the x-axis, the one going left to right. ' + axisWork(B, 'x') + '.' }
             : L.satisfies(e2, { x: Q(p.x), y: Q(p.y) }) ? { trap: 'intercept-other', why: 'That point IS on line B. But the x-intercept has y = 0. ' + axisWork(B, 'x') + '.' }
             : { trap: 'intercept-sign', why: axisWork(B, 'x') + '.' }) }
         : { line: 1, ask: 'Find one more point on line B. Pick an x. Work out y from ' + b + '. Then tap it.',
+          ans: [ptQ(bSecond.x, bSecond.y)],
+          rungs: [
+            { say: 'Line B needs a second point. Pick a small whole number for x.', pulse: EQB },
+            { say: 'Put your x into line B. Work out y. Does it land on a corner of the grid?', pulse: EQB },
+            { say: 'Try x = ' + bSecond.x + '. Then y = ' + bSecond.y + '. Tap ' + ptQ(bSecond.x, bSecond.y) + '.', pulse: ON_GRID },
+          ],
           ok: (p) => L.satisfies(e2, { x: Q(p.x), y: Q(p.y) }) && p.x !== 0,
           because: 'It makes ' + b + ' true, so it is on line B. That is two points, so line B is drawn.',
           wrong: () => ({ trap: 'line-other', why: 'Put your x into ' + b + ' and solve for y. Tip: the gradient of B is ' + qText(L.gradient(e2)) + '.' }) },
       { line: 2, ask: 'Both lines are drawn. Tap where they <b>cross</b>.',
+        ans: [ptQ(sol.x, sol.y)],
+        rungs: crossRungs(sol),
         ok: (p) => eq(Q(p.x), sol.x) && eq(Q(p.y), sol.y),
         because: ptQ(sol.x, sol.y) + ' is on both lines. So it makes both equations true:',
         wrong: (p) => judgeTap(p, e1, e2, sol) },
     ];
 
+    // Stuck? asks about the step she is on; once a step is done it says so until Continue
+    let help = { key: 'p0', ans: phases[0].ans, rungs: phases[0].rungs };
     const round = {
+      stuck: () => help,
       prompt: 'Draw both lines step by step. Then find the crossing point (where they meet).',
       question: '',
       solution: ptQ(sol.x, sol.y),
@@ -2152,6 +2350,7 @@ MathLab.app('crossing', {
 
         function start() {
           const ph = phases[at];
+          help = { key: 'p' + at, ans: ph.ans, rungs: ph.rungs };
           status.innerHTML = '<span class="kind-blurb">Step ' + (at + 1) + ' of ' + phases.length + '</span>' + ph.ask;
           tries = 0;
           pk = Grid.picker(grid, { max: 1 });
@@ -2167,6 +2366,11 @@ MathLab.app('crossing', {
             if (placed[ph.line].length === 2) grid.line(ph.line ? e2 : e1, { cls: ph.line ? 'b' : 'a', label: ph.line ? 'B' : 'A' });
           }
           btn.hidden = true;
+          help = { key: 'done' + at, ans: [], rungs: [
+            { say: 'This step is done. Read the green line above. It says why.' },
+            { say: 'Look at the grid. Your dot is where it should be.', pulse: ON_GRID },
+            { say: 'Tap the button to go on to the next step.', pulse: '.continue' },
+          ] };
           const cont = addHTML(stage, '<div class="answer-row"><button type="button" class="continue">' + (at === phases.length - 1 ? 'Finish' : 'Continue →') + '</button></div>');
           cont.querySelector('button').addEventListener('click', () => {
             cont.remove();
@@ -2203,7 +2407,7 @@ MathLab.app('crossing', {
               : at === 0 ? { x: 0, y: L.num(c1) }
               : at === 1 ? { x: m1.d, y: L.num(L.add(c1, m1.n)) }
               : at === 2 ? { x: 0, y: L.num(L.yIntercept(e2)) }
-              : useXInt ? { x: L.num(xiB), y: 0 } : (() => { for (let x = 1; x <= 6; x++) { const y = L.div(L.sub(e2.k, L.mul(L.coef(e2, 'x'), x)), L.coef(e2, 'y')); if (L.isInt(y) && Math.abs(y.n) <= 6) return { x, y: y.n }; } return { x: 0, y: L.num(L.yIntercept(e2)) }; })();
+              : bSecond;
             why.innerHTML = w.why + ' It is (' + Grid.fmtNum(want.x) + ', ' + Grid.fmtNum(want.y) + '). ' + ph.because;
             if (ph.line === 2) grid.point(want.x, want.y, { cls: 'good' });
             advance(want, ph);
@@ -2225,11 +2429,15 @@ MathLab.app('crossing', {
     const { e1, e2, sol } = L.graphPair({});
     const a = shown(e1), b = shown(e2);
     return {
+      stuck: ladderOf([
+        { say: 'Look at the picture. Follow the blue line with your finger. Then follow the orange one.', pulse: ON_GRID },
+        { say: 'Ignore where the lines meet the axes. Where do the two lines meet each other?', pulse: ON_GRID },
+        { say: 'The lines cross at ' + pt(sol) + '. Tap it.', pulse: ON_GRID },
+      ], [pt(sol)]),
       prompt: 'Where do the lines cross? Tap the point.',
       question: '',
       solution: pt(sol),
       explain: EXPLAIN_CROSS,
-      hint: 'Ignore where the lines hit the axes. Find the one spot where blue and orange touch.',
       mount(stage, submit) {
         eqsBlock(stage, a, b);
         const grid = Grid.create(stage, {});
@@ -2259,14 +2467,15 @@ MathLab.app('crossing', {
   function drawRound() {
     const { e1, e2, sol } = L.graphPair({});
     const a = shown(e1, pick(['mc', 'std'])), b = shown(e2, pick(['mc', 'std', 'cm']));
+    let help = { key: 'A', ans: [], rungs: [] };
     return {
+      stuck: () => help,
       prompt: 'Draw both lines, then find where they cross.',
       question: '',
       solution: pt(sol),
       explain: () => '<ol><li>Line A: ' + a + '. ' + axisWork(e1, 'y') + '. Then use the gradient (how steep it is), ' + L.qHTML(L.gradient(e1)) + '.</li>' +
         '<li>Line B: ' + b + '. ' + axisWork(e2, 'y') + '. Then use the gradient, ' + L.qHTML(L.gradient(e2)) + '.</li>' +
         '<li>They cross at ' + pt(sol) + '. Check it in both equations.</li></ol>',
-      hint: 'Find two points on each line and tap them. The points where it crosses the axes work well.',
       mount(stage, submit) {
         eqsBlock(stage, a, b);
         const status = addHTML(stage, '<p class="step-prompt"></p>').firstChild;
@@ -2280,6 +2489,9 @@ MathLab.app('crossing', {
         const lines = [e1, e2];
 
         function start() {
+          help = phase < 2
+            ? { key: 'line' + phase, ans: [ptQ(0, L.yIntercept(lines[phase]))], rungs: lineRungs(lines[phase], phase ? 'B' : 'A', phase ? EQB : EQA) }
+            : { key: 'cross', ans: [pt(sol)], rungs: crossRungs(sol) };
           if (phase < 2) {
             status.innerHTML = 'Line ' + (phase ? 'B' : 'A') + ': tap two points on it.';
             pk = Grid.picker(grid, { max: 2, line: true });
@@ -2350,14 +2562,22 @@ MathLab.app('crossing', {
         : lab === labels[0] ? 'A crossing point is on BOTH lines. This one is on an axis. One of its numbers is 0.'
         : 'Look again. Which axis is it on, if any? Which line is it on?',
     }));
+    const P = { x: Q(target.x), y: Q(target.y) };
+    const onX = target.y === 0, onY = target.x === 0, onA = L.satisfies(e1, P), onB = L.satisfies(e2, P);
+    const where = onX && onY ? 'Both numbers are 0, so it is on both axes.' : onX ? 'y = 0, so it is on the x-axis.' : onY ? 'x = 0, so it is on the y-axis.' : 'Neither number is 0, so it is on no axis.';
+    const lines = onA && onB ? 'It is on line A and line B.' : onA ? 'It is on line A.' : 'It is on line B.';
     return {
+      stuck: ladderOf([
+        { say: 'Look at where the orange point sits. Is it on an axis? Is it on line A, on line B, or on both?', pulse: ON_GRID },
+        { say: 'The orange point is ' + pt(target) + '. Is one of its numbers 0? That means it is on an axis.', pulse: ON_GRID },
+        { say: where + ' ' + lines, pulse: '[data-stage] button' },
+      ], opts.filter((o) => o.ok).map((o) => o.html).concat(isAlso)),
       prompt: 'What is the orange point?',
       question: '',
       explain: '<ol><li><b>Intercept</b>: where ONE line meets an axis. On the x-axis, y = 0. On the y-axis, x = 0. So an intercept always has a 0 in it.</li>' +
         '<li><b>Crossing point</b> (also called the intersection): where the TWO lines meet. It is on both lines. So it makes both equations true.</li>' +
         '<li>To test a point, ask: is one of its numbers 0? Is it on line A, line B, or both?</li></ol>',
       solution: pt(target) + ' is ' + isAlso.join(' and '),
-      hint: 'On an axis, one of the numbers is 0. A crossing point is on both lines.',
       mount(stage, submit) {
         eqsBlock(stage, shown(e1), shown(e2));
         const grid = Grid.create(stage, {});
@@ -2417,14 +2637,25 @@ MathLab.app('crossing', {
     };
     const traps = { 'one>none': 'parallel-one', 'infinite>none': 'coincident-none', 'none>infinite': 'parallel-coincident' };
     const a = shown(e1), b = shown(e2);
+    const g1 = L.gradient(e1), g2 = L.gradient(e2);
+    const same3 = {
+      one: 'The gradients are different. So the lines are not parallel. They cross exactly once.',
+      none: 'Same gradient, different y-intercepts. The lines are parallel and never meet. So there is no solution.',
+      infinite: 'Same gradient and same y-intercept. It is one line written twice. So there are infinitely many solutions.',
+    };
     return {
+      stuck: ladderOf([
+        { say: 'Find the gradient (how steep it is) of each line. Rearrange both to y = mx + c if you need to.', pulse: EQS },
+        { say: g1 && g2 ? 'Line A has gradient ' + qText(g1) + '. Line B has gradient ' + qText(g2) + '. Are they the same or different?'
+          : 'Get both into y = mx + c. Are the two gradients the same or different?', pulse: EQS },
+        { say: same3[kind], pulse: '[data-stage] button' },
+      ], Object.values(answer)),
       prompt: 'How many solutions does this pair have?',
       question: '',
       solution: answer[kind],
       explain: '<ol><li>Rearrange both into y = mx + c. The gradient (m) is how steep it is. The y-intercept (c) is where it crosses the y-axis.</li><li>Different gradients → the lines cross once → <b>exactly one</b> solution. A right angle still counts as one.</li>' +
         '<li>Same gradient, different y-intercept → parallel, never meet → <b>no</b> solution. The algebra gives something false, like 0 = 7.</li>' +
         '<li>Same gradient AND same y-intercept → the same line twice → <b>infinitely many</b>. The algebra gives 0 = 0.</li></ol>',
-      hint: 'Get both into y = mx + c. Compare the gradients first. Then compare the y-intercepts.',
       mount(stage, submit) {
         eqsBlock(stage, a, b);
         const opts = ['one', 'none', 'infinite'].map((k) => ({
@@ -2459,12 +2690,18 @@ MathLab.app('crossing', {
     else if (kind === 'sign') cand = pick([{ x: L.neg(sol.x), y: sol.y }, { x: sol.x, y: L.neg(sol.y) }]);
     const works = L.satisfies(e1, cand) && L.satisfies(e2, cand);
     const onlyOne = !works && (L.satisfies(e1, cand) || L.satisfies(e2, cand));
+    const side = (e) => L.add(L.mul(L.coef(e, 'x'), cand.x), L.mul(L.coef(e, 'y'), cand.y));
+    const verdict = (e, tag) => tag + ' gives ' + qText(side(e)) + ' and needs ' + qText(e.k) + (L.satisfies(e, cand) ? ': match.' : ': no match.');
     return {
+      stuck: ladderOf([
+        { say: 'Look at the pair and the point. Put the x number and the y number into each equation.', pulse: EQS },
+        { say: 'Put x = ' + qText(cand.x) + ' and y = ' + qText(cand.y) + ' into ①. Work out the left side. Is it the right side?', pulse: EQS },
+        { say: verdict(e1, '①') + ' ' + verdict(e2, '②') + ' So the answer is ' + (works ? 'Yes' : 'No') + '.', pulse: '[data-stage] button' },
+      ], ['Yes, it works in both', 'No']),
       prompt: 'Is ' + pt(cand) + ' the solution of this pair?',
       question: '',
       solution: works ? 'Yes' : 'No. The solution is ' + pt(sol),
       explain: 'A solution must make BOTH equations true. Put x and y into each one. Work out the left side. Compare it with the right side. Equal both times → it is the solution. Equal in only one → it is just a point on that one line.',
-      hint: 'Put x and y into BOTH equations. Do the two sides come out equal each time?',
       mount(stage, submit) {
         const box = document.createElement('div');
         box.className = 'eqs';

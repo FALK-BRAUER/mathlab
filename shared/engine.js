@@ -380,7 +380,9 @@ const MathLab = (() => {
      * part of the card (`pulse`: a selector inside the card, or a function given the card).
      * Rungs 1–2 are free; the last rung marks the round `helped`, so it does not count as a
      * clean right towards less help. round.stuck is an array of rungs, or a function returning
-     * { key, rungs } for the step she is on — a new key starts the ladder again.
+     * { key, rungs, ans? } for the step she is on — a new key starts the ladder again, also
+     * in the button (a ladder used up on step 1 must not lock Stuck? on step 2). `ans` lists the
+     * texts rungs 1–2 must not give away; tools/check-ui.mjs reads it, with each rung's raw text.
      */
     let ladder = { key: null, rung: 0 };
     const rungsNow = () => {
@@ -407,7 +409,7 @@ const MathLab = (() => {
     new MutationObserver(freshStep).observe(el.stage, { childList: true, subtree: true, characterData: true });
     el.stuck.addEventListener('click', () => {
       if (answered) return;
-      const { key, rungs } = rungsNow();
+      const { key, rungs, ans } = rungsNow();
       if (!rungs.length) return;
       if (key !== ladder.key) { ladder = { key, rung: 0 }; el.rungs.innerHTML = ''; }
       if (ladder.rung >= rungs.length) return;
@@ -416,10 +418,12 @@ const MathLab = (() => {
       const last = ladder.rung >= rungs.length;
       el.ladder.dataset.of = rungs.length;   // for tools/check-ui.mjs: every rung is shown, none skipped
       el.ladder.dataset.key = String(key);   // for tools/check-ui.mjs: rungs on screen belong to this step
+      if (ans) el.ladder.dataset.ans = JSON.stringify(ans); else delete el.ladder.dataset.ans;
       if (last) round.helped = true;
       note('stuck', { rung: ladder.rung, of: rungs.length });
       const p = document.createElement('p');
       p.className = 'rung';
+      p.dataset.say = r.say;   // the rung as written, before the glossary adds words (tools/check-ui.mjs)
       // plain English: maths words in the question and the help are explained the first time
       round.glossed = round.glossed || new Set();
       const asked = el.rungs.children.length ? '' :
