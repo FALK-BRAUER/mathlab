@@ -868,12 +868,13 @@ MathLab.app('line-writer', {
       keys: letters,
       onSubmit({ e }) {
         const src = e.includes('=') ? e : y + '=' + e;
-        const got = L.parseEquation(src);
-        if (!got || L.isZero(L.coef(got, y))) return { ok: false, why: 'Write it like ' + y + ' = 2' + letters[0] + ' − 3.', wrong: ['e'] };
+        const got = L.parseEquation(src);                     // the parser reads every letter as lower case,
+        const low = (eq) => ({ ...eq, co: Object.fromEntries(Object.entries(eq.co).map(([v, k]) => [v.toLowerCase(), k])) });   // so V and v are one letter
+        if (!got || L.isZero(L.coef(got, y.toLowerCase()))) return { ok: false, why: 'Write it like ' + y + ' = 2' + letters[0] + ' − 3.', wrong: ['e'] };
         const right = q.opts.find((o) => o.ok);
-        if (L.equivalent(got, q.truth)) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + right.why, right: ['e'] }; }
+        if (L.equivalent(got, low(q.truth))) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + right.why, right: ['e'] }; }
         misses++;
-        const t = q.opts.find((o) => !o.ok && L.equivalent(got, o.val));
+        const t = q.opts.find((o) => !o.ok && L.equivalent(got, low(o.val)));
         if (t) MathLab.note('trap', { trap: t.trap });
         if (misses >= 2) {
           setTimeout(() => done(1), 0);
@@ -898,7 +899,7 @@ MathLab.app('line-writer', {
     const m = Qm(r.m), c = Qm(r.c);
     return {
       prompt: stageChip(stg) + 'Read the gradient m and the y-intercept c. (Get it into y = mx + c first.)',
-      question: r.text,
+      question: W.disp(r.text),
       solution: r.answer,
       hint: r.shape === 'scaled' ? 'Divide every term by the number in front of y first.'
         : r.shape === 'bracket' ? 'Multiply out the bracket first.'
@@ -950,7 +951,7 @@ MathLab.app('line-writer', {
     const cover = (which) => (stg === 1 ? '<span class="cover">Cover the ' + which + '-term: it is 0 on the ' + (which === 'y' ? 'x' : 'y') + '-axis.</span>' : '');
     return {
       prompt: stageChip(stg) + 'Find where the line crosses the axes. (The x- and y-intercepts.)',
-      question: r.text,
+      question: W.disp(r.text),
       solution: r.answer,
       hint: 'x-intercept: y = 0, so cover the y-term. y-intercept: x = 0, so cover the x-term.',
       mount(stage, submit) {
@@ -973,7 +974,7 @@ MathLab.app('line-writer', {
   function point(stg) {
     const r = W.ROUNDS.point(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + 'Find the equation of the line. (Put the point into y = mx + c to find c.)',
+      prompt: stageChip(stg) + (stg < 3 ? 'Put the point into y = mx + c to find c.' : ''),
       question: r.statement,
       solution: r.answer,
       hint: 'Write y = mx + c with the m you know. Put in x and y from the point. Solve for c.',
@@ -998,7 +999,7 @@ MathLab.app('line-writer', {
   function two(stg) {
     const r = W.ROUNDS.two(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + 'Find the equation of the line through A and B. (Gradient first, then c.)',
+      prompt: stageChip(stg) + (stg < 3 ? 'Gradient first, then c.' : ''),
       question: r.statement,
       solution: r.answer,
       hint: 'Gradient = y-step ÷ x-step. Then put A or B into y = mx + c to find c.',
@@ -1021,8 +1022,8 @@ MathLab.app('line-writer', {
   function graph(stg) {
     const r = W.ROUNDS.graph(stg), q = qs(r);
     return {
-      prompt: stageChip(stg) + 'Find the equation of the line on the graph. (Read two points where it crosses a grid corner exactly.)',
-      question: '',
+      prompt: stageChip(stg) + (stg < 3 ? 'Read two points where the line crosses a grid corner exactly.' : ''),
+      question: r.statement,
       solution: r.answer,
       hint: 'Pick two points exactly on a grid corner. Gradient = y-step ÷ x-step. c is where it crosses the y-axis.',
       mount(stage, submit) {
@@ -1089,7 +1090,7 @@ MathLab.app('line-writer', {
     const down = r.rate < 0;
     return {
       prompt: stageChip(stg) + 'Write the story as a line. (c = the start value, m = the rate, with its sign.)',
-      question: r.text,
+      question: '<span class="story-q">' + r.text + '</span>',
       solution: r.answer,
       hint: 'Start value: at ' + r.x + ' = 0. Rate: how much it changes each step; going down is negative.',
       mount(stage, submit) {
@@ -1131,14 +1132,14 @@ MathLab.app('line-writer', {
     return {
       prompt: 'Someone solved this. One line is wrong. Tap it.',
       question: r.title,
-      solution: bad.text,
+      solution: W.disp(bad.text),
       hint: 'Check each line on its own. Does it follow from the line before?',
       mount(stage, submit) {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
-            ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
-          onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
+            ? { html: '<span class="work-line">' + W.disp(l.text) + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
+            : { html: '<span class="work-line">' + W.disp(l.text) + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+          onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + W.disp(bad.text) + '.'),
         });
       },
     };

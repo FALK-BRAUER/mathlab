@@ -258,6 +258,15 @@ function gradientWith(r, a) {
   return B.x === A.x ? NaN : (B.y - A.y) / (B.x - A.x);
 }
 
+/** Every string Line Writer can show, with markup dropped. A plain "1/3x" reads as 1/(3x). */
+const BARE_FRACTION = /\d\/\d+[a-z]/;
+function shownStrings(v, key, out = []) {
+  if (typeof v === 'string') out.push(key === 'text' && W.disp ? W.disp(v) : v);
+  else if (Array.isArray(v)) v.forEach((x) => shownStrings(x, key, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'val' && k !== 'truth') shownStrings(x, k, out);
+  return out;
+}
+const bareFraction = (r) => shownStrings(r, '').map((t) => t.replace(/<[^>]*>/g, '')).find((t) => BARE_FRACTION.test(t));
 const turnTrapsSeen = new Set(), writerTrapsSeen = new Set();
 for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], [W.ROUNDS, writerTrapsSeen]]) for (const [level, make] of Object.entries(rounds)) {
   for (const stage of [1, 2, 3]) {
@@ -266,6 +275,7 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
       let r;
       try { r = make(stage); } catch (e) { ok(false, where, 'threw ' + e.message); continue; }
       ok(r.qs.length > 0, where, 'no questions');
+      if (rounds === W.ROUNDS) { const bad = bareFraction(r); ok(!bad, where, 'plain fraction before a letter reads as 1/(3x): ' + bad); }
       if (r.A) ok(!(r.A.x === r.B.x && r.A.y === r.B.y), where, 'A and B are the same point');
       if (r.P && r.dx !== undefined && level === 'parallel') ok(onGrid({ x: r.P.x + r.dx, y: r.P.y + r.dy }), where, 'the parallel step leaves the grid');
       if (level === 'through' && r.kind === 'parallel') { const l = fromText(r.text); ok(!close(l.a * r.P.x + l.b * r.P.y, l.d), where, 'P is on L: the parallel line would be L itself'); }
@@ -353,6 +363,7 @@ for (let i = 0; i < N * 3; i++) {
 
 for (let i = 0; i < N * 3; i++) {
   const r = W.mistakeRound();
+  { const bad = bareFraction({ ...r, lines: r.lines.map((l) => ({ text: l.text })) }); ok(!bad, `writer mistake ${r.topic}`, 'plain fraction before a letter: ' + bad); }
   const wrong = r.lines.filter((l) => {
     const [a, b] = l.args;
     switch (l.op) {                                                  // recomputed here, plain numbers
