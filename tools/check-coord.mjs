@@ -1286,6 +1286,121 @@ for (const need of ['distance:xstep', 'distance:ystep', 'distance:length', 'dist
   ok(plTrouble.has(need), 'point ladder', `no ladder was checked for ${need}`);
 }
 
+/* ---------------- Rule Finder: her answer drawn on the picture ----------------
+   Every option and every rule she can type is drawn for the case on the picture. Here each drawing is rebuilt from the
+   WORDS on the button (or her typed text), read by this file's own evaluator, never from the option's value field, which
+   the generator built the drawing from: the second derivation. A length is the unit vector along AB times the number; a
+   gradient line is dx = 1, dy = gradient; a line ax + by = k is found from its foot of the perpendicular from O. Then
+     - the right option's drawing, and the question's, equal the expected drawing of the truth
+     - every wrong option's drawing equals the expected drawing of ITS words, for every case she can step to
+     - a wrong option is drawn like the truth only where its own words give the truth too (a claim that happens to hold)
+     - any text she types is drawn where its words say, and an unreadable text is not drawn */
+
+const rfFoot = (a, b, k) => { const s = a * a + b * b; return { kind: 'line', through: { x: a * k / s, y: b * k / s }, dx: -b, dy: a }; };
+const rfPlain = (o) => String(o.text === undefined ? o.val : o.text).replace(/<[^>]+>/g, '');
+/** The drawing the words of option o ask for, for case c. Tags carry the text, or the number the text must equal. */
+function rfExpect(kind, q, o, c) {
+  const words = rfPlain(o), AB = Math.hypot(c.p || 0, c.q || 0), ab = /m\(AB\)/.test(q.title);
+  const reachAt = (len) => ({ kind: 'segment', from: { x: 0, y: 0 }, to: { x: c.p / AB * len, y: c.q / AB * len } });
+  const slopeAt = (g) => ({ kind: 'line', through: ab ? { x: c.p, y: 0 } : { x: 0, y: 0 }, dx: 1, dy: g });
+  const fromA = (g) => ({ kind: 'line', through: { x: c.p, y: 0 }, dx: 1, dy: g });
+  if (q.id === 'notice') {
+    if (kind === 'half') {
+      if (/same as AB/.test(words)) return reachAt(AB);
+      if (/AB − 2/.test(words)) return reachAt(AB - 2);
+      if (/half of p \+ q/.test(words)) return reachAt((c.p + c.q) / 2);
+      if (/half of AB/.test(words)) return reachAt(AB / 2);
+    } else if (kind === 'grad') {
+      if (/opposite sign/.test(words)) return fromA(-c.q / c.p);
+      if (/same/.test(words)) return fromA(c.q / c.p);
+      if (/flipped/.test(words)) return fromA(c.p / c.q);
+      if (/multiply to −1/.test(words)) return fromA(-c.p / c.q);
+    } else if (kind === 'product') return { kind: 'tag', text: words };
+    else if (kind === 'origin') {
+      if (/change one sign/.test(words)) return rfFoot(c.b, -c.a, 0);
+      if (/^Swap a and b$/.test(words)) return rfFoot(c.b, c.a, 0);
+      if (/^Keep a and b/.test(words)) return rfFoot(c.a, c.b, 0);
+      if (/both signs/.test(words)) return rfFoot(-c.a, -c.b, 0);
+    } else {
+      if (/left side of P/.test(words)) return rfFoot(c.b, -c.a, c.b * c.h - c.a * c.k);
+      if (/the number of L/.test(words)) return rfFoot(c.b, -c.a, c.d);
+      if (/left side of L/.test(words)) return rfFoot(c.b, -c.a, c.a * c.h + c.b * c.k);
+      if (/h \+ k/.test(words)) return rfFoot(c.b, -c.a, c.h + c.k);
+    }
+    throw new Error('no expected drawing for notice ' + kind + ': ' + words);
+  }
+  const asked = q.id === 'predict' || q.id === 'verify';
+  if (q.id === 'constant') return rfFoot(c.b, -c.a, evalText(words, { h: c.h, k: c.k }));
+  if (kind === 'half') return reachAt(asked ? surdF(words) : evalText(words, c));
+  if (kind === 'grad') return slopeAt(asked ? evalText(words, {}) : evalText(words, c));
+  if (kind === 'product') return { kind: 'tag', num: asked ? evalText(words, {}) : evalText(words, c) };
+  const e = eqnOf(words, asked ? {} : c);
+  return rfFoot(e.a, e.b, e.k);
+}
+const rfSame = (d, e) => (!d || !e ? d === e : e.kind === 'tag'
+  ? d.kind === 'tag' && (e.num !== undefined ? close(evalText(d.text, {}), e.num) : d.text === e.text)
+  : G.sameDraw(d, e));
+const rfDrawSeen = new Set();
+let rfWrongDrawn = 0, rfWrongDiffer = 0;
+function rfCheckQuestion(kind, q, c, where, sampled) {
+  const w = `${where} ${q.id}`;
+  rfDrawSeen.add(kind + ':' + q.id);
+  const right = q.opts.find((o) => o.ok), want = rfExpect(kind, q, right, c);
+  const drawn = (o) => (sampled ? o.draw : q.drawFor(o, c));
+  ok(rfSame(sampled ? q.draw : q.drawFor(right, c), want), w, `the truth is drawn as ${JSON.stringify(sampled ? q.draw : q.drawFor(right, c))}, worked out here as ${JSON.stringify(want)}`);
+  for (const o of q.opts) {
+    const d = drawn(o);
+    ok(!!d, w, `option "${rfPlain(o)}" has no drawing`);
+    if (!d) continue;
+    const e = rfExpect(kind, q, o, c);
+    ok(rfSame(d, e), w, `option "${rfPlain(o)}" is drawn as ${JSON.stringify(d)}, its words say ${JSON.stringify(e)}`);
+    if (o.ok) { ok(rfSame(d, want), w, 'the right option is not drawn as the truth'); continue; }
+    rfWrongDrawn++;
+    // its own words give the truth too: a claim that happens to hold here
+    const sameWords = e.kind === 'tag' ? (e.num !== undefined ? close(e.num, want.num) : e.text === want.text) : G.sameDraw(e, want);
+    ok(rfSame(d, drawn(right)) === sameWords, w, `wrong option "${rfPlain(o)}" (${o.trap}) ${sameWords ? 'should be drawn like the truth here, and is not' : 'is drawn exactly like the truth'}`);
+    if (!sameWords) rfWrongDiffer++;
+  }
+}
+for (let i = 0; i < N; i++) for (const kind of Object.keys(RF.KINDS)) for (const stage of [1, 2, 3]) {
+  const where = `rule-finder draws ${kind} stage ${stage}`;
+  const r = RF.explore(kind, stage);
+  const here = stage < 3 ? r.start : r.verify;
+  for (const q of r.qs) if (q.id !== 'verify') rfCheckQuestion(kind, q, here, where, true);
+  // the cases she can step to, and the rows she is given: every question drawn for each, from its words
+  const cases = [here];
+  if (stage < 3) {
+    for (let j = 0; j < 4; j++) {
+      const [v, [lo, hi, st]] = Object.entries(r.vary)[Math.floor(Math.random() * Object.keys(r.vary).length)];
+      const c = { ...cases[cases.length - 1] };
+      c[v] = lo + st * Math.floor(Math.random() * ((hi - lo) / st + 1));
+      if (kind === 'origin' && c.b === 0) c.b = 1;
+      if (kind === 'origin' && c.d === 0) c.d = -1;
+      if (RF.inRange(c, kind)) cases.push(c);
+    }
+  } else cases.push(...r.rows);
+  for (const c of cases) {
+    for (const q of r.qs) if (q.id !== 'verify') rfCheckQuestion(kind, q, c, where + ' stepped', false);
+    rfCheckQuestion(kind, RF.predict(kind, c), c, where + ' predict', true);
+  }
+  if (stage === 3) rfCheckQuestion(kind, r.qs.find((q) => q.id === 'verify'), r.verify, where, true);
+  // what she types at stage 3: a rule nobody listed is drawn from its words; a text that is no rule is not drawn
+  const rule = r.qs.find((q) => q.id === 'rule');
+  if (r.typed && stage === 3) {
+    const c = r.verify, line = rule.kind === 'rule';
+    const texts = line ? ['ay = bx', 'bx + 3y = 0', 'ax + by = 0', 'bx − ay = bh − ak + 1'] : kind === 'product' ? ['−q²/p²', '2q/p', '−1', 'p/q'] : ['q/p', '−q/p', '2q', 'p/(2q)'];
+    for (const t of [...texts, ...rule.opts.map((o) => o.text)]) {
+      if (kind === 'origin' && /[hk]/.test(t)) continue;
+      const got = rule.drawFor({ val: t, text: t }, c), e = rfExpect(kind, rule, { text: t }, c);
+      ok(rfSame(got, e), where + ' typed', `typed "${t}" is drawn as ${JSON.stringify(got)}, its words say ${JSON.stringify(e)}`);
+    }
+    for (const t of ['p+', 'z', '', '2x = ']) ok(rule.drawFor({ val: t, text: t }, c) === null, where + ' typed', `"${t}" is no rule, but it was drawn`);
+  }
+}
+for (const need of ['half:predict', 'half:notice', 'half:rule', 'half:verify', 'grad:predict', 'grad:notice', 'grad:rule', 'grad:verify', 'product:predict', 'product:notice', 'product:rule',
+  'product:verify', 'origin:predict', 'origin:notice', 'origin:rule', 'origin:verify', 'point:predict', 'point:notice', 'point:constant', 'point:rule', 'point:verify']) ok(rfDrawSeen.has(need), 'rule-finder draws', `no drawing was checked for ${need}`);
+ok(rfWrongDrawn > 1000 && rfWrongDiffer / rfWrongDrawn > 0.9, 'rule-finder draws', `only ${rfWrongDiffer} of ${rfWrongDrawn} wrong options were drawn apart from the truth`);
+
 ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);
 ok(ladderSkips < ladderChecks * 0.1, 'rule-finder ladders', `${ladderSkips} of ${ladderChecks} ladders skipped the leak check`);
 
