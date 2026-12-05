@@ -20,8 +20,8 @@
 <script src="../shared/linear.js?v=f5fd35e2"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
 <script src="../shared/coord.js?v=d7daf74c"></script>
-<script src="../shared/turn.js?v=50dbe0af"></script>
-<script src="../shared/writer.js?v=b5ad23db"></script>
+<script src="../shared/turn.js?v=380668bd"></script>
+<script src="../shared/writer.js?v=ba60b374"></script>
 <script>
 /*
  * Line Writer — chapter C, textbook 17E–G: the equation of a straight line. The maths and every
@@ -63,7 +63,8 @@ MathLab.app('line-writer', {
     } catch { /* old browsers: the words are enough */ }
   };
   function lightUp(look, card) {
-    const grid = card.querySelector('.grid-wrap');
+    const shown = card.querySelector('.grid-wrap');
+    const grid = shown && !shown.classList.contains('g-covered') ? shown : null;   // stage 3 hides the picture: a rung cannot light it
     const svgPart = [].concat(parts[look] || []).filter((g) => g && g.isConnected);
     if (svgPart.length) { svgPart.forEach(flash); return []; }
     if (look === 'options') { const o = [...card.querySelectorAll('.predict .option')]; if (o.length) return o; }
@@ -94,15 +95,87 @@ MathLab.app('line-writer', {
     stage.appendChild(d);
     return d;
   };
-  const toTop = (el) => requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
   const qs = (r) => Object.fromEntries(r.qs.map((x) => [x.id, x]));
 
+  /* ---------- the picture: her answer drawn on it, sticky while she answers ----------
+     Stage 1 and 2: the grid is there from the start and stays at the top of the card (Grid.sticky). A wrong answer draws
+     itself dashed as "yours"; the right one joins it when she has found it. Stage 3 is the test: the picture is hidden
+     while she thinks (covered) and appears when the round is over, with the right answer and her wrong ones on it.
+     The story levels draw bars, not a grid (their numbers are too big for it): same calls, see storyPicture(). */
+
+  let pic = null;                       // the round's picture: a Grid, or the story bars
+  let ledger = [];                      // every question of the round: { q, tried } (tried = the drawing of each wrong answer she gave)
+
+  /** One door for both kinds of picture, so the rest of the file does not ask which it is. */
+  const Pic = {
+    mark: (p, spec, o) => (p.bars ? p.mark(spec, o) : Grid.mark(p, spec, o)),
+    clear: (p, which) => (p.bars ? p.clear(which) : Grid.clearMarks(p, which)),
+    covered: (p) => (p.bars ? p.wrap.classList.contains('g-covered') : Grid.isCovered(p)),
+    same: (a, b) => (a.kind === 'bar' ? b.kind === 'bar' && Math.abs(a.start - b.start) < 1e-9 && Math.abs(a.rate - b.rate) < 1e-9 : Grid.sameDraw(a, b)),
+    reveal(p, paint) {
+      if (!p.bars) { Grid.reveal(p, paint); return; }
+      p.wrap.classList.remove('g-covered');
+      paint(p);
+      try { p.wrap.scrollIntoView({ block: 'start' }); } catch { /* old browsers */ }
+    },
+  };
+  const yoursLabel = (tried, i, d) => (tried.length > 1 && d.kind !== 'tag' ? 'yours ' + (i + 1) : 'yours');
+
+  /** The round's grid. paint(grid) draws the given points; at stage 3 it waits for reveal(). cover: false keeps it visible (the graph IS the question). */
+  function picture(stage, stg, paint, { cover = true } = {}) {
+    const grid = pic = Grid.create(stage, {});
+    Grid.sticky(grid, { scroll: !(stg === 3 && cover) });
+    if (stg === 3 && cover) Grid.cover(grid); else paint(grid);
+    return grid;
+  }
+  /** Draw every question of the round: hers (if it was wrong) dashed, the right one solid. The same drawing is shown once. */
+  function drawLedger(p) {
+    // several questions can end on the same line (m, then c, then the equation): her wrong lines are all drawn and numbered together, the right line once
+    const yours = [], right = [];
+    for (const e of ledger) {
+      e.tried.forEach((d) => { if (!yours.some((x) => Pic.same(x, d))) yours.push(d); });
+      if (e.q.draw && !right.some((x) => Pic.same(x.d, e.q.draw))) right.push({ d: e.q.draw, any: !!e.tried.length });
+    }
+    yours.forEach((d, i) => Pic.mark(p, d, { as: 'yours', label: yoursLabel(yours, i, d) }));
+    right.forEach((x) => Pic.mark(p, x.d, { as: 'right', label: x.any ? 'right' : x.d.kind === 'tag' ? 'yours' : 'yours: right' }));
+  }
+  /** The round is over. At stage 3 the picture appears now (stage 1 and 2 have had it all along). */
+  function reveal(paint) {
+    if (!pic || !Pic.covered(pic)) return;
+    const shown = pic;
+    Pic.reveal(shown, (g) => { paint(g); drawLedger(g); });
+    // the engine then scrolls the feedback into view; once it has, bring the picture back to the top, so picture, her options and the line under them read top to bottom
+    setTimeout(() => { if (shown === pic) shown.wrap.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 700);
+  }
+  /** Her wrong answer: dashed on the picture (at stage 3 only noted: the picture is hidden). */
+  function showYours(entry, spec) {
+    if (!spec) return;
+    if (!entry.tried.some((d) => Pic.same(d, spec))) entry.tried.push(spec);   // every wrong answer she gave to this question
+    if (!pic || Pic.covered(pic)) return;
+    Pic.clear(pic, 'yours');
+    entry.tried.forEach((d, i) => Pic.mark(pic, d, { as: 'yours', label: yoursLabel(entry.tried, i, d) }));
+  }
+  /** She has the right answer: it joins hers on the picture (nothing to compare when she got it first time, unless `always`). */
+  function showRight(entry, { label, always = false } = {}) {
+    if (!pic || Pic.covered(pic) || (!entry.tried.length && !always)) return;
+    if (pic.bars) { Pic.clear(pic); entry.tried.forEach((d, i) => Pic.mark(pic, d, { as: 'yours', label: yoursLabel(entry.tried, i, d) })); Pic.mark(pic, entry.q.draw, { as: 'right', label: label || (entry.tried.length ? 'right' : 'yours: right') }); return; }
+    Grid.compare(pic, { yours: entry.tried, right: entry.q.draw, rightLabel: label });
+  }
+  const entryOf = (q) => { const e = { q, tried: [] }; ledger.push(e); return e; };
+
+  /** Ask one of Writer's questions as a choice. done(misses) when she has the right one. */
   function ask(stage, q, done) {
-    choice(stage, {
+    if (pic && !Pic.covered(pic)) Pic.clear(pic);   // a new question: the old comparison goes
+    const entry = entryOf(q);
+    const h = choice(stage, {
       title: q.title,
-      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      // while the picture is on screen a wrong answer says what its drawing shows; at stage 3 the picture waits, so the line waits too
+      options: q.opts.map((o) => ({ html: o.text, ok: !!o.ok, why: [!o.ok && pic && !Pic.covered(pic) ? W.see(o.draw, q.draw) : '', o.why].filter(Boolean).join(' '), trap: o.trap, draw: o.draw })),
+      onMiss: (opt) => showYours(entry, opt.draw),
       onDone: (m) => done(m),
     });
+    // the moment she picks the right one (the engine has marked it "hit"), the right answer joins hers on the picture
+    h.box.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => { if (b.classList.contains('hit')) showRight(entry); }));
   }
   /** Questions one after the other; `after` draws what the answer showed. */
   function chain(stage, steps, done, misses = 0) {
@@ -122,9 +195,11 @@ MathLab.app('line-writer', {
   /**
    * Stage 3: she writes the equation herself. "y =" is printed, she types the rest (or all of it).
    * Judged as a line: any equation of the same line counts. A known mistake is named.
+   * Whatever she typed that reads as a line is drawn (her line, dashed, on the picture once the round is over).
    */
   function typeLine(stage, q, { y = 'y', letters = ['x'] }, done) {
     let misses = 0;
+    const entry = entryOf(q);
     fields(stage, {
       fields: [{ key: 'e', label: y + ' =', long: true }],
       keys: letters,
@@ -132,12 +207,16 @@ MathLab.app('line-writer', {
         const src = e.includes('=') ? e : y + '=' + e;
         const got = L.parseEquation(src);                     // the parser reads every letter as lower case,
         const low = (eq) => ({ ...eq, co: Object.fromEntries(Object.entries(eq.co).map(([v, k]) => [v.toLowerCase(), k])) });   // so V and v are one letter
-        if (!got || L.isZero(L.coef(got, y.toLowerCase()))) return { ok: false, why: 'Write it like ' + y + ' = 2' + letters[0] + ' − 3.', wrong: ['e'] };
+        if (!got || L.isZero(L.coef(got, y.toLowerCase()))) {
+          if (got) showYours(entry, q.drawOf(low(got)));       // "x = 3" is a line too: it is drawn, then she is asked to write y = …
+          return { ok: false, why: 'Write it like ' + y + ' = 2' + letters[0] + ' − 3.', wrong: ['e'] };
+        }
         const right = q.opts.find((o) => o.ok);
         if (L.equivalent(got, low(q.truth))) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + right.why, right: ['e'] }; }
         misses++;
         const t = q.opts.find((o) => !o.ok && L.equivalent(got, low(o.val)));
         if (t) MathLab.note('trap', { trap: t.trap });
+        showYours(entry, t ? t.draw : q.drawOf(low(got)));    // a trap, or any line she typed: drawn where it is
         if (misses >= 2) {
           setTimeout(() => done(1), 0);
           return { ok: false, lock: true, why: (t ? t.why + ' ' : '') + 'The answer: ' + right.text + '.', wrong: ['e'] };
@@ -150,9 +229,11 @@ MathLab.app('line-writer', {
   /** Draw y = mx + c (m a fraction is fine) across the grid. */
   const drawMC = (grid, m, c, cls) => Grid.line(grid, { x: 0, y: L.num(c) }, m.d || 1, m.n !== undefined ? m.n : m, { cls });
   const Qm = (m) => (typeof m === 'object' ? m : L.Q(m));
+  /** A line drawing of the round (the shape Writer builds) on the grid, plain. */
+  const drawSpec = (grid, d, cls) => Grid.line(grid, d.through, d.dx, d.dy, { cls });
 
-  /** A level's round with a picture and a chain of questions; `final` is the line question. */
-  const finish = (submit, r) => (m) => submit(m === 0, undefined, r.answer + '.');
+  /** The round is over: the picture (stage 3) appears, then the verdict. `paint` puts the given points and the right line on it. */
+  const finish = (submit, r, paint) => (m) => { reveal(paint); submit(m === 0, undefined, r.answer + '.'); };
 
   /* ---------- ① Read m and c ---------- */
 
@@ -164,21 +245,15 @@ MathLab.app('line-writer', {
       question: W.disp(r.text),
       solution: r.answer,
       mount(stage, submit) {
-        let grid = null;
-        const show = () => {
-          if (stg === 3) return;
-          grid = Grid.create(stage, {});
-          drawMC(grid, m, c);
-          grid.point(0, L.num(c), { cls: 'hot', label: '(0, ' + n(r.c) + ')' });
+        // the line itself waits until c is answered: reading m and c off it would be the question
+        const line = (g) => {
+          drawMC(g, m, c);
+          g.point(0, L.num(c), { cls: 'hot', label: '(0, ' + n(r.c) + ')' });
         };
+        const grid = picture(stage, stg, () => {});
         // the prediction, then the picture: the changed line next to the old one
-        const reveal = () => {
-          if (!grid) return;
-          if (r.change === 'c') drawMC(grid, m, L.add(c, 2), 'ghost');
-          else drawMC(grid, Math.abs(L.num(m)) >= 3 ? L.div(m, 3) : L.mul(m, 2), c, 'ghost');   // clearly turned, not a hair
-          Grid.label(grid, 4.6, -5.3, r.change === 'c' ? 'c + 2: slid up' : 'new m: turned', { anchor: 'end' });
-        };
-        chain(stage, [{ q: q.m }, { q: q.c, after: show }, { q: q.change, free: true, after: reveal }], finish(submit, r));
+        const changed = () => showRight(ledger.find((e) => e.q === q.change), { label: r.change === 'c' ? 'c + 2: slid up' : 'new m: turned', always: true });
+        chain(stage, [{ q: q.m }, { q: q.c, after: () => { if (stg < 3) line(grid); } }, { q: q.change, free: true, after: changed }], finish(submit, r, line));
       },
     };
   }
@@ -195,9 +270,12 @@ MathLab.app('line-writer', {
       solution: r.answer,
       explain: r.work.join('<br>'),
       mount(stage, submit) {
+        // the line she is rewriting is on the picture: a form that is a different line is drawn dashed beside it
+        const given = (g) => drawSpec(g, r.given);
+        picture(stage, stg, given);
         // stages 1 and 2: the steps appear after her answer, every term changed at once
         const work = () => { if (stg < 3) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line'); };
-        chain(stage, [{ q, after: work }], finish(submit, r));
+        chain(stage, [{ q, after: work }], finish(submit, r, given));
       },
     };
   }
@@ -213,15 +291,13 @@ MathLab.app('line-writer', {
       solution: r.answer,
       mount(stage, submit) {
         const note = div(stage, cover('y'), 'why-line');
-        let grid = null;
-        const plot = () => {
-          if (stg === 3) return;
-          grid = Grid.create(stage, {});
-          Grid.line(grid, { x: r.X, y: 0 }, -r.X || 1, r.Y);
-          grid.point(r.X, 0, { cls: 'hot', label: '(' + n(r.X) + ', 0)' });
-          grid.point(0, r.Y, { cls: 'hot', label: '(0, ' + n(r.Y) + ')' });
+        const plot = (g) => {
+          Grid.line(g, { x: r.X, y: 0 }, -r.X || 1, r.Y);
+          g.point(r.X, 0, { cls: 'hot', label: '(' + n(r.X) + ', 0)' });
+          g.point(0, r.Y, { cls: 'hot', label: '(0, ' + n(r.Y) + ')' });
         };
-        chain(stage, [{ q: q.xint, after: () => { note.innerHTML = cover('x'); } }, { q: q.yint, after: plot }], finish(submit, r));
+        const grid = picture(stage, stg, () => {});     // empty: the line would show the intercepts
+        chain(stage, [{ q: q.xint, after: () => { note.innerHTML = cover('x'); } }, { q: q.yint, after: () => { if (stg < 3) plot(grid); } }], finish(submit, r, plot));
       },
     };
   }
@@ -235,17 +311,13 @@ MathLab.app('line-writer', {
       question: r.statement,
       solution: r.answer,
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          grid = Grid.create(stage, {});
-          parts.P = grid.point(r.P.x, r.P.y, { cls: 'given', label: pt(r.P) });
-        }
-        const draw = () => {
-          if (!grid) return;
-          drawMC(grid, r.m, r.c, 'good');
-          grid.point(0, L.num(r.c), { cls: 'hot', label: 'c = ' + L.qText(r.c) });
+        const given = (g) => { parts.P = g.point(r.P.x, r.P.y, { cls: 'given', label: pt(r.P) }); };
+        const line = (g) => {
+          drawMC(g, r.m, r.c, 'good');
+          g.point(0, L.num(r.c), { cls: 'hot', label: 'c = ' + L.qText(r.c) });
         };
-        chain(stage, [{ q: q.c }, { q: q.line, typed: stg === 3 && {}, after: draw }], finish(submit, r));
+        const grid = picture(stage, stg, given);
+        chain(stage, [{ q: q.c }, { q: q.line, typed: stg === 3 && {}, after: () => { if (stg < 3) line(grid); } }], finish(submit, r, (g) => { given(g); line(g); }));
       },
     };
   }
@@ -259,15 +331,14 @@ MathLab.app('line-writer', {
       question: r.statement,
       solution: r.answer,
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          grid = Grid.create(stage, {});
-          if (stg === 1) parts.tri = Object.values(Grid.stepTriangle(grid, r.A, r.B));
-          parts.A = grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
-          parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
-        }
-        const draw = () => { if (grid) drawMC(grid, r.m, r.c, 'good'); };
-        chain(stage, [{ q: q.grad }, { q: q.c }, { q: q.line, typed: stg === 3 && {}, after: draw }], finish(submit, r));
+        const given = (g) => {
+          if (stg === 1) parts.tri = Object.values(Grid.stepTriangle(g, r.A, r.B));
+          parts.A = g.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
+          parts.B = g.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
+        };
+        const line = (g) => drawMC(g, r.m, r.c, 'good');
+        const grid = picture(stage, stg, given);
+        chain(stage, [{ q: q.grad }, { q: q.c }, { q: q.line, typed: stg === 3 && {}, after: () => { if (stg < 3) line(grid); } }], finish(submit, r, (g) => { given(g); line(g); }));
       },
     };
   }
@@ -281,15 +352,15 @@ MathLab.app('line-writer', {
       question: r.statement,
       solution: r.answer,
       mount(stage, submit) {
-        const grid = Grid.create(stage, {}); toTop(grid.wrap);
-        drawMC(grid, r.m, r.c);
+        // the graph is the question, so it is on screen at every stage; her answers are drawn over it
+        const grid = picture(stage, stg, (g) => drawMC(g, r.m, r.c), { cover: false });
         const marks = () => {
           parts.A = grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' });
           parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
           if (stg === 1) parts.tri = Object.values(Grid.stepTriangle(grid, r.A, r.B));
         };
         const steps = [{ q: q.on, after: marks }, { q: q.grad, after: () => { if (stg === 2) marks(); } }, { q: q.c }, { q: q.line, typed: stg === 3 && {} }];
-        chain(stage, steps, finish(submit, r));
+        chain(stage, steps, finish(submit, r, () => {}));
       },
     };
   }
@@ -305,62 +376,86 @@ MathLab.app('line-writer', {
       question: r.statement,
       solution: r.answer,
       mount(stage, submit) {
-        let grid = null;
-        if (stg < 3) {
-          grid = Grid.create(stage, {});
+        const given = (g) => {
           if (bis) {
-            parts.A = [Grid.arrow(grid, r.A, r.B, { cls: 'seg', head: false }), grid.point(r.A.x, r.A.y, { cls: 'given', label: 'A' })];
-            parts.B = grid.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
+            parts.A = [Grid.arrow(g, r.A, r.B, { cls: 'seg', head: false }), g.point(r.A.x, r.A.y, { cls: 'given', label: 'A' })];
+            parts.B = g.point(r.B.x, r.B.y, { cls: 'given', label: 'B' });
           } else {
             const on = r.b ? { x: 0, y: r.d / r.b } : { x: r.d / r.a, y: 0 };
-            parts.L = Grid.line(grid, on, r.b, -r.a);
+            parts.L = Grid.line(g, on, r.b, -r.a);
             // label L where it is still on the grid, nearest the right edge
             for (let lx = 4.8; lx > -5; lx -= 0.4) {
               const ly = (r.d - r.a * lx) / r.b;
-              if (Math.abs(ly) < 5.2) { Grid.label(grid, lx, ly, 'L', { dx: 12, dy: -6 }); break; }
+              if (Math.abs(ly) < 5.2) { Grid.label(g, lx, ly, 'L', { dx: 12, dy: -6 }); break; }
             }
-            parts.P = grid.point(r.P.x, r.P.y, { cls: 'hot', label: pt(r.P) });
+            parts.P = g.point(r.P.x, r.P.y, { cls: 'hot', label: pt(r.P) });
           }
-        }
-        const mid = () => { if (grid) parts.M = grid.point(r.M.x, r.M.y, { cls: 'hot', label: 'M' }); };
-        const draw = () => {
-          if (!grid) return;
-          drawMC(grid, r.w, r.c, 'good');
-          if (bis) Grid.rightAngle(grid, r.M, r.B, { x: r.M.x + r.w.d, y: r.M.y + r.w.n });
         };
-        const steps = [{ q: q.mid, after: mid }, { q: q.gradL }, { q: q.want }, { q: q.c }, { q: q.line, typed: stg === 3 && {}, after: draw }];
-        chain(stage, steps, finish(submit, r));
+        const mid = (g) => { parts.M = g.point(r.M.x, r.M.y, { cls: 'hot', label: 'M' }); };
+        const line = (g) => {
+          drawMC(g, r.w, r.c, 'good');
+          if (bis) Grid.rightAngle(g, r.M, r.B, { x: r.M.x + r.w.d, y: r.M.y + r.w.n });
+        };
+        const grid = picture(stage, stg, given);
+        const steps = [{ q: q.mid, after: () => { if (stg < 3) mid(grid); } }, { q: q.gradL }, { q: q.want }, { q: q.c },
+          { q: q.line, typed: stg === 3 && {}, after: () => { if (stg < 3) line(grid); } }];
+        chain(stage, steps, finish(submit, r, (g) => { given(g); if (bis) mid(g); line(g); }));
       },
     };
   }
 
   /* ---------- ⑧ Story lines ---------- */
 
+  /**
+   * The story's picture: bars. The right one drains or grows after her equation (the same rate every step); a wrong answer is a
+   * second bar, dashed, labelled "yours", that shows what her numbers do at the same time. Same calls as a grid picture.
+   */
+  function storyPicture(stage, r, stg) {
+    const down = r.rate < 0, top = down ? r.S : r.S + r.rate * 8, T = 3;
+    const box = div(stage, '<div class="story-bar" data-main><div class="story-fill"></div><span class="story-val"></span></div>', 'story-pic');
+    const main = box.querySelector('[data-main]');
+    const set = (row, v, text) => { row.querySelector('.story-fill').style.width = Math.min(100, Math.max(0, (v / top) * 100)) + '%'; row.querySelector('.story-val').textContent = text; };
+    const at = (spec, t) => spec.start + spec.rate * t;
+    const words = (spec, label) => label + ': ' + r.y + ' = ' + n(spec.start) + ' at ' + r.x + ' = 0, ' + n(at(spec, T)) + ' at ' + r.x + ' = ' + T;
+    const p = { bars: true, wrap: box, main, T };
+    p.setMain = (t) => { const v = r.S + r.rate * t; set(main, v, r.x + ' = ' + t + ':  ' + r.y + ' = ' + v); };
+    p.mark = (spec, { as = 'yours', label } = {}) => {
+      if (as === 'right') { main.dataset.mark = 'right'; set(main, at(spec, T), words(spec, label === undefined ? 'right' : label)); return main; }
+      const row = div(box, '<div class="story-fill"></div><span class="story-val"></span>', 'story-bar');
+      row.dataset.mark = 'yours';
+      row.style.boxShadow = 'inset 0 0 0 2px var(--yours)';
+      const fill = row.querySelector('.story-fill');
+      fill.style.background = 'transparent'; fill.style.borderRight = '4px dashed var(--yours)';
+      set(row, at(spec, T), words(spec, label === undefined ? 'yours' : label));
+      return row;
+    };
+    p.clear = (which) => {
+      if (which !== 'right') box.querySelectorAll('[data-mark="yours"]').forEach((e) => e.remove());
+      if (which !== 'yours') { delete main.dataset.mark; p.setMain(0); }
+    };
+    p.run = () => {
+      const end = down ? Math.min(8, Math.floor(r.S / -r.rate)) : 8;
+      let t = 0;
+      const tick = () => { t++; p.setMain(t); if (t < end) setTimeout(tick, 280); };
+      setTimeout(tick, 280);
+    };
+    p.setMain(0);                                            // the start value until she has written the line
+    pic = p;
+    if (stg === 3) box.classList.add('g-covered');           // the test: no bar while she thinks
+    else Object.assign(box.style, { position: 'sticky', top: '0', zIndex: '3', background: 'var(--card)', paddingTop: '4px' });   // the bars stay in view while she answers (a few rows high, so they never cover an option)
+    return p;
+  }
+
   function story(stg) {
     const r = W.ROUNDS.story(stg), q = qs(r);
-    const down = r.rate < 0;
     return {
       prompt: 'Write the story as a line. (c = the start value, m = the rate, with its sign.)',
       question: '<span class="story-q">' + r.text + '</span>',
       solution: r.answer,
       mount(stage, submit) {
-        // the amount as a bar: it drains or grows after her equation, the same rate every step
-        let bar = null;
-        if (stg < 3) {
-          const box = div(stage, '<div class="story-bar"><div class="story-fill"></div><span class="story-val"></span></div>');
-          bar = { fill: box.querySelector('.story-fill'), val: box.querySelector('.story-val') };
-          const top = down ? r.S : r.S + r.rate * 8;
-          bar.set = (t) => { const v = r.S + r.rate * t; bar.fill.style.width = Math.max(0, (v / top) * 100) + '%'; bar.val.textContent = r.x + ' = ' + t + ':  ' + r.y + ' = ' + v; };
-          bar.set(0);                                            // the start value until she has written the line
-        }
-        const run = () => {
-          if (!bar) return;
-          const end = down ? Math.min(8, Math.floor(r.S / -r.rate)) : 8;
-          let t = 0;
-          const tick = () => { t++; bar.set(t); if (t < end) setTimeout(tick, 280); };
-          setTimeout(tick, 280);
-        };
-        chain(stage, [{ q: q.start }, { q: q.rate }, { q: q.line, typed: stg === 3 && { y: r.y, letters: [r.x] }, after: run }], finish(submit, r));
+        const bars = storyPicture(stage, r, stg);
+        const run = () => { if (stg < 3) bars.run(); };
+        chain(stage, [{ q: q.start }, { q: q.rate }, { q: q.line, typed: stg === 3 && { y: r.y, letters: [r.x] }, after: run }], finish(submit, r, () => {}));
       },
     };
   }
@@ -377,7 +472,7 @@ MathLab.app('line-writer', {
   };
 
   function mistake() {
-    parts = {};
+    parts = {}; pic = null; ledger = [];
     const r = W.mistakeRound();
     const bad = r.lines.find((l) => !W.lineRight(l));
     return {
@@ -405,7 +500,7 @@ MathLab.app('line-writer', {
 
   /** A round at this level's stage (the Daily Mix asks for plain); the shared rule counts it towards the next stage. */
   const level = ([name, fn]) => S.level(name, (stg) => {
-    cur = null; parts = {};
+    cur = null; parts = {}; pic = null; ledger = [];
     const round = fn(stg);
     round.stuck = stuckNow;
     return round;

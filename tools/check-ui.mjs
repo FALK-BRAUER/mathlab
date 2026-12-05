@@ -204,7 +204,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     // a typed field marked wrong), never from the marks, so a picture that forgets to draw her answer shows up here.
     const stageEl = () => document.querySelector('[data-stage]');
     // apps that draw her answer on the picture (Grid.mark). An app joins this list when it is wired; the others are not asked yet.
-    const DRAWS = ['point-lab', 'turn-it', 'rule-finder'].some((a) => location.pathname.endsWith('/' + a + '.html'));
+    const DRAWS = ['point-lab', 'turn-it', 'rule-finder', 'line-writer'].some((a) => location.pathname.endsWith('/' + a + '.html'));
     const typedDrawable = (v) => /^-?\d+(\/\d+)?$/.test(v) && Math.abs(eval(v)) <= 6;
     const missSig = () => {
       const st = stageEl();
@@ -260,7 +260,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         if (of && shown !== of) out.ladder.push(shown + ' of ' + of + ' rungs shown');
       }
       for (let a = 0; a < 320 && !finished; a++) {
-        const svgNow = stageEl().querySelector('svg.grid-svg');
+        const svgNow = stageEl().querySelector('svg.grid-svg, .story-pic');   // Line Writer's story levels draw bars, not a grid
         if (svgNow && svgNow.closest('.g-covered')) sawCovered = true;
         const ms = missSig();
         if (ms.sig !== lastSig) {
@@ -275,7 +275,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
           finished = true;
           // stage 3: the picture was hidden while she thought; it must be there now, with the answer on it
           if (sawCovered && DRAWS) {
-            const shown = stageEl().querySelector('svg.grid-svg');
+            const shown = stageEl().querySelector('svg.grid-svg, .story-pic');
             if (!shown || shown.closest('.g-covered') || !visible(shown)) out.marks.push('the stage-3 picture is still hidden after the answer');
             else {
               if (!shown.querySelector('[data-mark="right"]')) out.marks.push('the stage-3 picture shows no right answer after the answer');
