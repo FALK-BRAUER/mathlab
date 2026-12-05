@@ -314,10 +314,13 @@ const Grid = (() => {
       // a mostly upright arrow gets its label starting beside it, not centred across it
       const upright = Math.abs(nx) > 0.7;
       const off = upright ? 8 : 22;
-      const mx = (grid.sx(P.x) + grid.sx(Q.x)) / 2 + nx * off * side;
+      let mx = (grid.sx(P.x) + grid.sx(Q.x)) / 2 + nx * off * side;
       const my = (grid.sy(P.y) + grid.sy(Q.y)) / 2 + ny * off * side + 7;
       const W = 520 + 28;
-      const anchor = upright ? (nx * side > 0 ? 'start' : 'end') : 'middle';
+      let anchor = upright ? (nx * side > 0 ? 'start' : 'end') : 'middle';
+      // an upright label that would run off the grid goes to the other side of its arrow
+      if (anchor === 'start' && mx > W - 110) { anchor = 'end'; mx -= 2 * off; }
+      else if (anchor === 'end' && mx < 110) { anchor = 'start'; mx += 2 * off; }
       const lo = anchor === 'middle' ? 60 : 4;
       const t = el('text', { x: Math.min(Math.max(mx, lo), W - lo), y: Math.min(Math.max(my, 24), W - 10), 'text-anchor': anchor, class: 'g-text' }, g);
       t.textContent = text;
@@ -342,6 +345,18 @@ const Grid = (() => {
     if (dx && only !== 'y') out.x = arrow(grid, A, C, { cls: colour ? 'xstep' : 'plain', text: xs, side: dy ? out_ : 1, parent });
     if (dy && only !== 'x') out.y = arrow(grid, C, B, { cls: colour ? 'ystep' : 'plain', text: ys, side: dx ? out_ : 1, parent });
     return out;
+  }
+
+  /** The whole line through P in direction (dx, dy), cut off at the edge of the grid. */
+  function line(grid, P, dx, dy, { cls = 'seg', dashed = false, parent } = {}) {
+    const E = 5.8;
+    let lo = -Infinity, hi = Infinity;
+    for (const [p, d] of [[P.x, dx], [P.y, dy]]) {
+      if (!d) continue;
+      const a = (-E - p) / d, b = (E - p) / d;
+      lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
+    }
+    return arrow(grid, { x: P.x + lo * dx, y: P.y + lo * dy }, { x: P.x + hi * dx, y: P.y + hi * dy }, { cls, head: false, dashed, parent });
   }
 
   /** The small square that marks a right angle at P, between the sides to Q and to R. */
@@ -370,5 +385,5 @@ const Grid = (() => {
     return g;
   }
 
-  return { create, fmtNum, picker, arrow, label, stepTriangle, rightAngle, ticks };
+  return { create, fmtNum, picker, arrow, label, line, stepTriangle, rightAngle, ticks };
 })();
