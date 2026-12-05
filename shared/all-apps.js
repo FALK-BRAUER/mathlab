@@ -4430,3 +4430,234 @@ MathLab.app('chocolate-box', {
   return [{ name: 'Word problems', make: round }];
   },
 });
+
+/*
+ * Make it the subject — chapter A, textbook 10C: rearranging formulas. The maths and every
+ * round live in the shared Subject module (checked by tools/check-subject.mjs); this file
+ * draws and asks.
+ *
+ * ① ② are chains: x goes through a few steps (× 3, + 5, ²), she undoes them last step first and
+ * the undo chain grows under the forward one. ③ ④ cannot be done by a chain (x on the bottom,
+ * x twice): she picks each next line, then the value y can never be.
+ *   1 Step by step   chain in colour / every line asked, x's highlighted in ④
+ *   2 Less help      plain chain, only the first step and the answer asked
+ *   3 Like the test  she types the answer; it is tested on many cases
+ */
+MathLab.app('make-subject', {
+  emoji: '🔁',
+  title: 'Make it the subject',
+  tagline: 'Get x on its own: undo what was done to x, last step first.',
+  blurb: 'Rearrange formulas: undo chains, squares and roots, x in a fraction, x twice.',
+
+  build() {
+  const { pick, choice, fields, store } = MathLab;
+  const S = Subject;
+
+  /* ---------- stages: how much help a level still gives ---------- */
+
+  const KEY = 'make-subject-stages';
+  const STAGE_NAMES = { 1: '1 · Step by step', 2: '2 · Less help', 3: '3 · Like the test' };
+  const rightsOf = (lv) => store.read(KEY)[lv] || 0;
+  // ?stage=2 pins every level to one stage: for trying a stage on a phone, and for tools/check-ui.mjs
+  const pinned = Number(new URLSearchParams(location.search).get('stage')) || 0;
+  const stageOf = (lv) => pinned || (rightsOf(lv) < 5 ? 1 : rightsOf(lv) < 10 ? 2 : 3);
+  function record(lv, first) {
+    const all = store.read(KEY);
+    all[lv] = Math.max(0, (all[lv] || 0) + (first ? 1 : -1));
+    store.write(KEY, all);
+  }
+
+  /* ---------- small builders ---------- */
+
+  const div = (host, html, cls) => {
+    const d = document.createElement('div');
+    if (cls) d.className = cls;
+    d.innerHTML = html;
+    host.appendChild(d);
+    return d;
+  };
+  const stageChip = (s) => '<span class="stage-chip">' + STAGE_NAMES[s] + '</span><br>';
+  /** ④ stage 1: every x stands out, so she sees x is in two places. */
+  const hot = (text, on) => (on ? text.replace(/x/g, '<span class="hot-x">x</span>') : text);
+
+  function ask(host, q, done, mark) {
+    choice(host, {
+      title: q.title,
+      options: q.opts.map((o) => ({ html: mark ? mark(o.text) : o.text, ok: !!o.ok, why: o.why, trap: o.trap })),
+      onDone: (m) => done(m),
+    });
+  }
+  /** Questions one after the other; `after` draws what the answer showed. */
+  function chain(host, steps, done, misses = 0) {
+    if (!steps.length) { done(misses); return; }
+    const [first, ...rest] = steps;
+    const next = (m) => { if (first.after) first.after(); chain(host, rest, done, misses + m); };
+    if (first.typed) { typeAnswer(host, first.r, first.q, next); return; }
+    ask(host, first.q, next, first.mark);
+  }
+
+  /** Stage 3: she types the answer. Any way of writing it counts; a wrong one meets a case that breaks it. */
+  function typeAnswer(host, r, q, done) {
+    const norm = (t) => String(t).replace(/\s+/g, '').replace(/^x=/, '');
+    let misses = 0;
+    fields(host, {
+      fields: [{ key: 'e', label: r.subj + ' =', long: true }],
+      keys: r.keys,
+      onSubmit({ e }) {
+        const j = S.judge(r, e);
+        if (j.ok) { setTimeout(() => done(misses ? 1 : 0), 0); return { ok: true, why: 'Yes! ' + j.say, right: ['e'] }; }
+        if (j.unread) return { ok: false, why: j.say, wrong: ['e'] };
+        misses++;
+        const t = q.opts.find((o) => !o.ok && norm(o.text) === norm(e));
+        if (t) MathLab.note('trap', { trap: t.trap });
+        if (misses >= 2) {
+          setTimeout(() => done(1), 0);
+          return { ok: false, lock: true, why: j.say + ' The answer: ' + r.answer + '.', wrong: ['e'] };
+        }
+        return { ok: false, why: j.say + (t ? ' ' + t.why : ''), wrong: ['e'] };
+      },
+    });
+  }
+
+  /* ---------- pictures ---------- */
+
+  /** x → × 3 → + 5 → y, and under it the undo chain she builds: y → − 5 → ÷ 3 → x. */
+  function drawChain(host, r, colour) {
+    const box = (t) => '<span class="c-box">' + t + '</span>';
+    const op = (t) => '<span class="c-arr">→</span><span class="c-op">' + t + '</span>';
+    const end = (t) => '<span class="c-arr">→</span>' + box(t);
+    const wrap = div(host, '', 'chain' + (colour ? ' coloured' : ''));
+    div(wrap, '<span class="c-tag">Build</span>' + box(r.subj) + r.fwd.map(op).join('') + end(r.res), 'chain-row c-fwd');
+    const back = div(wrap, '<span class="c-tag">Undo</span>' + box(r.res), 'chain-row c-back');
+    return {
+      add(i) {
+        back.insertAdjacentHTML('beforeend', op(r.back[i]));
+        if (i === r.back.length - 1) back.insertAdjacentHTML('beforeend', end(r.subj));
+      },
+    };
+  }
+  /** The working: one line under the other, the reason under each at stage 1. */
+  function working(host) {
+    const ol = document.createElement('ol');
+    ol.className = 'proof working';
+    host.appendChild(ol);
+    return (text, because) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<div class="p-line">' + text + '</div>' + (because ? '<div class="p-why">' + because + '</div>' : '');
+      ol.appendChild(li);
+    };
+  }
+
+  /* ---------- the levels ---------- */
+
+  const PROMPT = {
+    1: 'Make x the subject of the formula: get x on its own. Undo the last step done to x first.',
+    2: 'Make x the subject of the formula. Get the square on its own first, then square root.',
+    3: 'Make x the subject of the formula. x is on the bottom: multiply both sides by the bottom first.',
+    4: 'Make x the subject of the formula. x is in two places: get both x terms on one side, then factor x out.',
+  };
+  const HINT = {
+    1: 'Read the chain: what was done to x LAST? Undo that first: + ↔ −, × ↔ ÷.',
+    2: 'Undo everything around the square first. Then √ both sides. Is x > 0 given? If not, ±.',
+    3: 'Multiply both sides by the bottom. Then get x on its own.',
+    4: 'Multiply out, x terms to the left, the rest to the right, factor out x, divide by the bracket.',
+  };
+
+  function play(level) {
+    return (stg) => {
+      const r = S.round(level, stg);
+      const restrict = r.qs.find((q) => q.id === 'restrict');
+      const said = r.answer + (restrict ? ', ' + restrict.opts.find((o) => o.ok).text : '');
+      return {
+        prompt: stageChip(stg) + PROMPT[level],
+        question: hot(r.formula, level === 4 && stg === 1) + (r.given ? ', ' + r.given : ''),
+        solution: said,
+        hint: HINT[level],
+        mount(stage, submit) {
+          const done = (m) => submit(m === 0, undefined, said + '.');
+          const mark = (t) => hot(t, level === 4 && stg === 1);
+          if (stg === 3) {
+            chain(stage, r.qs.map((q) => (q.typed ? { q, typed: true, r } : { q })), done);
+            return;
+          }
+          if (r.type === 'chain') {
+            const pic = drawChain(stage, r, stg === 1);
+            const write = working(stage);
+            const steps = r.qs.map((q) => {
+              if (q.kind !== 'op') return { q };
+              return {
+                q,
+                after: () => {
+                  if (stg === 1) pic.add(q.at);
+                  if (q.at < r.lines.length - 1) write(r.lines[q.at], stg === 1 ? 'Undo ' + r.fwd[r.fwd.length - 1 - q.at] + ' with ' + r.back[q.at] + ' on both sides.' : '');
+                },
+              };
+            });
+            chain(stage, steps, done);
+            return;
+          }
+          // lines: the working grows as she picks each next line
+          const write = working(stage);
+          const asked = new Set(r.qs.map((q) => q.at).filter((a) => a !== undefined));
+          let shown = 0;
+          const upTo = (i) => { for (; shown < i; shown++) if (shown < r.lines.length - 1) write(mark(r.lines[shown]), stg === 1 ? r.because[shown] : ''); };
+          const steps = r.qs.map((q) => ({
+            q, mark,
+            after: q.kind === 'line' || q.kind === 'answer' ? () => {
+              upTo(q.at + 1);
+              // stage 2: the lines between the first and the answer are shown, not asked
+              const nextAsked = [...asked].filter((a) => a > q.at).sort((a, b) => a - b)[0];
+              if (nextAsked !== undefined) upTo(nextAsked);
+            } : null,
+          }));
+          chain(stage, steps, done);
+        },
+      };
+    };
+  }
+
+  /* ---------- 🔍 Find the mistake ---------- */
+
+  function mistake() {
+    const r = S.mistakeRound();
+    const bad = r.lines[r.bad];
+    return {
+      prompt: 'Someone made x the subject. One line is wrong. Tap it.',
+      question: r.title + (r.pos ? ', x > 0' : ''),
+      solution: bad,
+      hint: 'Check each line on its own. Does it follow from the line before?',
+      mount(stage, submit) {
+        choice(stage, {
+          options: r.lines.slice(1).map((l, i) => (i + 1 === r.bad
+            ? { html: '<span class="work-line">' + l + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (S.MISTAKE_WHY[r.err] || '') }
+            : { html: '<span class="work-line">' + l + '</span>', trap: 'mistake-' + r.source, why: 'That line is right. Check the others.' })),
+          onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad + '.'),
+        });
+      },
+    };
+  }
+
+  /* ---------- levels ---------- */
+
+  const LEVELS = [['① Undo the chain', play(1)], ['② Squares and roots', play(2)], ['③ x in a fraction', play(3)], ['④ x twice', play(4)]];
+  /** A round at this level's stage (the Daily Mix asks for plain), counted towards the next stage. */
+  const level = ([name, fn]) => ({
+    name,
+    make(opts = {}) {
+      const stg = opts.plain ? 3 : stageOf(name);
+      const round = fn(stg);
+      const mount = round.mount;
+      round.mount = (stage, submit) => mount(stage, (ok, pts, said) => {
+        if (!opts.plain) record(name, ok);
+        submit(ok, pts, ok ? said : '');
+      });
+      return round;
+    },
+  });
+  return [
+    ...LEVELS.map(level),
+    { name: '🔍 Find the mistake', make: mistake },
+    { name: 'Mixed', make: () => (Math.random() < 0.15 ? mistake() : pick(LEVELS)[1](3)) },
+  ];
+  },
+});

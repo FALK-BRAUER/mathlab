@@ -1010,3 +1010,14 @@ button.turn-btn { display: block; width: 100%; min-height: 56px; margin: 12px 0;
 .proof .p-why { color: var(--muted); font-size: .9rem; }
 .proof .p-ex { color: var(--brand); font-size: .9rem; font-weight: 700; }
 .rule-card { font: 800 1.25rem var(--font); background: var(--field); border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 6px 0 10px; }
+
+/* ---------- Make it the subject: the build chain and the undo chain ---------- */
+.chain { margin: 8px 0 12px; display: grid; gap: 8px; }
+.chain-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chain .c-tag { font-size: .8rem; font-weight: 800; color: var(--muted); min-width: 3.4em; }
+.chain .c-box { font-weight: 900; font-size: 1.1rem; padding: 2px 10px; border-radius: 10px; background: var(--brand-soft); }
+.chain .c-op { font-weight: 800; padding: 2px 8px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); white-space: nowrap; }
+.chain .c-arr { color: var(--muted); font-weight: 700; }
+.chain.coloured .c-fwd .c-op { border-color: var(--xstep); color: var(--xstep); }
+.chain.coloured .c-back .c-op { border-color: var(--ystep); color: var(--ystep); }
+.hot-x { color: var(--ystep); font-weight: 900; }
