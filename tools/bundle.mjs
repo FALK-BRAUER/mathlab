@@ -184,7 +184,7 @@ ${registrations}
   const byKey = new Map(apps.map((a) => [a.key, a]));
 
   // the apps for every chapter at once (Daily Mix) on top, then one heading per chapter
-  const groups = [{ title: '', keys: Chapters.top }, ...Chapters.ordered().map((c) => ({ title: c.title, keys: c.apps }))];
+  const groups = [{ title: '', keys: Chapters.top }, ...Chapters.hub().map((c) => ({ title: c.title, keys: c.apps }))];
   for (const g of groups) {
     if (g.title) {
       const h = document.createElement('li');
@@ -283,7 +283,7 @@ const tileHTML = (a) => `    <a class="tile" href="apps/${a.file}">
     </a>`;
 const hubGroups = [
   Chapters.top.map((k) => tileHTML(byFile.get(k + '.html'))).join('\n'),
-  ...Chapters.ordered().map((c) => `    <h2 class="hub-chapter">${c.title}</h2>\n` + c.apps.map((k) => tileHTML(byFile.get(k + '.html'))).join('\n')),
+  ...Chapters.hub().map((c) => `    <h2 class="hub-chapter">${c.title}</h2>\n` + c.apps.map((k) => tileHTML(byFile.get(k + '.html'))).join('\n')),
 ].join('\n');
 
 const rootHub = `<!doctype html>
