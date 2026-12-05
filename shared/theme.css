@@ -16,6 +16,7 @@
   --warn-soft: #fdf2e0;
   --xstep: #1f6fd6;          /* the x-step arrow, every chapter-C game */
   --ystep: #d9700a;          /* the y-step arrow */
+  --yours: #b3239a;          /* her answer drawn on the grid, dashed (the right one is --good) */
   --field: #fbfcff;
   --on-brand: #ffffff;
   --shadow-tint: rgba(22, 35, 61, .5);
@@ -396,6 +397,7 @@ a.tile p { margin: 0; color: var(--muted); font-size: .9rem; }
     --warn-soft: #3a2e1a;
     --xstep: #6fa8ff;
     --ystep: #ffa64d;
+    --yours: #ff8fe3;
     --field: #141a28;
     --on-brand: #10141f;
     --shadow-tint: rgba(0, 0, 0, .75);
@@ -420,6 +422,7 @@ a.tile p { margin: 0; color: var(--muted); font-size: .9rem; }
   --warn-soft: #3a2e1a;
   --xstep: #6fa8ff;
   --ystep: #ffa64d;
+  --yours: #ff8fe3;
   --field: #141a28;
   --on-brand: #10141f;
   --shadow-tint: rgba(0, 0, 0, .75);
@@ -841,6 +844,33 @@ button.option:disabled { opacity: 1; }
 .g-ticks line { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 .g-text.x { fill: var(--xstep); }
 .g-text.y { fill: var(--ystep); }
+
+/* her answer drawn on the grid: dashed in --yours; the right one solid in --good (Grid.mark, Grid.compare) */
+.g-yours line { stroke: var(--yours); stroke-width: 4.5; stroke-dasharray: 9 7; }
+.g-truth line { stroke: var(--good); stroke-width: 4.5; }
+.g-yours .g-text, .g-text.yours { fill: var(--yours); }
+.g-truth .g-text, .g-text.truth { fill: var(--good); }
+.g-pt-yours circle { fill: var(--field); stroke: var(--yours); stroke-width: 4; stroke-dasharray: 6 4; }
+.g-pt-yours .g-label { fill: var(--yours); }
+.g-pt-good .g-label { fill: var(--good); }
+.g-right-yours { stroke: var(--yours); stroke-dasharray: 5 4; }
+.g-right-right { stroke: var(--good); }
+
+/* the picture while she thinks (stage 3) is hidden until she has answered: Grid.cover / Grid.reveal */
+.g-covered { display: none; }
+
+/* the picture stays in view while she answers: Grid.sticky. Never more than 45% of the screen, and the page scrolls
+   with that much room kept at the top, so a field or an option she moves to is never under the picture. */
+.pic-sticky {
+  position: sticky; top: 0; z-index: 6;
+  background: var(--card);
+  padding: 2px 0 6px; margin: 0 auto 10px;
+  max-height: 45vh; overflow: hidden;
+  box-shadow: 0 8px 8px -8px var(--shadow-tint);
+}
+.pic-sticky .grid-svg { width: auto; margin: 0 auto; height: min(calc(45vh - 2.9rem), 440px, calc(100vw - 32px)); }
+.pic-sticky .grid-readout { margin-bottom: 2px; }
+html:has(.pic-sticky:not(.g-covered)) { scroll-padding-top: calc(45vh + 8px); }
 .g-arrow { animation: draw-in .45s ease-out; }
 @keyframes draw-in { from { opacity: 0; } }
 /* only the step arrows draw in: the given line is there from the start */

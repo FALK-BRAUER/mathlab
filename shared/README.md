@@ -21,3 +21,39 @@ shell and score persistence.
 
 Goes here: anything two or more apps need.
 Does not go here: topic-specific question generators — those live with their app.
+
+## Showing her answer on the grid (Grid, chapter C)
+
+For apps that ask a question with a picture. A wrong answer is drawn, dashed, next to the right one; at stage 3 the picture
+appears after she answers; on a phone the picture stays at the top. Call these, do not edit them.
+
+**A drawing is plain data** (built in your shared generator, so the node checker can read it):
+
+| `kind` | fields | looks like |
+|---|---|---|
+| `point` | `at` | a dot |
+| `segment` | `from`, `to` | a piece of line (zero length: a dot) |
+| `line` | `through`, `dx`, `dy` | the whole line through a point; `dx` across for `dy` up; `dx: 0` is straight up |
+| `triangle` | `pts: [P, Q, R]` | three sides |
+| `angle` | `at`, `to: [Q, R]` | the small square for a right angle |
+| `tag` | `at`, `text` | words, for an answer that is a name ("isosceles") |
+
+Points are `{ x, y }` in grid units. Give every option `draw: spec`, and every typed trap too. Give the question `draw`
+(the right answer) and, for a typed answer, `drawOf(value)` so any number she types can be drawn.
+
+**On the page** (`grid` is what `Grid.create` returned):
+
+| Call | Does |
+|---|---|
+| `Grid.mark(grid, spec, { as: 'yours' \| 'right', label })` | Draws one answer. `yours` is dashed in `--yours`, `right` is solid in `--good`. Default labels "yours" and "right". Outside the grid it says "off the grid" at the edge. Every mark has `data-mark="yours"` or `"right"`; labels go through `settle()`. |
+| `Grid.compare(grid, { yours, right, rightLabel })` | Clears old marks, draws hers and the right one. Leave out `yours` when she was right: the right one is labelled "yours: right". |
+| `Grid.clearMarks(grid, which?)` | Takes the marks off (`'yours'`, `'right'`, or both). Call it when a new question starts. |
+| `Grid.sameDraw(a, b)` | Do two specs draw the same thing? (a line is the same line however it is written) |
+| `Grid.sticky(grid, { scroll })` | Picture stays at the top of the card, at most 45% of the screen (class `.pic-sticky` in theme.css; the page keeps that much room at the top, so a field she goes to is never under it). `scroll: true` brings it to the top now. Works while the grid is inside one container with her options below it. |
+| `Grid.cover(grid)` / `Grid.reveal(grid, paint)` | Stage 3: `cover` hides the grid while she thinks; draw nothing on it yet. `reveal` shows it, then runs `paint(grid)` (the given points, her answer, the right one). |
+| `Grid.isCovered(grid)` | Is it still hidden? |
+
+**The pattern** (Point Lab, `apps/point-lab.html`: `picture`, `showYours`, `showRight`, `drawLedger`, `reveal`):
+on a miss `Grid.clearMarks(grid, 'yours'); Grid.mark(grid, opt.draw)`; when she has the right one
+`Grid.compare(grid, { yours, right: q.draw })`; at stage 3 keep what she got wrong and call `Grid.reveal` when the round ends.
+Colours: `--yours` (magenta, lighter in dark mode) and `--good` are different hues, and the labels say the words, so colour is never the only signal.

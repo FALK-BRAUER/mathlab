@@ -22,8 +22,8 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = (f) => readFileSync(join(here, '..', 'shared', f), 'utf8');
-const { Coord: C, Linear: L, Turn: T, Writer: W, Rules: RF } = new Function(
-  ['engine.js', 'linear.js', 'coord.js', 'turn.js', 'writer.js', 'rules.js'].map(src).join('\n') + '\nreturn { MathLab, Linear, Coord, Turn, Writer, Rules };',
+const { Coord: C, Linear: L, Turn: T, Writer: W, Rules: RF, Grid: G } = new Function(
+  ['engine.js', 'linear.js', 'grid.js', 'coord.js', 'turn.js', 'writer.js', 'rules.js'].map(src).join('\n') + '\nreturn { MathLab, Linear, Grid, Coord, Turn, Writer, Rules };',
 )();
 
 const N = Number(process.argv[2] || 400);
@@ -945,6 +945,122 @@ const EXPECTED_RULES = ['not-halved', 'add-not-pythagoras', 'quartered', 'lost-m
   'said-always', 'said-sometimes', 'when-double', 'when-bigger', 'half-not-root', 'product-sign', 'added', 'x-positive-parallel'];
 for (const t of EXPECTED_RULES) ok(rfTraps.has(t), 'rule-finder traps', `trap "${t}" never offered`);
 for (const t of rfTraps) ok(EXPECTED_RULES.includes(t), 'rule-finder traps', `trap "${t}" offered but not on the list here`);
+
+/* ---------------- Point Lab: her answer drawn on the picture ----------------
+   Every option and every typed trap carries `draw`. Here each drawing is rebuilt from the round's points and the
+   option's value alone, in plain floats, with no Coord code: the second derivation. Then
+     - the right option's drawing, and the question's, equal the truth (its own maths: the step arrows of AB, the
+       midpoint by averaging, a gradient line by cross-multiplying, the right angle by the dot product)
+     - every wrong option's drawing equals what its value should look like, and is NOT the truth
+     - a typed answer nobody listed (drawOf) is drawn where its value says */
+
+const kindWord = (t) => { // the triangle's kind from the dot product and side lengths, not from Coord
+  const [A, B, D] = t, d2 = (P, Q) => (Q.x - P.x) ** 2 + (Q.y - P.y) ** 2, dot = (P, Q, R) => (Q.x - P.x) * (R.x - P.x) + (Q.y - P.y) * (R.y - P.y);
+  const right = dot(A, B, D) === 0 || dot(B, A, D) === 0 || dot(D, A, B) === 0;
+  const iso = d2(A, B) === d2(B, D) || d2(B, D) === d2(D, A) || d2(D, A) === d2(A, B);
+  return right ? (iso ? 'right-angled isosceles' : 'right-angled') : iso ? 'isosceles' : 'scalene';
+};
+/** What the answer `val` to question `id` should look like in round r, worked out here. */
+function expectedDraw(r, id, val) {
+  const v = f(val), { A, B } = r;
+  const seg = (P, Q) => ({ kind: 'segment', from: P, to: Q });
+  const corner = { x: B.x, y: A.y };
+  const sg = (x) => (x < 0 ? -1 : 1);
+  const len = Math.hypot(B.x - A.x, B.y - A.y);
+  switch (r.level + ':' + id) {
+    case 'distance:xstep': return seg(A, { x: A.x + sg(B.x - A.x) * v, y: A.y });
+    case 'distance:ystep': return seg(corner, { x: corner.x, y: corner.y + sg(B.y - A.y) * v });
+    case 'distance:length': case 'distance:simplify': { const L2 = Math.sqrt(v); return seg(A, { x: A.x + (B.x - A.x) / len * L2, y: A.y + (B.y - A.y) / len * L2 }); }
+    case 'middle:midx': return { kind: 'line', through: { x: v, y: 0 }, dx: 0, dy: 1 };
+    case 'middle:midy': return { kind: 'line', through: { x: 0, y: v }, dx: 1, dy: 0 };
+    case 'middle:mid': case 'steps:goal': return { kind: 'point', at: { x: f(val.x), y: f(val.y) } };
+    case 'steep:xstep': return seg(A, { x: A.x + v, y: A.y });
+    case 'steep:ystep': return seg(corner, { x: corner.x, y: corner.y + v });
+    case 'steep:gradient': return C.isUndef(val) ? { kind: 'line', through: A, dx: 0, dy: 1 } : { kind: 'line', through: A, dx: val.d, dy: val.n };
+    case 'find:direction': {
+      const known = r.unknown === 'y1' ? B : A;
+      return seg(known, { x: known.x + (val === 'right' ? 2 : val === 'left' ? -2 : 0), y: known.y + (val === 'higher' ? 2 : val === 'lower' ? -2 : 0) });
+    }
+    case 'find:step': {
+      if (r.unknown === 'x2') return seg({ x: A.x, y: B.y }, { x: A.x + v, y: B.y });
+      if (r.unknown === 'y2') return seg(corner, { x: corner.x, y: corner.y + v });
+      return seg({ x: A.x, y: B.y - v }, { x: A.x, y: B.y });
+    }
+    case 'find:a': { const hid = r.unknown === 'y1' ? A : B; return { kind: 'point', at: r.unknown === 'x2' ? { x: v, y: hid.y } : { x: hid.x, y: v } }; }
+    case 'triangle:kind': { return { kind: 'tag', at: { x: (A.x + B.x + r.C.x) / 3, y: (A.y + B.y + r.C.y) / 3 }, text: val === val && kindWord.names[val] }; }
+    case 'triangle:corner': {
+      const V = { A, B, C: r.C };
+      return { kind: 'angle', at: V[val], to: ['A', 'B', 'C'].filter((k) => k !== val).map((k) => V[k]) };
+    }
+  }
+  throw new Error('no expected drawing for ' + r.level + ':' + id);
+}
+kindWord.names = { 'right-iso': 'right-angled isosceles', right: 'right-angled', iso: 'isosceles', scalene: 'scalene' };
+/** The truth of the question, from the points of the round alone (not from q.truth). */
+function drawTruth(r, id) {
+  const { A, B } = r;
+  switch (r.level + ':' + id) {
+    case 'distance:xstep': case 'steep:xstep': return f(B.x - A.x) * (r.level === 'distance' ? Math.sign(B.x - A.x) || 1 : 1) || 0;
+    case 'distance:ystep': case 'steep:ystep': return (B.y - A.y) * (r.level === 'distance' ? Math.sign(B.y - A.y) || 1 : 1) || 0;
+    case 'distance:length': case 'distance:simplify': return (B.x - A.x) ** 2 + (B.y - A.y) ** 2;
+    case 'middle:midx': return (A.x + B.x) / 2;
+    case 'middle:midy': return (A.y + B.y) / 2;
+    case 'middle:mid': return { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+    case 'steps:goal': return r.quarter ? { x: A.x + (r.given.E.x - A.x) / 4, y: A.y + (r.given.E.y - A.y) / 4 } : { x: 2 * r.given.M.x - r.given.P.x, y: 2 * r.given.M.y - r.given.P.y };
+    case 'steep:gradient': return r.dx === 0 ? C.UNDEF : { n: r.dy, d: r.dx };
+    case 'find:direction': {
+      const known = r.unknown === 'y1' ? B : A, hid = r.unknown === 'y1' ? A : B;
+      return r.unknown === 'x2' ? (hid.x > known.x ? 'right' : 'left') : hid.y > known.y ? 'higher' : 'lower';
+    }
+    case 'find:step': return r.unknown === 'x2' ? B.x - A.x : r.unknown === 'y2' ? B.y - A.y : B.y - A.y;
+    case 'find:a': return r.unknown === 'x2' ? B.x : r.unknown === 'y2' ? B.y : A.y;
+    case 'triangle:corner': {
+      const T3 = [A, B, r.C], at = (P, Q, R) => (Q.x - P.x) * (R.x - P.x) + (Q.y - P.y) * (R.y - P.y) === 0;
+      return at(A, B, r.C) ? 'A' : at(B, A, r.C) ? 'B' : 'C';
+    }
+  }
+  throw new Error('no truth for ' + r.level + ':' + id);
+}
+const drawSeen = new Set();
+function checkDraws(r, w) {
+  for (const q of r.qs) {
+    const where = `draws ${w} ${q.id}`;
+    drawSeen.add(r.level + ':' + q.id);
+    if (r.level === 'triangle' && q.id === 'kind') {
+      // the kind comes from the dot product and the sides, here, and its tag says so in words
+      const word = kindWord([r.A, r.B, r.C]);
+      ok(q.draw && q.draw.kind === 'tag' && q.draw.text === word, where, `truth tag "${q.draw && q.draw.text}", should be "${word}"`);
+      for (const o of q.opts) {
+        ok(!!o.draw, where, `option "${o.text}" has no drawing`);
+        if (!o.draw) continue;
+        ok(o.draw.text === kindWord.names[o.val], where, `option ${o.val} says "${o.draw.text}"`);
+        ok(o.ok === (o.draw.text === word), where, `option ${o.val}: right=${!!o.ok} but its tag "${o.draw.text}" vs truth "${word}"`);
+        ok(o.ok || !G.sameDraw(o.draw, q.draw), where, `wrong option ${o.val} is drawn like the truth`);
+      }
+      continue;
+    }
+    const tv = drawTruth(r, q.id);
+    const want = expectedDraw(r, q.id, tv);
+    ok(G.sameDraw(q.draw, want), where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(want)}`);
+    for (const o of q.opts || []) {
+      ok(!!o.draw, where, `option "${strip(o.text)}" has no drawing`);
+      if (!o.draw) continue;
+      ok(G.sameDraw(o.draw, expectedDraw(r, q.id, o.val)), where, `option "${strip(o.text)}" is drawn as ${JSON.stringify(o.draw)}, expected ${JSON.stringify(expectedDraw(r, q.id, o.val))}`);
+      if (o.ok) ok(G.sameDraw(o.draw, q.draw), where, `the right option is not drawn as the truth`);
+      else ok(!G.sameDraw(o.draw, q.draw), where, `wrong option "${strip(o.text)}" (${o.trap}) is drawn exactly like the truth`);
+    }
+    for (const t of q.typed || []) {
+      ok(!!t.draw, where, `typed trap ${t.trap} has no drawing`);
+      if (!t.draw) continue;
+      ok(G.sameDraw(t.draw, expectedDraw(r, q.id, t.val)), where, `typed trap ${t.trap} is drawn in the wrong place`);
+      ok(!G.sameDraw(t.draw, q.draw), where, `typed trap ${t.trap} is drawn exactly like the truth`);
+    }
+    if (q.drawOf && r.level === 'find' && q.id === 'a') for (const v of [-6, -2.5, 0, 1, 4, 5.5]) ok(G.sameDraw(q.drawOf(v), expectedDraw(r, q.id, v)), where, `a typed ${v} is not drawn where ${v} is`);
+  }
+}
+for (const [level, make] of Object.entries(C.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) checkDraws(make(stage), `${level} stage ${stage}`);
+for (const need of ['distance:xstep', 'distance:ystep', 'distance:length', 'distance:simplify', 'middle:midx', 'middle:midy', 'middle:mid', 'steps:goal', 'steep:xstep',
+  'steep:ystep', 'steep:gradient', 'find:direction', 'find:step', 'find:a', 'triangle:kind', 'triangle:corner']) ok(drawSeen.has(need), 'draws', `no drawing was checked for ${need}`);
 
 /* ---------------- Point Lab: the Stuck? ladders ----------------
    Every question of every round at every stage carries three rungs (look, think, do): words, at most 25 of them,

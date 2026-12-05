@@ -465,6 +465,8 @@ const Coord = (() => {
     iso: 'Isosceles (no right angle)',
     scalene: 'Scalene: no equal sides, no right angle',
   };
+  /** The kinds in a few words, for a tag on the picture. */
+  const KIND_SHORT = { 'right-iso': 'right-angled isosceles', right: 'right-angled', iso: 'isosceles', scalene: 'scalene' };
   const kindOf = (t) => (t.right ? (t.isosceles ? 'right-iso' : 'right') : t.isosceles ? 'iso' : 'scalene');
 
   function triangleRound(stage = 1) {
@@ -661,7 +663,80 @@ const Coord = (() => {
     }
   }
 
-  const ROUNDS = { distance: distanceRound, middle: middleRound, steps: stepsRound, steep: steepRound, find: findRound, triangle: triangleRound };
+  /* ================= drawings of an answer =================
+     Every option, and every typed trap, carries `draw`: what that answer would look like on the grid, as plain data
+     (the spec Grid.mark draws; see shared/README.md). The question carries `draw` too: the right answer's picture, and
+     `drawOf(val)` builds the picture of any value she might type. They are built here, from the round's points, so
+     tools/check-coord.mjs can compare them with its own maths. Numbers are plain floats on the grid, not fractions. */
+
+  const g2 = (v) => (v && typeof v === 'object' && 'n' in v ? v.n / v.d : v);
+  const gp = (p) => ({ x: g2(p.x), y: g2(p.y) });
+  const sgn = (v) => (v < 0 ? -1 : 1);
+  const Dr = {
+    point: (p) => ({ kind: 'point', at: gp(p) }),
+    segment: (P, Q2) => ({ kind: 'segment', from: gp(P), to: gp(Q2) }),
+    /** the whole line through P that goes dx across for every dy up (dx 0: straight up) */
+    line: (P, dx, dy) => ({ kind: 'line', through: gp(P), dx, dy }),
+    /** the line through P with gradient g (a fraction, or UNDEF) */
+    slope: (P, g) => (isUndef(g) ? Dr.line(P, 0, 1) : Dr.line(P, g.d, g.n)),
+    angle: (at, a, b) => ({ kind: 'angle', at: gp(at), to: [gp(a), gp(b)] }),
+    tag: (at, text) => ({ kind: 'tag', at: gp(at), text }),
+  };
+
+  /** Give every option (and typed trap) of the question `q` its picture: f(value) → spec. */
+  function drawn(q, f) {
+    for (const o of q.opts || []) o.draw = f(o.val);
+    for (const t of q.typed || []) t.draw = f(t.val);
+    q.drawOf = f;
+    q.draw = f(q.truth);
+  }
+
+  function withDraws(r) {
+    const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    const corner = (A, B) => ({ x: B.x, y: A.y });
+    if (r.level === 'distance') {
+      const { A, B, dx, dy } = r, c = corner(A, B), u = Math.hypot(dx, dy);
+      if (q.xstep) drawn(q.xstep, (v) => Dr.segment(A, { x: A.x + sgn(dx) * v, y: A.y }));
+      if (q.ystep) drawn(q.ystep, (v) => Dr.segment(c, { x: c.x, y: c.y + sgn(dy) * v }));
+      // a length is drawn from A along AB; its value is the length squared
+      const along = (v) => Dr.segment(A, { x: A.x + dx / u * Math.sqrt(v), y: A.y + dy / u * Math.sqrt(v) });
+      if (q.length) drawn(q.length, along);
+      if (q.simplify) drawn(q.simplify, along);
+    } else if (r.level === 'middle') {
+      if (q.midx) drawn(q.midx, (v) => Dr.line({ x: v, y: 0 }, 0, 1));
+      if (q.midy) drawn(q.midy, (v) => Dr.line({ x: 0, y: v }, 1, 0));
+      drawn(q.mid, (p) => Dr.point(p));
+    } else if (r.level === 'steps') {
+      drawn(q.goal, (p) => Dr.point(p));
+    } else if (r.level === 'steep') {
+      const { A, B } = r, c = corner(A, B);
+      if (q.xstep) drawn(q.xstep, (v) => Dr.segment(A, { x: A.x + g2(v), y: A.y }));
+      if (q.ystep) drawn(q.ystep, (v) => Dr.segment(c, { x: c.x, y: c.y + g2(v) }));
+      drawn(q.gradient, (g) => Dr.slope(A, g));
+    } else if (r.level === 'find') {
+      const { A, B, unknown } = r, known = unknown === 'y1' ? B : A, hidden = unknown === 'y1' ? A : B;
+      const c = unknown === 'y2' ? corner(A, B) : { x: A.x, y: B.y };
+      if (q.direction) drawn(q.direction, (d) => Dr.segment(known, { x: known.x + (d === 'right' ? 2 : d === 'left' ? -2 : 0), y: known.y + (d === 'higher' ? 2 : d === 'lower' ? -2 : 0) }));
+      if (q.step) drawn(q.step, (v) => {
+        v = g2(v);
+        if (unknown === 'x2') return Dr.segment(c, { x: c.x + v, y: c.y });
+        if (unknown === 'y2') return Dr.segment(c, { x: c.x, y: c.y + v });
+        return Dr.segment({ x: c.x, y: c.y - v }, c);
+      });
+      drawn(q.a, (k) => Dr.point(unknown === 'x2' ? { x: g2(k), y: hidden.y } : { x: hidden.x, y: g2(k) }));
+    } else if (r.level === 'triangle') {
+      const { A, B, C: Cc } = r, V = { A, B, C: Cc }, G = { x: (A.x + B.x + Cc.x) / 3, y: (A.y + B.y + Cc.y) / 3 };
+      drawn(q.kind, (k) => Dr.tag(G, KIND_SHORT[k]));
+      if (q.corner) drawn(q.corner, (k) => Dr.angle(V[k], ...['A', 'B', 'C'].filter((x) => x !== k).map((x) => V[x])));
+    }
+    return r;
+  }
+
+  const wrapRound = (fn) => (...a) => withDraws(fn(...a));
+  const ROUNDS = {
+    distance: wrapRound(distanceRound), middle: wrapRound(middleRound), steps: wrapRound(stepsRound),
+    steep: wrapRound(steepRound), find: wrapRound(findRound), triangle: wrapRound(triangleRound),
+  };
 
   return {
     sqfree, square, surdText, rootText, dist2, distance, midpoint, gradient, sameGradient, perpendicular,
