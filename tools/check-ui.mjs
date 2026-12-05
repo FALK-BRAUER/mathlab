@@ -141,16 +141,32 @@ function playLevel(levelIndex, rounds, keepLast) {
     const levels = [...document.querySelectorAll('.levels button')];
     if (levels[levelIndex]) levels[levelIndex].click();
     await sleep(60);
-    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0 };
+    const out = { finished: 0, actions: 0, small: [], wide: [], stuck: 0, early: 0, short: 0, ladder: [] };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
       // before any answer, "Next" must not be on screen — or she can skip the question
       const nx = document.querySelector('[data-next]');
       if (nx && nx.hidden && nx.getBoundingClientRect().height > 0) out.early++;
+      // the in-card Stuck? ladder: every tap adds one rung with words in it, then it stops
+      const stuckBtn = document.querySelector('[data-ladder]:not([hidden]) [data-stuck]');
+      if (stuckBtn && r === 0) {
+        for (let k = 1; k <= 4 && !stuckBtn.disabled; k++) {
+          stuckBtn.click();
+          const rungs = [...document.querySelectorAll('[data-rungs] .rung')];
+          if (rungs.length !== k) { out.ladder.push('tap ' + k + ' gave ' + rungs.length + ' rungs'); break; }
+          if ((rungs[k - 1].textContent || '').trim().length < 4) { out.ladder.push('rung ' + k + ' empty'); break; }
+        }
+        if (!stuckBtn.disabled) out.ladder.push('no last rung');
+        const of = Number(document.querySelector('[data-ladder]').dataset.of);
+        const shown = document.querySelectorAll('[data-rungs] .rung').length;
+        if (of && shown !== of) out.ladder.push(shown + ' of ' + of + ' rungs shown');
+      }
       for (let a = 0; a < 320 && !finished; a++) {
         const next = document.querySelector('[data-next]');
         if (next && !next.hidden) {
           finished = true;
+          // once answered, the ladder goes: help is for the question, not the feedback
+          if (document.querySelector('[data-ladder]:not([hidden])')) out.ladder.push('ladder still shown after the answer');
           // layout checks on the finished state, where the most is on screen
           if (document.documentElement.scrollWidth > window.innerWidth + 1) out.wide.push(document.documentElement.scrollWidth);
           // a drawn undo chain ends complete: as many undo steps as build steps (Make it the subject)
@@ -231,14 +247,16 @@ for (const f of files) {
     }
     const errs = errors.slice(before);
     const small = [...new Set(res.small)];
-    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short;
+    const ladder = [...new Set(res.ladder)];
+    const bad = errs.length || res.wide.length || small.length || res.stuck || res.early || res.short || ladder.length;
     if (bad) failed = true;
     console.log(`${bad ? '✗' : '✓'} ${f.padEnd(22)} ${name.padEnd(20)} ${res.finished}/${ROUNDS} rounds, ${res.actions} taps` +
       (res.stuck ? `  STUCK ${res.stuck}` : '') +
       (res.early ? `  NEXT-BEFORE-ANSWER ${res.early}` : '') +
       (res.short ? `  UNDO-ROW-SHORT ${res.short}` : '') +
       (res.wide.length ? `  WIDE ${Math.max(...res.wide)}px` : '') +
-      (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : ''));
+      (small.length ? `  SMALL ${small.slice(0, 4).join(' | ')}` : '') +
+      (ladder.length ? `  LADDER ${ladder.slice(0, 3).join(' | ')}` : ''));
     for (const e of [...new Set(errs)].slice(0, 5)) console.log('     ' + String(e).split('\n').slice(0, 3).join(' / '));
   }
 }
