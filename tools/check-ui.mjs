@@ -1,7 +1,7 @@
 /**
  * Play every app in a real (headless) Chrome at iPhone size and look for breakage.
  *
- *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR] [--seed N]
+ *   node tools/check-ui.mjs [rounds-per-level] [app ...] [--shots DIR] [--seed N] [--query '?stage=2']
  *
  * The node checkers prove the maths. They cannot see a button that is off-screen, a page
  * that scrolls sideways on a phone, or a click handler that throws. This drives the pages
@@ -34,6 +34,9 @@ const darkAt = args.indexOf('--dark');
 const dark = darkAt >= 0 && args.splice(darkAt, 1);
 const seedAt = args.indexOf('--seed');
 const SEED = seedAt >= 0 ? Number(args.splice(seedAt, 2)[1]) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
+// --query '?stage=3' is added to every page URL (Point Lab pins a stage with it)
+const queryAt = args.indexOf('--query');
+const query = queryAt >= 0 ? args.splice(queryAt, 2)[1] : '';
 const baseAt = args.indexOf('--base');
 const base = baseAt >= 0 ? args.splice(baseAt, 2)[1].replace(/\/?$/, '/') : null;
 const ROUNDS = Number(args.find((a) => /^\d+$/.test(a)) || 6);
@@ -199,7 +202,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 let failed = false;
 for (const f of files) {
   const beforeLoad = errors.length;
-  await load(base ? base + 'apps/' + f + '?nocache=' + Date.now() : pathToFileURL(join(appsDir, f)).href);
+  await load(base ? base + 'apps/' + f + '?nocache=' + Date.now() + query.replace(/^\?/, '&') : pathToFileURL(join(appsDir, f)).href + query);
   // an error while the page loads belongs to no level, so it is reported on its own line
   if (errors.length > beforeLoad) {
     failed = true;

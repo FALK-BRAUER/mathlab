@@ -25,6 +25,10 @@ const problems = read('shared', 'problems.js');
 const linear = read('shared', 'linear.js');
 const grid = read('shared', 'grid.js');
 const stories = read('shared', 'stories.js');
+const coord = read('shared', 'coord.js');
+const chaptersSrc = read('shared', 'chapters.js');
+// the same file the pages load: one list of chapters, read here to order and group the hub
+const Chapters = new Function(chaptersSrc + '\nreturn Chapters;')();
 
 /** Read an app's identity straight out of its registration, so nothing is typed twice. */
 function identity(file) {
@@ -46,17 +50,14 @@ function registration(file) {
   return block.slice(0, block.indexOf('</script>')).trim();
 }
 
-// Teaching order, not alphabetical. The daily mix first: it is the thing to open every day.
-// Then the current chapter (lines and pairs of equations), then the earlier algebra chapter.
-const ORDER = ['daily-mix.html',
-               'line-lab.html', 'crossing.html', 'two-equations.html', 'story-solver.html',
-               'step-builder.html', 'like-terms.html', 'substitution.html',
-               'hcf-detective.html', 'chocolate-box.html'];
-const rank = (f) => (ORDER.indexOf(f) === -1 ? ORDER.length : ORDER.indexOf(f));
-
-const appFiles = readdirSync(join(root, 'apps'))
-  .filter((f) => f.endsWith('.html'))
-  .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+// Teaching order, from shared/chapters.js: the daily mix first (the thing to open every day),
+// then the current chapter, then the older ones. An app in no chapter is refused, so a new
+// game cannot slip into the folder without reaching the hub and the Daily Mix.
+const ORDER = [...new Set([...Chapters.top, ...Chapters.ordered().flatMap((c) => c.apps)])].map((k) => k + '.html');
+const onDisk = readdirSync(join(root, 'apps')).filter((f) => f.endsWith('.html'));
+for (const f of onDisk) if (!ORDER.includes(f)) throw new Error(`apps/${f} is in no chapter: add it to shared/chapters.js`);
+for (const f of ORDER) if (!onDisk.includes(f)) throw new Error(`shared/chapters.js lists ${f}, but apps/${f} does not exist`);
+const appFiles = ORDER;
 const registrations = appFiles.map(registration).join('\n\n');
 
 const page = `<title>mathlab</title>
@@ -120,6 +121,10 @@ ${engine}
 </script>
 
 <script>
+${chaptersSrc}
+</script>
+
+<script>
 ${algebra}
 </script>
 
@@ -140,6 +145,10 @@ ${stories}
 </script>
 
 <script>
+${coord}
+</script>
+
+<script>
 ${registrations}
 </script>
 
@@ -151,8 +160,21 @@ ${registrations}
   const started = new Set();
 
   const apps = MathLab.listApps();
+  const byKey = new Map(apps.map((a) => [a.key, a]));
 
-  for (const a of apps) {
+  // the apps for every chapter at once (Daily Mix) on top, then one heading per chapter
+  const groups = [{ title: '', keys: Chapters.top }, ...Chapters.ordered().map((c) => ({ title: c.title, keys: c.apps }))];
+  for (const g of groups) {
+    if (g.title) {
+      const h = document.createElement('li');
+      h.className = 'hub-chapter';
+      h.innerHTML = '<h2>' + g.title + '</h2>';
+      grid.appendChild(h);
+    }
+    for (const key of g.keys) tile(byKey.get(key));
+  }
+
+  function tile(a) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
@@ -232,6 +254,16 @@ writeFileSync(join(root, 'dist', 'index.html'), standalone);
  * advertising games that had been built and tiles for games that never would be.
  */
 const apps = appFiles.map(identity);
+const byFile = new Map(apps.map((a) => [a.file, a]));
+const tileHTML = (a) => `    <a class="tile" href="apps/${a.file}">
+      <span class="emoji">${a.emoji}</span>
+      <h2>${a.title}</h2>
+      <p>${a.blurb}</p>
+    </a>`;
+const hubGroups = [
+  Chapters.top.map((k) => tileHTML(byFile.get(k + '.html'))).join('\n'),
+  ...Chapters.ordered().map((c) => `    <h2 class="hub-chapter">${c.title}</h2>\n` + c.apps.map((k) => tileHTML(byFile.get(k + '.html'))).join('\n')),
+].join('\n');
 
 const rootHub = `<!doctype html>
 <html lang="en">
@@ -250,11 +282,7 @@ const rootHub = `<!doctype html>
   </div>
 
   <div class="grid">
-${apps.map((a) => `    <a class="tile" href="apps/${a.file}">
-      <span class="emoji">${a.emoji}</span>
-      <h2>${a.title}</h2>
-      <p>${a.blurb}</p>
-    </a>`).join('\n')}
+${hubGroups}
   </div>
 </main>
 </body>
