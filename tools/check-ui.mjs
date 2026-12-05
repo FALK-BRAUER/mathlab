@@ -284,7 +284,8 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
           }
           // answered: if the picture still follows her down the page it must not sit over her answer, an option or the feedback
           // (read where the page rests now, no scrolling first: this is what she sees when the round ends)
-          const still = sawCovered ? document.querySelector('.pic-sticky:not(.g-covered)') : null;   // stage 1 and 2 keep the picture sticky to the end, and are scrolled-in checked above
+          // every stage: a picture that is still pinned (computed position sticky) once the round is over counts
+          const still = [...document.querySelectorAll('.pic-sticky:not(.g-covered)')].find((p) => getComputedStyle(p).position === 'sticky') || null;
           if (still) {
             const sr = still.getBoundingClientRect();
             for (const el of stageEl().querySelectorAll('input, .option, .why-line, [data-feedback]')) {

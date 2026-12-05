@@ -871,6 +871,9 @@ button.option:disabled { opacity: 1; }
 .pic-sticky .grid-svg { width: auto; margin: 0 auto; height: min(calc(45vh - 2.9rem), 440px, calc(100vw - 32px)); }
 .pic-sticky .grid-readout { margin-bottom: 2px; }
 html:has(.pic-sticky:not(.g-covered)) { scroll-padding-top: calc(45vh + 8px); }
+/* the round is over (the Next button is out): the picture stops following her, so it never sits over her answer or the feedback */
+html:has([data-next]:not([hidden])) .pic-sticky { position: static; box-shadow: none; }
+html:has([data-next]:not([hidden])) { scroll-padding-top: 0; }
 .g-arrow { animation: draw-in .45s ease-out; }
 @keyframes draw-in { from { opacity: 0; } }
 /* only the step arrows draw in: the given line is there from the start */
