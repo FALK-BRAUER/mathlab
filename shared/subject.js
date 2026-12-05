@@ -674,8 +674,29 @@ const Subject = (() => {
     return { ok: true, say: 'Tested on ' + cases.length + ' cases: it gives ' + r.subj + ' back every time.' };
   }
 
+  /**
+   * The line above the formula. Stage 1 teaches the method, stage 2 only says where the trouble is,
+   * stage 3 says nothing: choosing the method is the test.
+   */
+  const PROMPTS = {
+    1: [
+      'Make x the subject of the formula: get x on its own. Undo the last step done to x first.',
+      'Make x the subject of the formula. Get the square on its own first, then square root.',
+      'Make x the subject of the formula. x is on the bottom: multiply both sides by the bottom first.',
+      'Make x the subject of the formula. x is in two places: get both x terms on one side, then factor x out.',
+    ],
+    2: [
+      'Make x the subject of the formula. Which step was done to x last?',
+      'Make x the subject of the formula. There is a square in it.',
+      'Make x the subject of the formula. x is on the bottom.',
+      'Make x the subject of the formula. x is in two places.',
+    ],
+    3: ['Make x the subject of the formula.', 'Make x the subject of the formula.', 'Make x the subject of the formula.', 'Make x the subject of the formula.'],
+  };
+  const prompt = (level, stage) => PROMPTS[stage][level - 1];
+
   return {
-    round, chainRound, linesRound, mistakeRound, judge, parse, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY,
+    prompt, round, chainRound, linesRound, mistakeRound, judge, parse, FAMILIES, LEVEL_FAMILIES, MISTAKE_WHY,
     undo, apply, opLabel,
   };
 })();
