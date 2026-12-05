@@ -11,6 +11,7 @@
  */
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -317,9 +318,22 @@ console.log(`apps bundled: ${appFiles.join(', ')}`);
 const hash = (f) => createHash('sha1').update(read('shared', f)).digest('hex').slice(0, 8);
 const stamp = (html) => html.replace(/((?:\.\.\/)?shared\/([\w-]+\.(?:css|js)))(?:\?v=\w+)?/g,
   (m, ref, file) => ref + '?v=' + hash(file));
+let restamped = false;
 for (const f of [...appFiles.map((a) => join('apps', a)), 'index.html']) {
   const before = read(f);
   const after = stamp(before);
-  if (after !== before) writeFileSync(join(root, f), after);
+  if (after === before) continue;
+  writeFileSync(join(root, f), after);
+  if (f !== 'index.html') restamped = true;          // index.html is written unstamped above, every run
 }
 console.log('cache-busting stamps refreshed in apps/*.html and index.html');
+
+// Stamping changed an app, but shared/all-apps.js and dist/ were built from it before the
+// stamp (and all-apps.js's own hash is stamped into the Daily Mix). Run again until nothing
+// moves, so one run always leaves a fresh bundle — the gate checks exactly that.
+const pass = Number(process.env.BUNDLE_PASS || 1);
+if (restamped) {
+  if (pass >= 4) throw new Error('bundle: stamps still changing after 4 passes');
+  execFileSync(process.execPath, [fileURLToPath(import.meta.url)],
+    { env: { ...process.env, BUNDLE_PASS: String(pass + 1) }, stdio: ['ignore', 'ignore', 'inherit'] });
+}
