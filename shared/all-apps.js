@@ -1245,7 +1245,7 @@ MathLab.app('line-writer', {
   /* ---------- ② General form ↔ y = mx + c ---------- */
 
   function form(stg) {
-    const r = W.ROUNDS.form(stg), q = r.qs[0];
+    const r = W.ROUNDS.form(stg), q = r.qs[r.qs.length - 1], g = r.qs.length > 1 ? r.qs[0] : null;
     return {
       prompt: (r.dir === 'toGeneral'
         ? 'Write it in general form. (General form: ax + by = d, whole numbers, a positive.)'
@@ -1259,7 +1259,7 @@ MathLab.app('line-writer', {
         picture(stage, stg, given);
         // stages 1 and 2: the steps appear after her answer, every term changed at once
         const work = () => { if (stg < 3) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line'); };
-        chain(stage, [{ q, after: work }], finish(submit, r, given));
+        chain(stage, [{ q: g }, { q, after: work }], finish(submit, r, given));
       },
     };
   }

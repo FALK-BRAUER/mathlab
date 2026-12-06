@@ -153,6 +153,7 @@ function writerTruth(r, q) {
     }
     case 'form': {
       const l = fromText(r.text);
+      if (q.id === 'grad') return -l.a / l.b;
       return q.id === 'toGeneral' ? wholeForm(l) : { shape: 'mc', m: -l.a / l.b, c: l.d / l.b };
     }
     case 'intercepts': {
@@ -568,7 +569,7 @@ for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap
 
 const EXPECTED_WRITER = ['first-number', 'c-is-m', 'bracket-not-expanded', 'zero-c-as-1', 'not-divided', 'gradient-sign', 'c-sign',
   'm-slides', 'c-turns', 'fraction-one-term', 'x-negative', 'rearrange-sign', 'b-over-a',
-  'coords-swapped', 'intercepts-swapped', 'intercept-sign', 'swapped-xy', 'c-is-y', 'm-c-swapped',
+  'gradient-is-a', 'c-is-d', 'coords-swapped', 'intercepts-swapped', 'intercept-sign', 'swapped-xy', 'c-is-y', 'm-c-swapped',
   'run-over-rise', 'subtraction-order', 'not-on-line', 'x-intercept-read', 'misread',
   'half-difference', 'not-halved', 'kept-L-numbers', 'not-through-midpoint', 'same-line',
   'flat-or-up', 'same-gradient', 'sign-only', 'flip-only', 'parallel-sign', 'parallel-flipped', 'parallel-is-perpendicular',
@@ -1227,6 +1228,7 @@ const wSame = (u, v) => (v && v.kind === 'slope' ? !!u && u.kind === 'line' && u
 const wSameEq = (e1, e2) => wSame(wEq(e1), wEq(e2));
 
 /** What reading `v` of question `q` of round `r` should look like. null: nothing (a typed non-line). `extra` carries the truth of other questions. */
+let wFormOn = null;
 function wExpected(r, q, v, where) {
   const T = (id) => writerTruth(r, { ...q, id });
   switch (r.level + ':' + q.id) {
@@ -1234,6 +1236,7 @@ function wExpected(r, q, v, where) {
     case 'read:c': return wLine({ x: 0, y: v }, T('m'));
     case 'read:change': return v === 'slides' ? wLine({ x: 0, y: T('c') + 2 }, T('m')) : 'turns';
     case 'form:toGeneral': case 'form:toMC': return wEq(v);
+    case 'form:grad': return wLine(wFormOn, v);              // hung on a dot of the given line
     case 'intercepts:xint': case 'intercepts:yint': return { kind: 'point', at: v };
     case 'point:c': return wLine({ x: 0, y: v }, f(r.m));
     case 'two:grad': case 'graph:grad': return wLine(r.A, v);
@@ -1287,6 +1290,10 @@ function checkWriterDraws(r, w) {
     wSeen.add(r.level + ':' + q.id);
     ok(!!q.draw && typeof q.drawOf === 'function', where, 'the question has no draw / drawOf');
     if (!q.draw) continue;
+    if (r.level === 'form' && q.id === 'grad') {
+      wFormOn = q.draw.through; const l = fromText(r.text);
+      ok(close(l.a * wFormOn.x + l.b * wFormOn.y, l.d), where, `the gradient is hung on ${JSON.stringify(wFormOn)}, which is not on ${r.text}`);
+    }
     const truthR = wTruthReading(r, q);
     let wantTruth = wEarly(r, q) ? wExpectedEarly(r, q, truthR) : wExpected(r, q, truthR, where);
     // the changed line: slides keeps the gradient and moves c up by 2; turns keeps c and changes the gradient. Judged on the line itself.
@@ -1403,13 +1410,43 @@ function checkWriterLeaks(r, w) {
   });
 }
 for (const [level, make] of Object.entries(W.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) { const r = make(stage); checkWriterDraws(r, `${level} stage ${stage}`); checkWriterLeaks(r, `${level} stage ${stage}`); }
-for (const need of ['read:m', 'read:c', 'read:change', 'form:toGeneral', 'form:toMC', 'intercepts:xint', 'intercepts:yint', 'point:c', 'point:line', 'two:grad', 'two:c', 'two:line',
+for (const need of ['read:m', 'read:c', 'read:change', 'form:grad', 'form:toGeneral', 'form:toMC', 'intercepts:xint', 'intercepts:yint', 'point:c', 'point:line', 'two:grad', 'two:c', 'two:line',
   'graph:on', 'graph:grad', 'graph:c', 'graph:line', 'through:mid', 'through:gradL', 'through:want', 'through:c', 'through:line', 'story:start', 'story:rate', 'story:line']) ok(wSeen.has(need), 'writer draws', `no drawing was checked for ${need}`);
 for (const need of ['read:c', 'two:c', 'graph:c', 'through:c', 'story:rate']) ok(wLeakChecked.has(need), 'writer leak', `no earlier drawing was checked against ${need}`);
 // the given line of a form round is the line in its text
 for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
   const r = W.ROUNDS.form(stage), l = fromText(r.text);
   ok(wSame(r.given, wEq(l)), 'writer draws form', `the given line is not the line of "${r.text}"`);
+}
+
+// "for ax + by = c the gradient is a": in every general-form round the a-trap is offered, is not the truth, and the truth is −a/b of the printed text
+{
+  let seen = 0;
+  for (let i = 0; i < N * 3; i++) for (const stage of [1, 2, 3]) {
+    const r = W.ROUNDS.form(stage);
+    if (r.dir !== 'toMC') continue;
+    seen++;
+    const { a, b } = fromText(r.text), g = r.qs.find((q) => q.id === 'grad'), w = 'writer form gradient';
+    ok(!!g && g === r.qs[0], w, `no gradient question first in ${r.text}`);
+    if (!g) continue;
+    const readings = g.opts.map((o) => ({ o, v: wReadNum(o.text) }));
+    const t = readings.filter((x) => close(x.v, -a / b));
+    ok(t.length === 1 && t[0].o.ok, w, `${r.text}: the right option is not exactly the one worth ${-a / b}`);
+    const aTrap = readings.find((x) => x.o.trap === 'gradient-is-a');
+    ok(!!aTrap && close(aTrap.v, a) && !aTrap.o.ok && !close(aTrap.v, -a / b), w, `${r.text}: the a-trap (${a}) is missing, is marked right, or equals the truth`);
+    if (aTrap) ok(/not alone yet/.test(plainText(aTrap.o.why)) && plainText(aTrap.o.why).includes('The gradient is ' + asFrac(-a / b).replace('-', '-')), w, 'a-trap feedback: ' + plainText(aTrap.o.why));
+    ok(plainText(g.rungs[1].say) === 'Get y alone first. Then the number in front of x is the gradient.', w, 'rung 2: ' + plainText(g.rungs[1].say));
+  }
+  ok(seen > 20, 'writer form gradient', `only ${seen} general-form rounds were played`);
+  let yseen = 0;
+  for (let i = 0; i < N * 3; i++) {
+    const r = W.ROUNDS.intercepts(1), { b, d } = fromText(r.text), y = r.qs.find((q) => q.id === 'yint');
+    const cTrap = y.opts.find((o) => o.trap === 'c-is-d');
+    if (b === 1) continue;
+    yseen++;
+    ok(!!cTrap && !cTrap.ok && close(wReadPoint(cTrap.text).y, d) && close(wReadPoint(cTrap.text).x, 0) && !close(d / b, d), 'writer c-is-d', `${r.text}: the c trap (0, ${d}) is missing or wrong`);
+  }
+  ok(yseen > 20, 'writer c-is-d', 'too few rounds played');
 }
 
 /* ---------------- Point Lab: the Stuck? ladders ----------------
