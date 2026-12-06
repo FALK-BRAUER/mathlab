@@ -404,6 +404,7 @@ const Turn = (() => {
     ];
     drawQ(need, (v) => Dr.slope(unknown === 'y1' ? B : A, v));        // the gradient AB needs, as a line through the point she knows
     const byId = Object.fromEntries(r.qs.map((x) => [x.id, x]));
+    byId.letter.rungs = byId.letter.rungs.map((g) => rung(g.say, g.look === 'question' ? SEL.question : undefined));   // Point Lab's words, in Turn's shape
     if (byId.direction) {
       const lineWord = dy > 0 ? 'up' : 'down';
       byId.direction.rungs = [
@@ -426,9 +427,9 @@ const Turn = (() => {
       rung('Look at the question. Which point has k in it, and which coordinate of the other point do you know?', SEL.question),
       rung(stage === 1 ? 'The ' + (unknown === 'x2' ? 'x' : 'y') + '-step is ' + n(unknown === 'x2' ? dx : dy) + '. ' + (unknown === 'y1' ? 'Go from B back to A, so take the step away from ' : 'Add the step to ') + n(known) + '. What do you get?'
         : 'Find the step first: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(known) + '.'),
-      rung('Put it together. ' + r.say),
+      rung('k is ' + (unknown === 'x2' ? 'how far across B is' : 'how high ' + (unknown === 'y1' ? 'A' : 'B') + ' is') + '. ' + r.say),
     ];
-    return { ...r, level: 'findk', want, g, statement, qs: [need, ...r.qs],
+    return { ...r, level: 'findk', want, g, statement, qs: [need, ...r.qs],   // need first, then Point Lab's letter question: k is a number of the hidden point
       say: 'Gradient of AB = ' + gText(m) + '. ' + r.say };
   }
 

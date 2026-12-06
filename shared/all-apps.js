@@ -4,7 +4,7 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=1d6fa278 (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=e535b0e7 (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -13,7 +13,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=1d6fa278.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=e535b0e7.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -208,6 +208,20 @@ MathLab.app('point-lab', {
     });
   }
 
+  /** The hidden point once it is found. Its name goes to the left when the point is one column left of the y-axis:
+      on the right it would sit among the tick numbers and the grid would push it away from its dot. */
+  const hotDot = (g, p, name) => {
+    const d = g.point(p.x, p.y, { cls: 'hot', label: name });
+    const t = d.querySelector('text.g-label'), c = d.querySelector('circle');
+    if (t && p.x === -1) {
+      t.setAttribute('x', Number(c.getAttribute('cx')) - 13);
+      t.setAttribute('text-anchor', 'end');
+      delete t.dataset.ox; delete t.dataset.oy;
+      g.settle();
+    }
+    return d;
+  };
+
   /** A whole-line helper for "B is somewhere on this line". */
   const guide = (grid, vertical, at) => {
     const g = Grid.arrow(grid, vertical ? { x: at, y: -6 } : { x: -6, y: at }, vertical ? { x: at, y: 6 } : { x: 6, y: at }, { cls: 'ghost', head: false });
@@ -385,7 +399,8 @@ MathLab.app('point-lab', {
           if (stg !== 1) return;
           if (unknown === 'y2') Grid.arrow(grid, A, corner, { cls: 'xstep', text: 'x-step ' + n(r.dx), side: r.dy > 0 ? -1 : 1 });
           else if (unknown === 'x2') Grid.arrow(grid, A, corner, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
-          else Grid.arrow(grid, corner, B, { cls: 'xstep', text: 'x-step ' + n(r.dx), side: r.dy > 0 ? 1 : -1 });
+          // A is the unknown: the steps start at B, the point she knows, and go back to A's height
+          else Grid.arrow(grid, B, corner, { cls: 'xstep', text: Math.abs(r.dx) + (r.dx > 0 ? ' left' : ' right'), side: r.dy > 0 ? -1 : 1 });
         };
         let unknownDrawn = false;
         const drawUnknown = () => {
@@ -393,12 +408,19 @@ MathLab.app('point-lab', {
           unknownDrawn = true;
           if (unknown === 'y2') Grid.arrow(grid, corner, B, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
           else if (unknown === 'x2') Grid.arrow(grid, corner, B, { cls: 'xstep', text: 'x-step ' + n(r.dx) });
-          else Grid.arrow(grid, A, corner, { cls: 'ystep', text: 'y-step ' + n(r.dy) });
-          grid.point(hidden.x, hidden.y, { cls: 'hot', label: unknown === 'y1' ? 'A' : 'B' });
+          else Grid.arrow(grid, corner, A, { cls: 'ystep', text: Math.abs(r.dy) + (r.dy > 0 ? ' down' : ' up') });
+        };
+        // the dot and the name of the hidden point are the answer: they appear once k is answered, not before
+        let hiddenDrawn = false;
+        const showHidden = () => {
+          if (stg !== 1 || hiddenDrawn) return;
+          hiddenDrawn = true;
+          hotDot(grid, hidden, unknown === 'y1' ? 'A' : 'B');
         };
         const typeA = (m0) => {
           on(q.a);
           Grid.clearMarks(grid);
+          div(stage, '<b>' + q.a.ask + '</b>');
           const entry = { q: q.a, yours: null, tried: [] };
           ledger.push(entry);
           let misses = 0;
@@ -407,13 +429,13 @@ MathLab.app('point-lab', {
             onSubmit({ a }) {
               const v = L.parseNumber(a);
               if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['a'] };
-              if (L.eq(v, q.a.truth)) { showRight(entry); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
+              if (L.eq(v, q.a.truth)) { drawUnknown(); showHidden(); showRight(entry); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
               if (t) MathLab.note('trap', { trap: t.trap });
               showYours(entry, t ? t.draw : q.a.drawOf(v));   // a trap, or any number she typed: its point, dashed
               if (misses >= 2) {
-                drawUnknown(); showRight(entry); reveal(stg, paint);
+                drawUnknown(); showHidden(); showRight(entry); reveal(stg, paint);
                 // the answer and the worked line appear once each, in the feedback card: "The answer is" and "How it works"
                 setTimeout(() => submit(false, undefined, t ? t.why : ''), 0);
                 return { ok: false, lock: true, why: 'Not quite. The answer is below.', wrong: ['a'] };
@@ -422,9 +444,10 @@ MathLab.app('point-lab', {
             },
           });
         };
-        if (stg > 1) { typeA(0); return; }
+        if (stg > 1) { chain(stage, [{ q: q.letter }], typeA); return; }
         drawKnown();
         chain(stage, [
+          { q: q.letter },
           { q: q.direction },
           { q: q.step, after: drawUnknown },
         ], typeA);
@@ -860,6 +883,21 @@ MathLab.app('turn-it', {
 
   /* ---------- ⑤ Find k ---------- */
 
+  /** The hidden point once it is found. Its name goes to the left when the point is one column left of the y-axis:
+      on the right it would sit among the tick numbers and the grid would push it away from its dot. */
+  const hotDot = (g, p, name) => {
+    const d = g.point(p.x, p.y, { cls: 'hot', label: name });
+    const t = d.querySelector('text.g-label'), c = d.querySelector('circle');
+    if (t && p.x === -1) {
+      t.setAttribute('x', Number(c.getAttribute('cx')) - 13);
+      t.setAttribute('text-anchor', 'end');
+      delete t.dataset.ox; delete t.dataset.oy;
+      g.settle();
+    }
+    return d;
+  };
+
+
   function findK(stg) {
     fresh();
     const r = T.ROUNDS.findk(stg);
@@ -886,11 +924,12 @@ MathLab.app('turn-it', {
         const finish = () => {
           if (stg === 3) return;
           Grid.stepTriangle(grid, A, B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
-          grid.point(hidden.x, hidden.y, { cls: 'hot', label: name });
+          hotDot(grid, hidden, name);
         };
         const typeK = (m0) => {
           let misses = 0;
           help.on(q.a);
+          div(stage, '<b>' + q.a.ask + '</b>');
           if (!Grid.isCovered(grid)) Grid.clearMarks(grid);
           const entry = { q: q.a, tried: [] };
           ledger.push(entry);
@@ -913,8 +952,8 @@ MathLab.app('turn-it', {
             },
           });
         };
-        if (stg === 3) { typeK(0); return; }
-        const steps = stg === 1 ? [{ q: q.need }, { q: q.direction }, { q: q.step }] : [{ q: q.need }];
+        if (stg === 3) { chain(stage, [{ q: q.letter }], typeK, help); return; }
+        const steps = stg === 1 ? [{ q: q.need }, { q: q.letter }, { q: q.direction }, { q: q.step }] : [{ q: q.need }, { q: q.letter }];
         chain(stage, steps, typeK, help);
       },
     };

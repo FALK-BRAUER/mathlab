@@ -110,6 +110,12 @@ function truthOf(r, q) {
     case 'steep:xstep': return B.x - A.x;
     case 'steep:ystep': return B.y - A.y;
     case 'steep:gradient': return B.x === A.x ? 'undef' : (B.y - A.y) / (B.x - A.x);
+    case 'find:letter': case 'findk:letter': {
+      // read back from the statement the player sees: which place of which bracket holds the letter k
+      const m = /([AB])\(([^,()]+), ([^()]+)\)/g;
+      for (const [, , x, y] of r.statement.matchAll(m)) { if (y.trim() === 'k') return 'high'; if (x.trim() === 'k') return 'across'; }
+      throw new Error('no k in ' + r.statement);
+    }
     case 'find:step': return r.unknown === 'x2' ? B.x - A.x : B.y - A.y;
     case 'find:direction': return r.unknown === 'x2' ? (B.x > A.x ? 'right' : 'left')
       : r.unknown === 'y2' ? (B.y > A.y ? 'higher' : 'lower') : (A.y > B.y ? 'higher' : 'lower');
@@ -219,6 +225,7 @@ function turnTruth(r, q) {
     case 'equation:gradL': return r.form === 'general' ? -r.a / r.b : r.m;
     case 'equation:want': { const g = r.form === 'general' ? -r.a / r.b : r.m; return r.want === 'parallel' ? g : perpOf(g); }
     case 'findk:need': { const g = r.g.n / r.g.d; return r.want === 'parallel' ? g : perpOf(g); }
+    case 'findk:letter': return truthOf({ ...r, level: 'find' }, q);
     case 'findk:step': return truthOf({ ...r, level: 'find' }, q);
     case 'findk:direction': return truthOf({ ...r, level: 'find' }, q);
     case 'check:g1': return -r.a1 / r.b1;
@@ -361,6 +368,8 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
       for (const q of r.qs) {
         const w = `${where} ${q.id}`;
         if (q.kind === 'typed') {
+          const hid = /([AB])\([^()]*\bk\b[^()]*\)/.exec(r.statement);
+          ok(q.ask && /That is k\.$/.test(q.ask) && q.ask.includes(`${hid[1]}?`), w, 'the k = step does not say in words what k is: ' + q.ask);
           // the gradient AB must have: from the round's own m in Point Lab, from the statement in Turn It
           const m = level === 'findk' ? turnTruth(r, { id: 'need' }) : f(r.m);
           ok(close(gradientWith(r, f(q.truth)), m), w, `a = ${f(q.truth)} does not give gradient ${m}: ${r.statement}`);
@@ -369,6 +378,13 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
             ok(!close(gradientWith(r, f(t.val)), m), w, `typed trap ${t.trap} = ${f(t.val)} is right after all: ${r.statement}`);
           }
           continue;
+        }
+        if (q.id === 'letter') {
+          const at = r.qs.indexOf(q);
+          ok(at === (level === 'findk' ? 1 : 0), w, `the letter question is step ${at + 1}, not the first (after "need" in Turn It)`);
+          ok(q.opts.length === 3 && q.opts.some((o) => o.val === 'gradient'), w, 'letter question lacks the gradient option');
+          const hid = /([AB])\([^()]*\bk\b[^()]*\)/.exec(r.statement);
+          ok(hid && q.title.startsWith('In ' + hid[1] + '('), w, 'title names the wrong point: ' + q.title);
         }
         const truth = truthOf(r, q);
         const hits = q.opts.filter((o) => same(q.kind, o.val, truth));
@@ -549,7 +565,7 @@ const EXPECTED = ['across-up-swapped', 'added-coords', 'counted-dots', 'added-le
   'subtracted-squares', 'surd-square-out', 'surd-dropped-k', 'surd-swapped', 'half-difference', 'no-halve',
   'coordinates-swapped', 'midpoint-of-given', 'wrong-side', 'step-not-point', 'added-points', 'midpoint-not-quarter',
   'wrong-end', 'step-sign', 'vertical-zero', 'vertical-rise', 'flat-undefined', 'flat-run', 'run-over-rise',
-  'gradient-sign', 'undefined-guess', 'direction-guess', 'gradient-flipped', 'forgot-gradient',
+  'gradient-sign', 'undefined-guess', 'direction-guess', 'k-wrong-coordinate', 'k-is-gradient', 'gradient-flipped', 'forgot-gradient',
   'isosceles-means-right', 'triangle-kind', 'right-angle-on-longest',
   // what she can type in Find a: each must survive the filter that drops a "trap" equal to the answer
   'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
@@ -563,7 +579,7 @@ const EXPECTED_TURN = ['leans-one', 'leans-minus-one', 'flat-or-up', 'divided-gr
   'rearrange-sign', 'b-over-a', 'intercept-not-gradient', 'first-number',
   'product-sign', 'added-gradients', 'said-perpendicular', 'said-parallel', 'said-neither',
   // ⑤ Find k reuses Point Lab's find round
-  'direction-guess', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
+  'direction-guess', 'k-wrong-coordinate', 'k-is-gradient', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
 for (const t of EXPECTED_TURN) ok(turnTrapsSeen.has(t), 'turn traps', `trap "${t}" never offered`);
 for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap "${t}" offered but not on the list here`);
 
@@ -984,6 +1000,13 @@ function expectedDraw(r, id, val) {
       return r.unknown === 'x2' ? seg({ x: known.x, y: hid.y }, { x: val === 'right' ? 5.8 : -5.8, y: hid.y })
         : seg({ x: hid.x, y: known.y }, { x: hid.x, y: val === 'higher' ? 5.8 : -5.8 });
     }
+    case 'find:letter': {
+      // the row (across) or column (high) of the hidden point, if k is that coordinate of it, else of the known point
+      const known = r.unknown === 'y1' ? B : A, hid = r.unknown === 'y1' ? A : B;
+      if (val === 'gradient') return { kind: 'tag', at: { x: 0, y: -4.5 }, text: 'the gradient is ' + asFrac(f(r.m)).replace('-', '\u2212') + ', not k' };
+      return val === 'high' ? seg({ x: r.unknown === 'x2' ? known.x : hid.x, y: -5.8 }, { x: r.unknown === 'x2' ? known.x : hid.x, y: 5.8 })
+        : seg({ x: -5.8, y: r.unknown === 'x2' ? hid.y : known.y }, { x: 5.8, y: r.unknown === 'x2' ? hid.y : known.y });
+    }
     case 'find:step': {
       if (r.unknown === 'x2') return seg({ x: A.x, y: B.y }, { x: A.x + v, y: B.y });
       if (r.unknown === 'y2') return seg(corner, { x: corner.x, y: corner.y + v });
@@ -1015,6 +1038,7 @@ function drawTruth(r, id) {
       const known = r.unknown === 'y1' ? B : A, hid = r.unknown === 'y1' ? A : B;
       return r.unknown === 'x2' ? (hid.x > known.x ? 'right' : 'left') : hid.y > known.y ? 'higher' : 'lower';
     }
+    case 'find:letter': return r.unknown === 'x2' ? 'across' : 'high';
     case 'find:step': return r.unknown === 'x2' ? B.x - A.x : r.unknown === 'y2' ? B.y - A.y : B.y - A.y;
     case 'find:a': return r.unknown === 'x2' ? B.x : r.unknown === 'y2' ? B.y : A.y;
     case 'triangle:corner': {
@@ -1068,6 +1092,12 @@ function checkDraws(r, w) {
         const on = P && Q && Math.abs((Q.x - P.x) * (hid.y - P.y) - (Q.y - P.y) * (hid.x - P.x)) < 1e-9
           && Math.min(P.x, Q.x) - 1e-9 <= hid.x && hid.x <= Math.max(P.x, Q.x) + 1e-9 && Math.min(P.y, Q.y) - 1e-9 <= hid.y && hid.y <= Math.max(P.y, Q.y) + 1e-9;
         ok(!!P && on === !!o.ok, where, `"${strip(o.text)}" drawn ${JSON.stringify(d)}: ${o.ok ? 'misses' : 'holds'} the hidden point (${hid.x}, ${hid.y})`);
+      }
+      if (r.level === 'find' && q.id === 'letter' && o.val !== 'gradient') {
+        // geometry: the line drawn for the right answer holds the hidden point; the other one does not
+        const hid = r.unknown === 'y1' ? r.A : r.B, d = o.draw;
+        const holds = (d.from.x === d.to.x ? d.from.x === hid.x : d.from.y === hid.y);
+        ok(holds === !!o.ok, where, `"${strip(o.text)}" drawn ${JSON.stringify(d)}: ${o.ok ? 'misses' : 'holds'} the hidden point (${hid.x}, ${hid.y})`);
       }
       if (o.ok) ok(G.sameDraw(o.draw, q.draw), where, `the right option is not drawn as the truth`);
       else ok(!G.sameDraw(o.draw, q.draw), where, `wrong option "${strip(o.text)}" (${o.trap}) is drawn exactly like the truth`);
@@ -1482,6 +1512,7 @@ function plAnswer(r, q, stage) {
     case 'triangle:kind': return KIND_TEXT[t];
     case 'triangle:corner': return 'at ' + t;
     case 'find:direction': return t;
+    case 'find:letter': return (t === 'high' ? 'how high ' : 'how far across ') + /([AB])\([^()]*\bk\b[^()]*\)/.exec(r.statement)[1] + ' is';
     default: return asFraction(t);
   }
 }
