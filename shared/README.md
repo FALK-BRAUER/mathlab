@@ -8,7 +8,7 @@ shell and score persistence.
 |------|------|
 | `engine.js` | `MathLab`: quiz shell, scoring, the learning log, reusable answer UIs (choice with named mistakes, keypad fields) |
 | `algebra.js`, `problems.js` | The expression engine and question repertoire behind Step Builder |
-| `linear.js` | `Linear`: exact fractions, lines, pairs of equations, substitution/elimination step scripts with traps, typed-equation parser |
+| `linear.js` | `Linear`: exact fractions, lines, pairs of equations, substitution/elimination step scripts with traps, typed-equation parser. Also the drawings of an answer for Line Lab and Crossing: `Pic` (point / line / tag specs), `readPicture`, `specialKinds`, `crossDraw`, `countDraw`, `checkPicture`, `missSentence`, `see` |
 | `grid.js` | `Grid`: tappable coordinate plane — snaps to grid points, shows coordinates above the finger; labels are moved off tick numbers, axes and dots by `settle()` |
 | `coord.js` | `Coord`: exact distance (surds), midpoint, gradient, perpendicular, triangle kinds; Point Lab's round builders with named traps and Find-the-mistake |
 | `turn.js` | `Turn`: Turn It's round builders (parallel, quarter turn, negative reciprocal, gradient from an equation, find k, perpendicular check) and its Find-the-mistake. Every option carries `draw` (a Grid spec, or `{kind:'bar',start,rate}` for the story levels, drawn by the app); `q.draw` is the right one, `q.drawOf(equation)` draws a typed line; `Writer.see(yours, right)` is the one sentence on what differs |

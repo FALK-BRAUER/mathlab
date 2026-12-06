@@ -17,7 +17,7 @@
 </main>
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
-<script src="../shared/linear.js?v=f5fd35e2"></script>
+<script src="../shared/linear.js?v=89008891"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
 <script>
 MathLab.app('crossing', {
@@ -80,7 +80,7 @@ MathLab.app('crossing', {
     const hit = ints.find((i) => i.x === p.x && i.y === p.y);
     if (hit) return { trap: 'intercept-vs-intersection', why: 'That is ' + hit.what + '. The answer is where the two LINES meet each other.' };
     const onA = L.satisfies(e1, P), onB = L.satisfies(e2, P);
-    if (onA || onB) return { trap: 'one-line-only', why: pt(p) + ' is on line ' + (onA ? 'A' : 'B') + ' but not on line ' + (onA ? 'B' : 'A') + '. It has to be on both lines.' };
+    if (onA || onB) return { trap: 'one-line-only', why: L.missSentence(e1, e2, P) + ' It has to be on both lines.' };
     if (p.x === L.num(sol.y) && p.y === L.num(sol.x)) return { trap: 'coordinates-swapped', why: 'You swapped x and y. Write x first (across), then y (up).' };
     return { trap: 'crossing-other', why: 'Follow both lines with your finger. Tap where they meet.' };
   }
@@ -226,7 +226,7 @@ MathLab.app('crossing', {
         const row = addHTML(stage, '<div class="answer-row"><button type="button">Check</button></div>');
         const btn = row.querySelector('button');
         const why = addHTML(stage, '<p class="why-line"> </p>').firstChild;
-        let at = 0, misses = 0, tries = 0, pk = null;
+        let at = 0, misses = 0, tries = 0, pk = null, triedPts = [];
         const placed = [[], []];
         const missedSteps = new Set();
 
@@ -235,7 +235,10 @@ MathLab.app('crossing', {
           help = { key: 'p' + at, ans: ph.ans, rungs: ph.rungs };
           status.innerHTML = '<span class="kind-blurb">Step ' + (at + 1) + ' of ' + phases.length + '</span>' + ph.ask;
           tries = 0;
-          pk = Grid.picker(grid, { max: 1 });
+          triedPts = [];
+          Grid.clearMarks(grid);
+          // a new tap takes her last wrong dot off the picture (clearing the picker does not)
+          pk = Grid.picker(grid, { max: 1, onChange: (pts) => { if (pts.length) Grid.clearMarks(grid, 'yours'); } });
           btn.hidden = false;
           btn.disabled = false;
         }
@@ -256,6 +259,7 @@ MathLab.app('crossing', {
           const cont = addHTML(stage, '<div class="answer-row"><button type="button" class="continue">' + (at === phases.length - 1 ? 'Finish' : 'Continue →') + '</button></div>');
           cont.querySelector('button').addEventListener('click', () => {
             cont.remove();
+            Grid.clearMarks(grid);
             why.innerHTML = ' ';
             at++;
             if (at < phases.length) { start(); return; }
@@ -270,11 +274,12 @@ MathLab.app('crossing', {
         btn.addEventListener('click', () => {
           const [p] = pk.points();
           const ph = phases[at];
-          if (!p) { why.className = 'why-line bad'; why.innerHTML = 'Tap a point on the grid first.'; return; }
+          if (!p) { why.className = 'why-line'; why.innerHTML = 'Tap a point on the grid first.'; return; }
           if (ph.ok(p)) {
             why.className = 'why-line good';
             why.innerHTML = ph.because + (ph.line === 2 ? checks(e1, e2, p) : '');
             if (ph.line === 2) grid.point(p.x, p.y, { cls: 'good', label: '(' + Grid.fmtNum(p.x) + ', ' + Grid.fmtNum(p.y) + ')' });
+            Grid.clearMarks(grid);
             advance(p, ph);
             return;
           }
@@ -283,6 +288,9 @@ MathLab.app('crossing', {
           const w = ph.wrong(p) || { trap: 'crossing-other', why: 'Not that one.' };
           note('trap', { trap: w.trap });
           why.className = 'why-line bad';
+          // her wrong dot stays on the picture, dashed, whatever it was
+          triedPts.push(L.Pic.point(p));
+          if (tries < 2) { pk.clear(); Grid.compare(grid, { yours: triedPts }); }
           if (tries >= 2) {
             // show it, explain it, move on — a third blind try teaches nothing
             const want = ph.line === 2 ? { x: L.num(sol.x), y: L.num(sol.y) }
@@ -291,12 +299,12 @@ MathLab.app('crossing', {
               : at === 2 ? { x: 0, y: L.num(L.yIntercept(e2)) }
               : bSecond;
             why.innerHTML = w.why + ' It is (' + Grid.fmtNum(want.x) + ', ' + Grid.fmtNum(want.y) + '). ' + ph.because;
-            if (ph.line === 2) grid.point(want.x, want.y, { cls: 'good' });
+            pk.clear();
+            Grid.compare(grid, { yours: triedPts, right: L.Pic.point(want) });
             advance(want, ph);
             return;
           }
           why.innerHTML = w.why + ' Try again.';
-          pk.clear();
         });
 
         start();
@@ -334,7 +342,9 @@ MathLab.app('crossing', {
           pk.stop();
           row.querySelector('button').disabled = true;
           const bad = judgeTap(p, e1, e2, sol);
-          grid.point(L.num(sol.x), L.num(sol.y), { cls: 'good', label: pt(sol) });
+          pk.clear();
+          if (bad) Grid.compare(grid, { yours: L.Pic.point(p), right: L.Pic.point(sol) });
+          else grid.point(L.num(sol.x), L.num(sol.y), { cls: 'good', label: pt(sol) });
           addHTML(stage, checks(e1, e2, { x: L.num(sol.x), y: L.num(sol.y) }));
           if (!bad) { submit(true, undefined, 'Yes! It works in both equations. That is what a solution is.'); return; }
           note('trap', { trap: bad.trap });
@@ -386,7 +396,7 @@ MathLab.app('crossing', {
         btn.addEventListener('click', () => {
           const pts = pk.points();
           if (phase < 2) {
-            if (pts.length < 2) { why.className = 'why-line bad'; why.innerHTML = 'You need two points for a line. Tap one more.'; note('unfinished', { what: 'one point' }); return; }
+            if (pts.length < 2) { why.className = 'why-line'; why.innerHTML = 'You need two points for a line. Tap one more.'; note('unfinished', { what: 'one point' }); return; }
             const [p, q] = pts;
             const user = L.E({ x: q.y - p.y, y: p.x - q.x }, (q.y - p.y) * p.x + (p.x - q.x) * p.y);
             pk.stop(); pk.clear();
@@ -396,9 +406,12 @@ MathLab.app('crossing', {
             if (!ok) {
               misses++;
               note('trap', { trap: 'draw-line' });
+              // her line, dashed, beside the right one
+              const yoursDraw = L.Pic.twoDots(p, q), rightDraw = L.Pic.line(e);
+              Grid.mark(grid, yoursDraw, { as: 'yours', label: 'yours (' + (phase ? 'B' : 'A') + ')' });
               why.className = 'why-line bad';
               why.innerHTML = 'Not quite. Here is line ' + (phase ? 'B' : 'A') + '. ' +
-                (L.gradient(e) ? 'It crosses the y-axis at ' + qText(L.yIntercept(e)) + '. Its gradient is ' + qText(L.gradient(e)) + '.' : '');
+                (L.gradient(e) ? 'It crosses the y-axis at ' + qText(L.yIntercept(e)) + '. Its gradient is ' + qText(L.gradient(e)) + '. ' : '') + L.see(yoursDraw, rightDraw);
             } else {
               why.className = 'why-line good';
               why.innerHTML = 'Line ' + (phase ? 'B' : 'A') + ' ✓';
@@ -412,7 +425,9 @@ MathLab.app('crossing', {
           pk.stop();
           btn.disabled = true;
           const bad = judgeTap(p, e1, e2, sol);
-          grid.point(L.num(sol.x), L.num(sol.y), { cls: 'good', label: pt(sol) });
+          pk.clear();
+          if (bad) { Grid.mark(grid, L.Pic.point(p), { as: 'yours' }); Grid.mark(grid, L.Pic.point(sol), { as: 'right' }); }
+          else grid.point(L.num(sol.x), L.num(sol.y), { cls: 'good', label: pt(sol) });
           addHTML(stage, checks(e1, e2, { x: L.num(sol.x), y: L.num(sol.y) }));
           if (bad) { misses++; note('trap', { trap: bad.trap }); }
           if (bad) submit(false, 0, bad.why);
@@ -432,12 +447,12 @@ MathLab.app('crossing', {
       ...intercepts(e1, 'A'), ...intercepts(e2, 'B'),
     ].filter((c, i, arr) => arr.findIndex((d) => d.x === c.x && d.y === c.y) === i);
     const target = Math.random() < 0.4 ? cands[0] : pick(cands);
-    const labels = ['where the two lines cross', 'where line A crosses the x-axis', 'where line A crosses the y-axis',
-      'where line B crosses the x-axis', 'where line B crosses the y-axis'];
+    const labels = L.CROSS_LABELS;
     // a point can be two things at once (an intercept that is also the crossing)
     const isAlso = cands.filter((c) => c.x === target.x && c.y === target.y).map((c) => c.what);
     const opts = labels.map((lab) => ({
       html: lab[0].toUpperCase() + lab.slice(1),
+      draw: L.crossDraw(lab, e1, e2, sol),
       ok: isAlso.includes(lab),
       trap: 'intercept-vs-intersection',
       why: isAlso.includes(lab) ? ''
@@ -466,9 +481,15 @@ MathLab.app('crossing', {
         grid.line(e1, { cls: 'a', label: 'A' });
         grid.line(e2, { cls: 'b', label: 'B' });
         grid.point(target.x, target.y, { cls: 'hot', r: 11 });
+        Grid.sticky(grid, { scroll: true });
+        // every wrong thing she called it is drawn where it really is, dashed; the right answer joins them
+        const tried = [];
         MathLab.choice(stage, {
           options: opts,
+          onMiss: (opt) => { if (opt.draw && !tried.some((d) => Grid.sameDraw(d, opt.draw))) tried.push(opt.draw); Grid.compare(grid, { yours: tried }); },
           onDone(misses) {
+            Grid.compare(grid, { yours: tried, right: L.Pic.point(target) });
+            Grid.unstick(grid);
             addHTML(stage, checks(e1, e2, target));
             grid.say(pt(target));
             submit(misses === 0, undefined, pt(target) + ' is ' + isAlso.join(' and ') + '.');
@@ -541,16 +562,20 @@ MathLab.app('crossing', {
       mount(stage, submit) {
         eqsBlock(stage, a, b);
         const opts = ['one', 'none', 'infinite'].map((k) => ({
-          html: answer[k], ok: k === kind,
+          html: answer[k], ok: k === kind, draw: L.countDraw(k),
           trap: traps[k + '>' + kind] || 'count-solutions',
           why: k === kind ? '' : why[kind][k],
         }));
+        // the picture waits for the answer (it would give it away); her wrong claims are written on it, dashed
+        const tried = [];
         MathLab.choice(stage, {
           options: opts,
+          onMiss: (opt) => { if (!tried.some((d) => Grid.sameDraw(d, opt.draw))) tried.push(opt.draw); },
           onDone(misses) {
             const grid = Grid.create(stage, {});
             grid.line(e1, { cls: 'a', label: 'A' });
             grid.line(e2, { cls: 'b', label: 'B', dashed: kind === 'infinite' });
+            Grid.compare(grid, { yours: tried, right: L.countDraw(kind) });
             submit(misses === 0, undefined, signal(e1, e2));
           },
         });
@@ -570,7 +595,8 @@ MathLab.app('crossing', {
       cand = { x: L.add(sol.x, b), y: L.sub(sol.y, a) };
     } else if (kind === 'swap') cand = { x: sol.y, y: sol.x };
     else if (kind === 'sign') cand = pick([{ x: L.neg(sol.x), y: sol.y }, { x: sol.x, y: L.neg(sol.y) }]);
-    const works = L.satisfies(e1, cand) && L.satisfies(e2, cand);
+    const pic = L.checkPicture(e1, e2, sol, cand);
+    const works = pic.works;
     const onlyOne = !works && (L.satisfies(e1, cand) || L.satisfies(e2, cand));
     const side = (e) => L.add(L.mul(L.coef(e, 'x'), cand.x), L.mul(L.coef(e, 'y'), cand.y));
     const verdict = (e, tag) => tag + ' gives ' + qText(side(e)) + ' and needs ' + qText(e.k) + (L.satisfies(e, cand) ? ': match.' : ': no match.');
@@ -590,12 +616,21 @@ MathLab.app('crossing', {
         box.innerHTML = '<div class="eqn a"><span class="tag">①</span>' + L.dispHTML(L.layoutStd(e1, ORDER)) + '</div>' +
           '<div class="eqn b"><span class="tag">②</span>' + L.dispHTML(L.layoutStd(e2, ORDER)) + '</div>';
         stage.appendChild(box);
+        const tried = [];
         MathLab.choice(stage, {
+          onMiss: (opt) => { if (!tried.some((d) => Grid.sameDraw(d, opt.draw))) tried.push(opt.draw); },
           options: [
-            { html: 'Yes, it works in both', ok: works, trap: onlyOne ? 'checked-one-only' : 'check-pair', why: onlyOne ? 'It works in one equation but not the other. A solution has to work in BOTH.' : 'Put x and y into each equation. Then compare the two sides.' },
-            { html: 'No', ok: !works, trap: 'check-pair', why: works ? 'Put x and y in. Both sides come out equal in both equations.' : 'Yes, it fails. Put x and y in. At least one side does not match.' },
+            { html: 'Yes, it works in both', ok: works, draw: pic.yes, trap: onlyOne ? 'checked-one-only' : 'check-pair',
+              why: onlyOne ? L.missSentence(e1, e2, cand, ['①', '②']) + ' A solution has to work in BOTH.' : 'Put x and y into each equation. Then compare the two sides. ' + L.missSentence(e1, e2, cand, ['①', '②']) },
+            { html: 'No', ok: !works, draw: pic.no, trap: 'check-pair', why: works ? 'Put x and y in. Both sides come out equal in both equations.' : 'Yes, it fails. Put x and y in. At least one side does not match.' },
           ],
           onDone(misses) {
+            // the picture comes after the answer: both lines, the point, the true crossing, and what she called it
+            const grid = Grid.create(stage, {});
+            grid.line(e1, { cls: 'a', label: '①' });
+            grid.line(e2, { cls: 'b', label: '②' });
+            if (!tried.some((d) => d.kind === 'point')) grid.point(L.num(cand.x), L.num(cand.y), { cls: 'hot', label: pt(cand) });
+            Grid.compare(grid, { yours: tried, right: pic.right, rightLabel: 'the solution' });
             // Say what the proof shows. A failing line is the reason "No" is right, so it must not read as her mistake.
             const fails = [L.satisfies(e1, cand) ? '' : '①', L.satisfies(e2, cand) ? '' : '②'].filter(Boolean);
             const head = works ? 'Both lines hold: so ' + pt(cand) + ' is the solution.'
