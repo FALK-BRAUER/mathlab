@@ -128,6 +128,11 @@ function truthOf(r, q) {
   }
 }
 
+/** The "move the x-term across" line of ax + by = d, written here on its own: "4y = −x − 2". */
+function fmtMove({ a, b, d }) {
+  const t = (k, v) => (k === 1 ? '' : k === -1 ? '−' : k < 0 ? '−' + -k : '' + k) + v;
+  return t(b, 'y') + ' = ' + t(-a, 'x') + (d < 0 ? ' − ' + -d : ' + ' + d);
+}
 /** Line Writer. Equations are read back from the text she sees, through the parser, then floats. */
 function fromText(text) {
   const e = L.parseEquation(text.replace(/<[^>]+>/g, ''));
@@ -160,6 +165,7 @@ function writerTruth(r, q) {
     case 'form': {
       const l = fromText(r.text);
       if (q.id === 'grad') return -l.a / l.b;
+      if (q.id === 'move') return fmtMove(l);
       return q.id === 'toGeneral' ? wholeForm(l) : { shape: 'mc', m: -l.a / l.b, c: l.d / l.b };
     }
     case 'intercepts': {
@@ -310,7 +316,7 @@ function givesAnswer(kind, say, truth) {
     return new RegExp('(?:\\b(?:m|c|gradient|y-intercept|start|rate)\\b\\s*(?:=|is)\\s*|÷[^.=]*=\\s*)\\(?' + a + '\\)?(?!\\d|[/.]\\d)').test(text);
   }
   if (kind === 'point') return text.replace(/\s/g, '').includes(`(${asFrac(truth.x)},${asFrac(truth.y)})`);
-  if (kind === 'tag') return text.includes(truth);
+  if (kind === 'tag') return text.includes(String(truth).replace(/−/g, '-'));
   if (kind === 'onpoint') return points(say).some((p) => same('onpoint', p, truth));
   return fragments(say).some((fr) => isTheEquation(kind, fr, truth));
 }
@@ -322,7 +328,7 @@ function holdsAnswer(kind, say, truth) {
     return new RegExp('(?<![\\d./' + (a.startsWith('-') ? '' : '-') + '])' + reEsc(a) + '(?!\\d|[/.]\\d)').test(text);
   }
   if (kind === 'point') return text.replace(/\s/g, '').includes(`(${asFrac(truth.x)},${asFrac(truth.y)})`);
-  if (kind === 'tag') return text.includes(truth);
+  if (kind === 'tag') return text.includes(String(truth).replace(/−/g, '-'));
   if (kind === 'onpoint') return points(say).some((p) => same('onpoint', p, truth));
   return isTheEquation(kind, lastFragment(say), truth);
 }
@@ -592,7 +598,7 @@ const EXPECTED_TURN = ['leans-one', 'leans-minus-one', 'flat-or-up', 'divided-gr
 for (const t of EXPECTED_TURN) ok(turnTrapsSeen.has(t), 'turn traps', `trap "${t}" never offered`);
 for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap "${t}" offered but not on the list here`);
 
-const EXPECTED_WRITER = ['first-number', 'c-is-m', 'bracket-not-expanded', 'zero-c-as-1', 'not-divided', 'gradient-sign', 'c-sign',
+const EXPECTED_WRITER = ['move-sign-x', 'move-sign-number', 'move-sign-both', 'first-number', 'c-is-m', 'bracket-not-expanded', 'zero-c-as-1', 'not-divided', 'gradient-sign', 'c-sign',
   'm-slides', 'c-turns', 'fraction-one-term', 'x-negative', 'rearrange-sign', 'b-over-a',
   'gradient-is-a', 'c-is-d', 'coords-swapped', 'intercepts-swapped', 'intercept-sign', 'swapped-xy', 'c-is-y', 'm-c-swapped',
   'run-over-rise', 'subtraction-order', 'not-on-line', 'x-intercept-read', 'misread',
@@ -1275,6 +1281,7 @@ function wExpected(r, q, v, where) {
     case 'read:c': return wLine({ x: 0, y: v }, T('m'));
     case 'read:change': return v === 'slides' ? wLine({ x: 0, y: T('c') + 2 }, T('m')) : 'turns';
     case 'form:toGeneral': case 'form:toMC': return wEq(v);
+    case 'form:move': return { kind: 'tag', at: { x: -3, y: -4.5 }, text: v };      // her rearranged line, written on the picture
     case 'form:grad': return wLine(wFormOn, v);              // hung on a dot of the given line
     case 'intercepts:xint': case 'intercepts:yint': return { kind: 'point', at: v };
     case 'point:c': return wLine({ x: 0, y: v }, f(r.m));
@@ -1316,6 +1323,7 @@ function wTruthReading(r, q) {
 function wOptReading(r, q, o) {
   if (q.kind === 'num' || q.kind === 'gradient') return wReadNum(o.text);
   if (q.kind === 'point' || q.kind === 'onpoint') return wReadPoint(o.text);
+  if (q.kind === 'tag' && q.id === 'move') return o.text;
   if (q.kind === 'tag') return /slide/i.test(o.text) ? 'slides' : 'turns';
   if (q.kind === 'form') return wReadEq(o.text);
   if (q.kind === 'line' && r.level === 'story') { const e = wReadEq(o.text, r.x, r.y); return { start: e.d / e.b, rate: -e.a / e.b }; }
@@ -1466,7 +1474,7 @@ for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
     if (r.dir !== 'toMC') continue;
     seen++;
     const { a, b } = fromText(r.text), g = r.qs.find((q) => q.id === 'grad'), w = 'writer form gradient';
-    ok(!!g && g === r.qs[0], w, `no gradient question first in ${r.text}`);
+    ok(!!g && g === r.qs[stage === 1 ? 1 : 0], w, `no gradient question after the move step in ${r.text}`);
     if (!g) continue;
     const readings = g.opts.map((o) => ({ o, v: wReadNum(o.text) }));
     const t = readings.filter((x) => close(x.v, -a / b));
@@ -2089,6 +2097,7 @@ for (let i = 0; i < Math.min(N, 120); i++) for (const [app, R] of EX_SETS) for (
     for (const o of q.opts || []) {
       if (o.ok) ok(plain(o.why).split(' ').length >= 6, w + ' right-why', `"${plain(o.why)}" does not say what it means`);
       ok(longest(o.why) <= 20, w + ' why', 'sentence over 20 words: ' + plain(o.why));
+      if (!o.ok) ok(plain(o.why).split(/(?<=[.?!])\s+/).length >= 2, w + ' wrong-why', `"${plain(o.why)}" says what went wrong but not what to do`);
     }
     if (stage === 1 && ['distance', 'middle', 'steep', 'triangle', 'findk', 'check', 'two', 'read', 'point'].includes(name) && q === r.qs[0] && LEAD_IDS.has(q.id))
       ok(/font-weight:400/.test(q.title), w + ' lead', 'the first question has no why before it: ' + plain(q.title));

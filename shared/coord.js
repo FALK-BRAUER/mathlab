@@ -88,6 +88,8 @@ const Coord = (() => {
      round's own numbers, so tools/check-coord.mjs can read them and test them against its own maths. */
   const ladder = (a, b, c) => [a, b, c].map(([look, say]) => ({ look, say }));
   const upDown = (v) => (v > 0 ? 'up' : 'down');
+  /** A step in words, never a negative with a direction: (1, -3) is "1 right and 3 down". */
+  const go = (x, y) => [x && Math.abs(x) + (x > 0 ? ' right' : ' left'), y && Math.abs(y) + (y > 0 ? ' up' : ' down')].filter(Boolean).join(' and ') || 'nowhere';
   /** Why first, then the question (WRITING.md, Explain rule 1). The why is plain text; the question stays bold. */
   const lead = (why, ask) => '<span style="font-weight:400">' + why + '</span> ' + ask;
 
@@ -173,9 +175,9 @@ const Coord = (() => {
       { text: shown, val: N, ok: true, why: a + '² + ' + b + '² = ' + (a * a) + ' + ' + (b * b) + ' = ' + N + '. So AB = ' + rootText(N) + '.' },
       { text: '' + (a + b), val: (a + b) ** 2, trap: 'added-legs', why: 'You added the two steps. Square them first, then add: ' + a + '² + ' + b + '².' },
       { text: '' + N, val: N * N, trap: 'forgot-root', why: N + ' is AB². Take the square root to get AB.' },
-      a && b ? { text: '√' + (a + b), val: a + b, trap: 'root-of-legs', why: 'Square the steps before you add them: ' + a + '² + ' + b + '² = ' + N + '.' } : null,
+      a && b ? { text: '√' + (a + b), val: a + b, trap: 'root-of-legs', why: 'You added the steps first. Square each step, then add: ' + a + '² + ' + b + '² = ' + N + '.' } : null,
     ];
-    if (a !== b && a && b) lenOpts.push({ text: rootText(Math.abs(a * a - b * b)), val: Math.abs(a * a - b * b), trap: 'subtracted-squares', why: 'Add the squares, do not take them away: ' + a + '² + ' + b + '².' });
+    if (a !== b && a && b) lenOpts.push({ text: rootText(Math.abs(a * a - b * b)), val: Math.abs(a * a - b * b), trap: 'subtracted-squares', why: 'You took the squares away from each other. Add them: ' + a + '² + ' + b + '².' });
     if (stage === 3 && twoSteps) lenOpts.push({ text: len.k * len.k + '√' + len.r, val: len.k ** 4 * len.r, trap: 'surd-square-out', why: '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + '. √' + (len.k * len.k) + ' is ' + len.k + ', not ' + (len.k * len.k) + '.' });
     qs.push({ id: 'length', kind: 'surd', title: stage === 1 ? lead('Pythagoras: the long side squared is the two short sides squared, added.', 'So the length of AB is…') : 'Length of AB?', truth: N, opts: options(lenOpts, sameNum) });
 
@@ -243,7 +245,7 @@ const Coord = (() => {
     const traps = [
       { p: s, trap: 'half-difference', why: 'You halved the gap. That is how far to go from A, not where M is. Add the x values, then halve.' },
       { p: { x: M.y, y: M.x }, trap: 'coordinates-swapped', why: 'x and y are swapped. x comes first.' },
-      { p: { x: A.x + B.x, y: A.y + B.y }, trap: 'no-halve', why: 'You added but did not halve.' },
+      { p: { x: A.x + B.x, y: A.y + B.y }, trap: 'no-halve', why: 'You added the values but did not halve. Halve each total.' },
     ];
     qs.push({ id: 'mid', kind: 'point', title: 'Where is the midpoint M?', truth: QP(M), tap: true, opts: options([
       { text: pt(M), val: QP(M), ok: true, why: 'x: (' + plus(A.x, B.x) + ') ÷ 2 = ' + n(M.x) + '. y: (' + plus(A.y, B.y) + ') ÷ 2 = ' + n(M.y) + '.' },
@@ -284,9 +286,9 @@ const Coord = (() => {
     let goal, given, why, traps;
     if (!quarter) {
       const M = at(1); goal = at(2); given = { P, M };
-      why = 'P to M: x-step ' + n(s.x) + ', y-step ' + n(s.y) + '. The same steps again from M land on Q ' + pt(goal) + '.';
+      why = 'P to M is ' + go(s.x, s.y) + '. Do the same trip again from M. You land on Q ' + pt(goal) + '.';
       traps = [
-        { p: midpoint(P, M), trap: 'midpoint-of-given', why: 'That is halfway between P and M. But M is already the middle. Q is further on.' },
+        { p: midpoint(P, M), trap: 'midpoint-of-given', why: 'That is halfway between P and M. But M is already the middle. Go further, to Q.' },
         { p: { x: 2 * P.x - M.x, y: 2 * P.y - M.y }, trap: 'wrong-side', why: 'Wrong side. Q is past M, not behind P.' },
         { p: s, trap: 'step-not-point', why: 'That is the step, not a point. Add the step to M.' },
         { p: { x: P.x + M.x, y: P.y + M.y }, trap: 'added-points', why: 'You added P and M. Go from M with the same steps as P to M.' },
@@ -294,7 +296,7 @@ const Coord = (() => {
 
     } else {
       const E = at(4); goal = at(1); given = { A: P, E };
-      why = 'A to E: x-step ' + n(4 * s.x) + ', y-step ' + n(4 * s.y) + '. A quarter of that is ' + n(s.x) + ' and ' + n(s.y) + '. From A that lands on ' + pt(goal) + '.';
+      why = 'A to E is ' + go(4 * s.x, 4 * s.y) + '. A quarter of that is ' + go(s.x, s.y) + '. From A you land on ' + pt(goal) + '.';
       traps = [
         { p: at(2), trap: 'midpoint-not-quarter', why: 'That is the middle: 2 parts out of 4. Go 1 part from A.' },
         { p: s, trap: 'step-not-point', why: 'That is the step, not a point. Add the step to A.' },
@@ -303,7 +305,7 @@ const Coord = (() => {
 
     }
     qs.push({ id: 'goal', kind: 'point', tap: true, truth: QP(goal),
-      title: quarter ? 'AE is cut into 4 equal parts. Where is the first cut after A?' : 'M is the midpoint of PQ. Where is Q?',
+      title: quarter ? lead('Cutting a line into 4 equal parts makes 4 equal trips.', 'AE is cut into 4 equal parts. Where is the first cut after A?') : lead('M is halfway, so P to M is half the trip to Q.', 'M is the midpoint of PQ. Where is Q?'),
       opts: options([
         { text: pt(goal), val: QP(goal), ok: true, why },
         ...traps.map((t) => ({ text: pt(t.p), val: QP(t.p), trap: t.trap, why: t.why })),
@@ -312,13 +314,13 @@ const Coord = (() => {
     qs[0].rungs = quarter ? ladder(
       stage < 3 ? ['AB', 'Look at the line from A to E. It is cut into 4 equal parts. You want the end of the first part.']
         : ['question', 'Look at A and E in the question. The trip from A to E is cut into 4 equal parts. You want the first cut.'],
-      ['question', 'From A to E you go ' + n(4 * s.x) + ' across and ' + n(4 * s.y) + ' up or down. Divide each by 4. That is one part.'],
-      [stage < 3 ? 'grid' : 'options', 'One part is ' + n(s.x) + ' across and ' + n(s.y) + ' up. From A ' + pt(g1) + ' that lands on <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')])
+      ['question', 'From A to E you go ' + go(4 * s.x, 4 * s.y) + '. Divide each by 4. What is one part?'],
+      [stage < 3 ? 'grid' : 'options', 'One part is ' + go(s.x, s.y) + '. From A ' + pt(g1) + ' that lands on <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')])
       : ladder(
         stage < 3 ? ['AB', 'Look at the arrow from P to M. It is half of the trip from P to Q. Q is further on.']
           : ['question', 'Look at P and M in the question. M is halfway, so P to M is half of the trip to Q.'],
-        ['question', 'P to M is ' + n(s.x) + ' across and ' + n(s.y) + ' up or down. Take the same steps again, starting from M. Where do you land?'],
-        [stage < 3 ? 'grid' : 'options', 'From M ' + pt(g2) + ' go ' + n(s.x) + ' across and ' + n(s.y) + ' up. Q is <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')]);
+        ['question', 'P to M is ' + go(s.x, s.y) + '. Do the same trip again, starting from M. Where do you land?'],
+        [stage < 3 ? 'grid' : 'options', 'From M ' + pt(g2) + ' go ' + go(s.x, s.y) + '. Q is <b>' + pt(goal) + '</b>.' + (stage < 3 ? ' Tap it.' : '')]);
     return { level: 'steps', stage, quarter, P, s, given, goal, qs, A: P, B: quarter ? given.E : given.M, answer: (quarter ? '' : 'Q = ') + pt(goal) };
   }
 
@@ -554,8 +556,8 @@ const Coord = (() => {
       if (truth === 'iso' && k === 'right-iso') return 'Two equal sides do not make a right angle. ' + pyth;
       if ((k === 'right' || k === 'right-iso') && !t.right) return pyth;
       if ((k === 'iso' || k === 'scalene') && t.right) return pyth;
-      if ((k === 'iso' || k === 'right-iso') && !t.isosceles) return 'No two sides are equal: ' + sq;
-      return 'Two sides are equal: ' + eqSides + '.';
+      if ((k === 'iso' || k === 'right-iso') && !t.isosceles) return 'No two sides are equal: ' + sq + ' Check them again.';
+      return 'Two sides are equal: ' + eqSides + '. Look at the squares again.';
     };
     const qs = [{ id: 'kind', kind: 'tag', title: lead('Square each side: AB², BC², CA². Equal squares mean equal sides. If the two small squares add up to the biggest, there is a right angle.', 'What kind of triangle is ABC?'), truth, opts: options(Object.keys(KINDS).map((k) => ({
       text: KINDS[k], val: k, ok: k === truth, trap: k === truth ? undefined : truth === 'iso' && k === 'right-iso' ? 'isosceles-means-right' : 'triangle-kind', why: whyFor(k),

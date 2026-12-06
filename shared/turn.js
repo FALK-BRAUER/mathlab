@@ -474,23 +474,23 @@ const Turn = (() => {
     if (stage === 1) {
       qs.push({ id: 'g1', kind: 'gradient', title: lead('The gradient is the number in front of x once y is alone. Do line 1 first.', 'Gradient of line 1?'), truth: g1, opts: options([
         { text: gHTML(g1), val: g1, ok: true, why: gWhy(a1, b1, g1) },
-        { text: gHTML(neg(g1)), val: neg(g1), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
-        { text: gHTML(flip(g1)), val: flip(g1), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
+        { text: gHTML(neg(g1)), val: neg(g1), trap: 'rearrange-sign', why: 'The x-term changed sign when it moved across, and you kept it. Move it across, then divide by the number in front of y.' },
+        { text: gHTML(flip(g1)), val: flip(g1), trap: 'b-over-a', why: 'That is upside down. Put the number with x on top and the number with y underneath.' },
         ...steepExtras(g1),
       ], sameGradient) });
       qs.push({ id: 'g2', kind: 'gradient', title: lead('Same again for line 2.', 'Gradient of line 2?'), truth: g2, opts: options([
         { text: gHTML(g2), val: g2, ok: true, why: gWhy(a2, b2, g2) },
-        { text: gHTML(neg(g2)), val: neg(g2), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
-        { text: gHTML(flip(g2)), val: flip(g2), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
+        { text: gHTML(neg(g2)), val: neg(g2), trap: 'rearrange-sign', why: 'The x-term changed sign when it moved across, and you kept it. Move it across, then divide by the number in front of y.' },
+        { text: gHTML(flip(g2)), val: flip(g2), trap: 'b-over-a', why: 'That is upside down. Put the number with x on top and the number with y underneath.' },
         ...steepExtras(g2),
       ], sameGradient) });
     }
     if (stage < 3) {
       qs.push({ id: 'product', kind: 'num', title: lead('Lines at right angles have gradients that multiply to −1.', 'Multiply the two gradients. ' + L.qText(g1) + ' × ' + br(g2) + ' = ?'), truth: prod, opts: options([
         { text: L.qText(prod), val: prod, ok: true, why: L.qText(g1) + ' × ' + br(g2) + ' = ' + L.qText(prod) + (L.eq(prod, Q(-1)) ? '. It is −1, so the lines are perpendicular.' : '. That is not −1, so the lines are not perpendicular.') },
-        { text: L.qText(neg(prod)), val: neg(prod), trap: 'product-sign', why: 'Check the sign: a negative times a positive is negative, two negatives make a positive.' },
-        { text: L.qText(L.add(g1, g2)), val: L.add(g1, g2), trap: 'added-gradients', why: 'Multiply the gradients, do not add them.' },
-        { text: L.qText(L.div(g1, g2)), val: L.div(g1, g2), trap: 'divided-gradients', why: 'Multiply the gradients, do not divide them.' },
+        { text: L.qText(neg(prod)), val: neg(prod), trap: 'product-sign', why: 'The sign is wrong. A negative times a positive is negative. Two negatives make a positive.' },
+        { text: L.qText(L.add(g1, g2)), val: L.add(g1, g2), trap: 'added-gradients', why: 'You added the gradients. Multiply them: top times top, bottom times bottom.' },
+        { text: L.qText(L.div(g1, g2)), val: L.div(g1, g2), trap: 'divided-gradients', why: 'You divided the gradients. Multiply them: top times top, bottom times bottom.' },
         !L.isZero(prod) && { text: L.qText(flip(prod)), val: flip(prod), trap: 'product-flipped', why: 'Upside down. Multiply top times top and bottom times bottom.' },
       ], sameNum) });
     }

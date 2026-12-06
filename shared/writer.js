@@ -103,7 +103,7 @@ const Writer = (() => {
       do { k = pick([2, -2, 3, -3]); h = rndNZ(2); } while (Math.abs(k * h) > 6);
       m = k; c = k * h;
       text = 'y = ' + n(k) + '(x' + thenNum(h) + ')';
-      cTraps.push(numOpt(h, { trap: 'bracket-not-expanded', why: 'Multiply out the bracket first: ' + n(k) + ' × ' + br(h) + ' = ' + n(c) + '.' }));
+      cTraps.push(numOpt(h, { trap: 'bracket-not-expanded', why: 'The bracket is not multiplied out yet. Multiply first: ' + n(k) + ' × ' + br(h) + ' = ' + n(c) + '. That is c.' }));
     } else if (shape === 'no-c') {
       m = rndNZ(5); c = 0;
       if (Math.abs(m) === 1) m *= rnd(2, 5);
@@ -114,10 +114,10 @@ const Writer = (() => {
       k = rnd(2, 4); m = rndNZ(3); c = rndNZ(3);
       text = k + 'y = ' + term(k * m, 'x') + thenNum(k * c);
       mTraps.push(numOpt(k * m, { trap: 'not-divided', why: 'Get y on its own first: divide every term by ' + k + '. ' + n(k * m) + ' ÷ ' + k + ' = ' + n(m) + '.' }));
-      cTraps.push(numOpt(k * c, { trap: 'not-divided', why: 'Divide every term by ' + k + ', the number too: ' + n(k * c) + ' ÷ ' + k + ' = ' + n(c) + '.' }));
+      cTraps.push(numOpt(k * c, { trap: 'not-divided', why: 'You did not divide the number on its own. Divide every term by ' + k + ': ' + n(k * c) + ' ÷ ' + k + ' = ' + n(c) + '.' }));
     }
     mTraps.push(numOpt(-m, { trap: 'gradient-sign', why: 'The sign belongs to the x-term. Read it with its sign: ' + n(m) + '.' }));
-    if (c !== 0) cTraps.push(numOpt(-c, { trap: 'c-sign', why: 'Take the sign in front of the number with it: c = ' + n(c) + '.' }));
+    if (c !== 0) cTraps.push(numOpt(-c, { trap: 'c-sign', why: 'The sign belongs to the number. Read the minus or plus in front of it: c = ' + n(c) + '.' }));
     // Stuck? rungs: the shape of the equation decides what to look at
     const plainM = ladder(['question', 'Find the x. The gradient is the number stuck to it, with its sign.'],
       ['question', 'Which number sits right in front of the x? Is there a minus before it?'],
@@ -175,9 +175,9 @@ const Writer = (() => {
       const fopt = (f, more) => ({ text: genHTML(f.a, f.b, f.d), val: f, ...more });
       opts = options([
         fopt(right, { ok: true, why: '×' + q + ' every term, then move the x-term across: ' + genText(right.a, right.b, right.d) + '.' }),
-        fopt(F(s * -p, s * q, s * c), { trap: 'fraction-one-term', why: 'Multiply EVERY term by ' + q + ', the number ' + n(c) + ' too: ' + n(q * c) + '.' }),
+        fopt(F(s * -p, s * q, s * c), { trap: 'fraction-one-term', why: 'The number on its own was not multiplied. Multiply every term by ' + q + ': ' + n(c) + ' × ' + q + ' = ' + n(q * c) + '.' }),
         fopt(F(-right.a, -right.b, -right.d), { trap: 'x-negative', why: 'Right line, wrong form. General form starts with a positive x-term: ×(−1) to get ' + genText(right.a, right.b, right.d) + '.' }),
-        fopt(F(Math.abs(p), Math.abs(p) === p ? q : -q, Math.abs(p) === p ? q * c : -q * c), { trap: 'rearrange-sign', why: 'Moving ' + term(p, 'x') + ' to the other side changes its sign.' }),
+        fopt(F(Math.abs(p), Math.abs(p) === p ? q : -q, Math.abs(p) === p ? q * c : -q * c), { trap: 'rearrange-sign', why: 'The sign must change when ' + term(p, 'x') + ' moves across. Change it, then check the other terms.' }),
       ], sameForm);
       work = [text, q + 'y = ' + term(p, 'x') + thenNum(q * c) + '   {×' + q + ' every term}',
         genText(-p, q, q * c) + '   {' + (p > 0 ? MINUS : '+') + term(Math.abs(p), 'x') + ' both sides}',
@@ -194,7 +194,7 @@ const Writer = (() => {
       const fopt = (mm, cc, more) => ({ text: mcHTML(mm, cc), val: { shape: 'mc', m: mm, c: cc }, ...more });
       opts = options([
         fopt(m, c, { ok: true, why: 'Move ' + term(a, 'x') + ' across, then ÷ ' + br(b) + ' every term: ' + mcText(m, c) + '.' }),
-        fopt(Q(a, b), c, { trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' to the other side makes it ' + MINUS + term(a, 'x') + '.' }),
+        fopt(Q(a, b), c, { trap: 'rearrange-sign', why: 'The sign did not change when ' + term(a, 'x') + ' moved across. It becomes ' + MINUS + term(a, 'x') + '. Then divide.' }),
         Math.abs(b) !== 1 && fopt(Q(-a), Q(d), { trap: 'not-divided', why: 'y must be on its own. Divide every term by ' + br(b) + '.' }),
         fopt(Q(-b, a), c, { trap: 'b-over-a', why: 'Upside down. The gradient is the x-number divided by the y-number, with the sign changed.' }),
         fopt(m, Q(-d, b), { trap: 'c-sign', why: 'The number stays on its side: it keeps its sign. Then ÷ ' + br(b) + '.' }),
@@ -216,7 +216,22 @@ const Writer = (() => {
       const { a, b, d } = mc, m = truth.m, c = truth.c;
       const steps = (b === 1 ? '' : term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + ', so ') + mcText(m, c);
       const gopt = (v, more) => ({ text: L.qHTML(qn(v)), val: qn(v), ...more });
-      qs.push({ id: 'grad', kind: 'num', title: 'What is the gradient? (How steep the line is.)', truth: m,
+      if (stage === 1) {
+        // one decision per screen: first move the x-term across, then divide
+        const mv = (xs, ds) => term(b, 'y') + ' = ' + term(xs * -a, 'x') + thenNum(ds * d);
+        const mopt = (xs, ds, more) => ({ text: mv(xs, ds), val: mv(xs, ds), ...more });
+        qs.push({ id: 'move', kind: 'tag', title: lead('To read the gradient, y must be on its own. First move the ' + term(a, 'x') + ' to the other side.', 'What is left? ' + term(b, 'y') + ' = ?'), truth: mv(1, 1),
+          rungs: ladder(['question', 'The ' + term(a, 'x') + ' has to leave the left side. It goes across the equals sign.'],
+            ['question', 'A term that moves across changes its sign. What does ' + term(a, 'x') + ' become? Does the number stay as it is?'],
+            ['question', term(a, 'x') + ' becomes ' + MINUS + term(a, 'x') + ' on the right. The number stays. So ' + mv(1, 1) + '.']),
+          opts: options([
+            mopt(1, 1, { ok: true, why: term(a, 'x') + ' moved across and changed sign. The number stays. Now ' + mv(1, 1) + '.' }),
+            mopt(-1, 1, { trap: 'move-sign-x', why: 'The x-term kept its sign. It must change sign when it moves across. Try again.' }),
+            mopt(1, -1, { trap: 'move-sign-number', why: 'The number on the right changed sign, but only the moved term should. Leave the number alone.' }),
+            mopt(-1, -1, { trap: 'move-sign-both', why: 'Only the x-term moves across, so only it changes sign. Leave the number alone.' }),
+          ], sameTag) });
+      }
+      qs.push({ id: 'grad', kind: 'num', title: lead(stage === 1 ? (b === 1 ? 'y is on its own now.' : 'Now divide every term by ' + br(b) + '. y is on its own.') : 'To read the gradient, get y on its own first.', 'What is the gradient? (How steep the line is.)'), truth: m,
         rungs: ladder(['question', 'Is y on its own yet? Find the gradient only when y is alone.'],
           ['question', 'Get y alone first. Then the number in front of x is the gradient.'],
           ['question', 'Move ' + term(a, 'x') + ' across: ' + (b === 1 ? '' : term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + '. Divide by ' + br(b) + ': ') + mcText(m, c) + '. The gradient is ' + L.qText(m) + '.']),
@@ -246,21 +261,21 @@ const Writer = (() => {
     const xq = { id: 'xint', kind: 'point', rungs: ladder(
       ['question', 'The x-axis is where y = 0. So cover the y-term: it counts as 0.'],
       ['question', 'What is left? ' + term(a, 'x') + ' = ' + n(d) + '. What must x be?'],
-      ['question', (a === 1 ? '' : term(a, 'x') + ' = ' + n(d) + ', ') + 'so x = ' + n(X) + '. The point is (' + n(X) + ', 0).']), title: 'x-intercept? (Where it crosses the x-axis: y = 0.)', truth: { x: Q(X), y: Q(0) }, opts: options([
-      popt({ x: X, y: 0 }, { ok: true, why: 'Cover the y-term: ' + term(a, 'x') + ' = ' + n(d) + ', so x = ' + n(X) + '.' }),
-      popt({ x: 0, y: X }, { trap: 'coords-swapped', why: 'On the x-axis y is 0, so the point is (' + n(X) + ', 0).' }),
-      popt({ x: Y, y: 0 }, { trap: 'intercepts-swapped', why: 'For the x-intercept cover the y-term, not the x-term.' }),
-      popt({ x: -X, y: 0 }, { trap: 'intercept-sign', why: 'Keep the signs: ' + n(d) + ' ÷ ' + br(a) + ' = ' + n(X) + '.' }),
+      ['question', (a === 1 ? '' : term(a, 'x') + ' = ' + n(d) + ', ') + 'so x = ' + n(X) + '. The point is (' + n(X) + ', 0).']), title: lead('Every point on the x-axis has y = 0. So cover the y-term: it counts as 0.', 'Where does the line cross the x-axis?'), truth: { x: Q(X), y: Q(0) }, opts: options([
+      popt({ x: X, y: 0 }, { ok: true, why: (a === 1 ? 'With y = 0 you are left with x = ' + n(d) + '.' : 'With y = 0 you are left with ' + term(a, 'x') + ' = ' + n(d) + ', so x = ' + n(X) + '.') + ' The line crosses the x-axis at (' + n(X) + ', 0).' }),
+      popt({ x: 0, y: X }, { trap: 'coords-swapped', why: 'You swapped the coordinates. On the x-axis y is 0, so the point is (' + n(X) + ', 0).' }),
+      popt({ x: Y, y: 0 }, { trap: 'intercepts-swapped', why: 'You covered the wrong term. For the x-intercept, cover the y-term and solve for x.' }),
+      popt({ x: -X, y: 0 }, { trap: 'intercept-sign', why: 'The sign is lost. Divide with the signs: ' + n(d) + ' ÷ ' + br(a) + ' = ' + n(X) + '.' }),
     ], (u, v) => samePoint(u, v)) };
     const yq = { id: 'yint', kind: 'point', rungs: ladder(
       ['question', 'The y-axis is where x = 0. So cover the x-term: it counts as 0.'],
       ['question', 'What is left? ' + term(b, 'y') + ' = ' + n(d) + '. What must y be?'],
-      ['question', (b === 1 ? '' : term(b, 'y') + ' = ' + n(d) + ', ') + 'so y = ' + n(Y) + '. The point is (0, ' + n(Y) + ').']), title: 'y-intercept? (Where it crosses the y-axis: x = 0.)', truth: { x: Q(0), y: Q(Y) }, opts: options([
-      popt({ x: 0, y: Y }, { ok: true, why: 'Cover the x-term: ' + term(b, 'y') + ' = ' + n(d) + ', so y = ' + n(Y) + '.' }),
+      ['question', (b === 1 ? '' : term(b, 'y') + ' = ' + n(d) + ', ') + 'so y = ' + n(Y) + '. The point is (0, ' + n(Y) + ').']), title: lead('Every point on the y-axis has x = 0. So cover the x-term: it counts as 0.', 'Where does the line cross the y-axis?'), truth: { x: Q(0), y: Q(Y) }, opts: options([
+      popt({ x: 0, y: Y }, { ok: true, why: (b === 1 ? 'With x = 0 you are left with y = ' + n(d) + '.' : 'With x = 0 you are left with ' + term(b, 'y') + ' = ' + n(d) + ', so y = ' + n(Y) + '.') + ' The line crosses the y-axis at (0, ' + n(Y) + ').' }),
       popt({ x: 0, y: d }, { trap: 'c-is-d', why: 'In ax + by = c, c is not where the line crosses. Put x = 0: ' + term(b, 'y') + ' = ' + n(d) + ', y = ' + n(Y) + '.' }),
-      popt({ x: Y, y: 0 }, { trap: 'coords-swapped', why: 'On the y-axis x is 0, so the point is (0, ' + n(Y) + ').' }),
-      popt({ x: 0, y: X }, { trap: 'intercepts-swapped', why: 'For the y-intercept cover the x-term, not the y-term.' }),
-      popt({ x: 0, y: -Y }, { trap: 'intercept-sign', why: 'Keep the sign of ' + term(b, 'y') + ': ' + n(d) + ' ÷ ' + br(b) + ' = ' + n(Y) + '.' }),
+      popt({ x: Y, y: 0 }, { trap: 'coords-swapped', why: 'You swapped the coordinates. On the y-axis x is 0, so the point is (0, ' + n(Y) + ').' }),
+      popt({ x: 0, y: X }, { trap: 'intercepts-swapped', why: 'You covered the wrong term. For the y-intercept, cover the x-term and solve for y.' }),
+      popt({ x: 0, y: -Y }, { trap: 'intercept-sign', why: 'The sign is lost. Divide with the signs: ' + n(d) + ' ÷ ' + br(b) + ' = ' + n(Y) + '.' }),
     ], (u, v) => samePoint(u, v)) };
     const qs = [xq, yq];
     return { level: 'intercepts', stage, a, b, d, X, Y, text, qs, answer: '(' + n(X) + ', 0) and (0, ' + n(Y) + ')' };
@@ -280,8 +295,8 @@ const Writer = (() => {
       ['question', n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So ' + n(P.y) + ' = ' + L.qText(L.mul(m, P.x)) + ' + c, and c = ' + L.qText(c) + '.']), title: title || lead('The point is on the line, so its x and y fit y = mx + c. Here y = ' + n(P.y) + ', m = ' + L.qText(m) + ' and x = ' + n(P.x) + '.', n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So c ='),
       truth: c, opts: options([
         numOpt(c, { ok: true, why: 'c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + ' = ' + L.qText(c) + '. The line crosses the y-axis at (0, ' + L.qText(c) + ').' }),
-        numOpt(L.add(Q(P.y), L.mul(m, P.x)), { trap: 'c-sign', why: 'Take ' + L.qText(L.mul(m, P.x)) + ' away from both sides: c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + '.' }),
-        numOpt(L.sub(Q(P.x), L.mul(m, P.y)), { trap: 'swapped-xy', why: 'x goes with x: put ' + n(P.x) + ' in for x and ' + n(P.y) + ' in for y.' }),
+        numOpt(L.add(Q(P.y), L.mul(m, P.x)), { trap: 'c-sign', why: 'You added where you should take away. Take ' + L.qText(L.mul(m, P.x)) + ' from both sides: c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + '.' }),
+        numOpt(L.sub(Q(P.x), L.mul(m, P.y)), { trap: 'swapped-xy', why: 'The x and y are swapped. Put ' + n(P.x) + ' in for x and ' + n(P.y) + ' in for y.' }),
         numOpt(P.y, { trap: 'c-is-y', why: 'c is where the line meets the y-axis, at x = 0. The point has x = ' + n(P.x) + '.' }),
       ], sameNum) };
   }
@@ -290,8 +305,8 @@ const Writer = (() => {
     return { id: 'line', kind: 'line', rungs, title, truth: right, opts: options([
       lineOpt(right, { ok: true, why: 'm = ' + L.qText(m) + ' and c = ' + L.qText(c) + '. Put them in y = mx + c: ' + mcText(m, c) + '.' }),
       ...extra,
-      !L.isZero(c) && !L.eq(m, c) && lineOpt(mcLine(c, m), { trap: 'm-c-swapped', why: 'm goes in front of x, c stands on its own: ' + mcText(m, c) + '.' }),
-      lineOpt(mcLine(L.mul(m, -1), c), { trap: 'gradient-sign', why: 'Keep the sign of the gradient: ' + L.qText(m) + '.' }),
+      !L.isZero(c) && !L.eq(m, c) && lineOpt(mcLine(c, m), { trap: 'm-c-swapped', why: 'You swapped m and c. Put m in front of x and c on its own: ' + mcText(m, c) + '.' }),
+      lineOpt(mcLine(L.mul(m, -1), c), { trap: 'gradient-sign', why: 'The sign of the gradient changed. Keep it: m = ' + L.qText(m) + '. Write it in front of x.' }),
     ], sameLine) };
   }
 
@@ -334,7 +349,7 @@ const Writer = (() => {
       ['question', 'y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.']), title: lead('To write the line you need m and c. First m: the gradient from A to B.', 'Gradient? (y-step ÷ x-step)'), truth: m, opts: options([
       { text: gHTML(m), val: m, ok: true, why: 'x-step: ' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ' = ' + n(dx) + '. y-step: ' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ' = ' + n(dy) + '. So y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.' },
       { text: gHTML(L.div(Q(dx), Q(dy))), val: L.div(Q(dx), Q(dy)), trap: 'run-over-rise', why: 'Upside down. The y-step goes on top.' },
-      { text: gHTML(L.mul(m, -1)), val: L.mul(m, -1), trap: 'subtraction-order', why: 'Take away in the same order on top and bottom: (' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ') ÷ (' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ').' },
+      { text: gHTML(L.mul(m, -1)), val: L.mul(m, -1), trap: 'subtraction-order', why: 'The order of taking away is mixed up. Use the same order on top and bottom: (' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ') ÷ (' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ').' },
     ], sameGradient) };
   }
 
@@ -352,7 +367,7 @@ const Writer = (() => {
           ['question', 'Gradient = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '. Then c = ' + L.qText(c) + '. Write it as: ' + mcText(m, c) + '.']);
     const flipped = L.div(Q(B.x - A.x), Q(B.y - A.y));
     qs.push(lineQuestion(m, c, [
-      lineOpt(mcLine(m, L.add(Q(A.y), L.mul(m, A.x))), { trap: 'c-sign', why: 'c = y ' + MINUS + ' mx: ' + n(A.y) + ' ' + MINUS + ' ' + br(L.mul(m, A.x)) + ' = ' + L.qText(c) + '.' }),
+      lineOpt(mcLine(m, L.add(Q(A.y), L.mul(m, A.x))), { trap: 'c-sign', why: 'c is y take away mx. Work it out: ' + n(A.y) + ' ' + MINUS + ' ' + br(L.mul(m, A.x)) + ' = ' + L.qText(c) + '.' }),
       lineOpt(mcLine(flipped, L.sub(Q(A.y), L.mul(flipped, A.x))), { trap: 'run-over-rise', why: 'Gradient = y-step ÷ x-step = ' + L.qText(m) + '. Then put a point in to find c.' }),
     ], undefined, lineRungs));
     return { level: 'two', stage, m, c, A, B, qs, answer: mcText(m, c),
@@ -382,8 +397,8 @@ const Writer = (() => {
       ['grid', 'The line crosses the y-axis at (0, ' + L.qText(c) + '). So c = ' + L.qText(c) + '.']), title: 'y-intercept c? (Read where it crosses the y-axis.)', truth: c, opts: options([
       numOpt(c, { ok: true, why: 'It crosses the y-axis at (0, ' + L.qText(c) + ').' }),
       !L.isZero(m) && L.isInt(L.div(L.mul(c, -1), m)) && !L.isZero(c) && numOpt(L.div(L.mul(c, -1), m), { trap: 'x-intercept-read', why: 'That is where it crosses the x-axis. c is on the y-axis.' }),
-      !L.isZero(c) && numOpt(L.mul(c, -1), { trap: 'c-sign', why: 'Look again: it crosses ' + (L.sign(c) > 0 ? 'above' : 'below') + ' the x-axis.' }),
-      numOpt(L.add(c, 1), { trap: 'misread', why: 'Count the squares from 0 on the y-axis.' }),
+      !L.isZero(c) && numOpt(L.mul(c, -1), { trap: 'c-sign', why: 'The sign is wrong. The line crosses ' + (L.sign(c) > 0 ? 'above' : 'below') + ' the x-axis, so c is ' + (L.sign(c) > 0 ? 'positive' : 'negative') + '.' }),
+      numOpt(L.add(c, 1), { trap: 'misread', why: 'That is one square out. Count the squares up or down from 0 on the y-axis.' }),
     ], sameNum) });
     const dx = B.x - A.x, dy = B.y - A.y;
     qs.push(lineQuestion(m, c, [], undefined, stage < 3 ? assemble(m, c) : ladder(
@@ -415,8 +430,8 @@ const Writer = (() => {
         ['question', '((' + n(A.x) + ' + ' + br(B.x) + ') ÷ 2, (' + n(A.y) + ' + ' + br(B.y) + ') ÷ 2) = ' + pt(M) + '.']), title: 'First: the midpoint M of AB?', truth: { x: Q(M.x), y: Q(M.y) }, opts: options([
         { text: pt(M), val: { x: Q(M.x), y: Q(M.y) }, ok: true, why: 'Halfway: ((' + n(A.x) + ' + ' + br(B.x) + ') ÷ 2, (' + n(A.y) + ' + ' + br(B.y) + ') ÷ 2) = ' + pt(M) + '.' },
         { text: pt({ x: (B.x - A.x) / 2, y: (B.y - A.y) / 2 }), val: { x: Q(B.x - A.x, 2), y: Q(B.y - A.y, 2) }, trap: 'half-difference', why: 'Add the coordinates, then halve. Taking away gives half the step, not the middle.' },
-        { text: pt({ x: M.y, y: M.x }), val: { x: Q(M.y), y: Q(M.x) }, trap: 'coords-swapped', why: 'x first, then y: ' + pt(M) + '.' },
-        { text: pt({ x: A.x + B.x, y: A.y + B.y }), val: { x: Q(A.x + B.x), y: Q(A.y + B.y) }, trap: 'not-halved', why: 'Add, then halve: the middle is half of the sum.' },
+        { text: pt({ x: M.y, y: M.x }), val: { x: Q(M.y), y: Q(M.x) }, trap: 'coords-swapped', why: 'You swapped x and y. x comes first, then y: ' + pt(M) + '.' },
+        { text: pt({ x: A.x + B.x, y: A.y + B.y }), val: { x: Q(A.x + B.x), y: Q(A.y + B.y) }, trap: 'not-halved', why: 'You added but did not halve. Halve each sum to get the middle.' },
       ], samePoint) });
       if (stage < 3) qs.push({ ...gradientQuestion(A, B, g, 'A'), id: 'gradL', title: 'Next: the gradient of AB?' });
     } else {
@@ -437,8 +452,8 @@ const Writer = (() => {
         ['question', 'Move the x-term across. It changes sign.' + (b === 1 ? ' y is already on its own.' : ' Then divide every term by ' + br(b) + '.')],
         ['question', 'With y on its own, the gradient = ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.']), title: lead('We need L’s gradient first. Get y on its own.', 'What is the gradient of L?'), truth: g, opts: options([
         { text: gHTML(g), val: g, ok: true, why: 'The x-term moves across: ' + MINUS + term(a, 'x') + '. Divide by ' + br(b) + '. The gradient is ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.' },
-        { text: gHTML(Q(a, b)), val: Q(a, b), trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' across changes its sign: the gradient is ' + L.qText(g) + '.' },
-        { text: gHTML(Q(-b, a)), val: Q(-b, a), trap: 'b-over-a', why: 'Upside down: the x-number over the y-number, sign changed.' },
+        { text: gHTML(Q(a, b)), val: Q(a, b), trap: 'rearrange-sign', why: 'The x-term must change sign when it moves across. So the gradient is ' + L.qText(g) + '. Read it again.' },
+        { text: gHTML(Q(-b, a)), val: Q(-b, a), trap: 'b-over-a', why: 'That is upside down. Put the x-number on top, the y-number underneath, and change the sign.' },
       ], sameGradient) });
     }
     const lookL = kind === 'bisector' ? 'A' : 'L';
@@ -455,7 +470,7 @@ const Writer = (() => {
     if (stage === 1) qs.push(cQuestion(w, P, undefined, who));
     const extra = [];
     if (kind !== 'parallel') extra.push(lineOpt(mcLine(g, L.sub(Q(P.y), L.mul(g, P.x))), { trap: 'kept-L-numbers', why: 'That line has the old gradient ' + L.qText(g) + '. Perpendicular: flip it and change the sign.' }));
-    if (kind === 'bisector') extra.push(lineOpt(mcLine(w, L.sub(Q(A.y), L.mul(w, A.x))), { trap: 'not-through-midpoint', why: 'The bisector goes through the midpoint M ' + pt(M) + ', not through A.' }));
+    if (kind === 'bisector') extra.push(lineOpt(mcLine(w, L.sub(Q(A.y), L.mul(w, A.x))), { trap: 'not-through-midpoint', why: 'The bisector goes through the midpoint M ' + pt(M) + ', not through A. Use M to find c.' }));
     if (kind === 'parallel') extra.push(lineOpt(mcLine(w, L.div(Q(d), Q(b))), { trap: 'same-line', why: 'That is L itself. The new line goes through (' + n(P.x) + ', ' + n(P.y) + '): find its own c.' }));
     const lineRungs = stage === 1 ? assemble(w, c) : stage === 2 ? fromPoint(w, P, c, who)
       : kind === 'bisector' ? ladder(['A', 'Find the midpoint M of AB first. Then the gradient of AB. Then turn it a quarter.'],
@@ -509,7 +524,7 @@ const Writer = (() => {
     const startTraps = readings
       ? [numOpt(v1, { trap: 'start-is-first-reading', why: 'That is after ' + t1 + '. At the start ' + s.x + ' = 0: go back ' + t1 + ' steps of ' + n(rate) + '.' })]
       : [numOpt(S + rate, { trap: 'start-at-1', why: 'That is after 1. The start is at ' + s.x + ' = 0: ' + S + '.' })];
-    const rateTraps = [numOpt(-rate, { trap: 'rate-sign', why: rate < 0 ? 'It goes DOWN, so the rate is negative: ' + n(rate) + '.' : 'It goes UP, so the rate is positive: ' + n(rate) + '.' })];
+    const rateTraps = [numOpt(-rate, { trap: 'rate-sign', why: rate < 0 ? 'It goes DOWN, so the rate is negative: ' + n(rate) + '. Put the minus in.' : 'It goes UP, so the rate is positive: ' + n(rate) + '. No minus.' })];
     if (readings && t2 - t1 > 1) rateTraps.push(numOpt(v2 - v1, { trap: 'rate-not-divided', why: 'That change took ' + (t2 - t1) + ' steps. Divide: ' + n(v2 - v1) + ' ÷ ' + (t2 - t1) + ' = ' + n(rate) + ' each.' }));
     const qs = [
       { id: 'start', kind: 'num', rungs: readings
@@ -539,11 +554,11 @@ const Writer = (() => {
         ['question', readings ? 'Rate = change in ' + s.y + ' ÷ change in ' + s.x + '. Then go back to ' + s.x + ' = 0 for the start.'
           : 'Going down is minus. Going up is plus. The start is the number with no letter.'],
         ['question', 'The start is ' + S + ' and the rate is ' + n(rate) + '. Write it as: ' + said + '.']),
-    title: 'The equation?', truth: right, opts: options([
-      lopt(right, { ok: true, why: s.y + ' = start + rate × ' + s.x + '.' }),
-      lopt(storyLine(s, -rate, S), { trap: 'rate-sign', why: rate < 0 ? 'It goes down, so the ' + s.x + '-term is negative.' : 'It goes up, so the ' + s.x + '-term is positive.' }),
+    title: lead('The rate goes with ' + s.x + '. The start stands alone.', 'What is the equation?'), truth: right, opts: options([
+      lopt(right, { ok: true, why: 'The start is ' + S + ' and the rate is ' + n(rate) + ' for each ' + s.x + '. So ' + said + '.' }),
+      lopt(storyLine(s, -rate, S), { trap: 'rate-sign', why: rate < 0 ? 'It goes down, so the ' + s.x + '-term is negative. Use a minus.' : 'It goes up, so the ' + s.x + '-term is positive. Use a plus.' }),
       lopt(storyLine(s, S, rate), { trap: 'm-c-swapped', why: 'The rate goes with ' + s.x + '. The start value stands on its own.' }),
-      lopt(storyLine(s, rate, readings ? v1 : S + rate), { trap: readings ? 'start-is-first-reading' : 'start-at-1', why: 'The number on its own is the value at ' + s.x + ' = 0: ' + S + '.' }),
+      lopt(storyLine(s, rate, readings ? v1 : S + rate), { trap: readings ? 'start-is-first-reading' : 'start-at-1', why: 'The number on its own is the start, the value at ' + s.x + ' = 0. That is ' + S + '.' }),
     ], sameLine) });
     return { level: 'story', stage, story: s.id, x: s.x, y: s.y, S, rate, readings, t1, t2, v1, v2, text, qs,
       answer: s.y + ' = ' + S + (rate < 0 ? ' ' + MINUS + ' ' : ' + ') + term(Math.abs(rate), s.x) };
@@ -711,6 +726,7 @@ const Writer = (() => {
           const on = insidePoint(r.gen.a, r.gen.b, r.gen.d, (P) => P.x !== 0);
           drawn(q.grad, (v) => Dw.slope(on, v));
         }
+        if (q.move) drawn(q.move, (v) => Dw.tag({ x: -3, y: -4.5 }, v));
         drawn(only, (v) => (v.shape === 'general' ? Dw.gen(v.a, v.b, v.d) : Dw.mc(v.m, v.c)));
         // the right line in the wrong form (x-term negative) is the same line: it is drawn as words, not as a second line
         for (const o of only.opts) if (!o.ok && sameLineDraw(o.draw, only.draw)) o.draw = Dw.tag({ x: -3, y: -4.5 }, 'same line, wrong form');
