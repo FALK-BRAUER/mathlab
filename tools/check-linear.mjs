@@ -165,7 +165,7 @@ function checkScript(name, script, sol, eqs) {
     if (st.kind !== 'pick') ok(st.options.filter((o) => o.ok).length === 1, where, 'exactly one right option', st.prompt);
     const htmls = st.options.map((o) => o.html);
     ok(new Set(htmls).size === htmls.length, where, 'options look different', htmls.join(' | '));
-    ok(st.options.length >= 2, where, 'there is something to choose between', st.prompt);
+    ok(st.options.length >= 2 || st.confirm, where, 'there is something to choose between', st.prompt);
     ok(!/undefined|NaN|null/.test(htmls.join('') + st.prompt + st.writtenHTML), where, 'no undefined/NaN on screen', htmls.join(' | '));
     if (st.kind === 'value') {
       ok(L.eq(st.answer, sol[st.v]), where, 'value step lands on the answer', st.v + ' = ' + L.qText(st.answer));
@@ -206,6 +206,149 @@ for (let i = 0; i < N; i++) {
   const q = L.subPair({});
   checkScript('substitution', L.substitutionScript(q.eS, q.eO, q.solved, q.free), q.sol, [q.eS, q.eO]);
   checkScript('substitution-as-elimination', L.eliminationScript(q.eS, q.eO, MathLab.pick(['x', 'y'])), q.sol, [q.eS, q.eO]);
+}
+
+/* ---------------- micro steps: one decision per screen, asked, never told ---------------- */
+
+const strip = (h) => String(h).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const wordsOf = (h) => strip(h).split(' ').filter(Boolean).length;
+const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// words that name the method. Stage 1 and 2 ask; the method lives in the Stuck? ladder.
+const METHOD = /\b(swap|substitut\w*|replac\w*|eliminat\w*)\b|add the (two )?(lines|equations)/i;
+/** Evaluate "6(6) - 5(-1)" or "36 + 5" with plain JS, no Linear involved. */
+const evalPlain = (t) => Function('return (' + t.replace(/−/g, '-').replace(/(\d|\))\s*\(/g, '$1*(') + ')')();
+
+function checkMicro(name, script, stage, pair, kind) {
+  const steps = script.steps.map(L.present);
+  const names = steps.map((st) => st.name).join(' ');
+  const where = name + '/stage' + stage;
+  // 1. the chain, in order. Counted from the equations, not copied from the generator.
+  let want;
+  if (kind === 'sub') {
+    const bc = f(L.coef(pair.eO, pair.solved)) * f(pair.eS.k);
+    const rest = 'open collect' + (bc ? ' move' : '') + ' value-free';
+    want = (stage < 3 ? 'which-line what-is-letter ' : '') + 'put-in ' + (stage === 2 ? 'solve-free' : rest) + ' value-solved' + (stage < 3 ? ' check' : '');
+  } else {
+    const plan = (v) => { const a = Math.abs(f(L.coef(pair.e1, v))), b = Math.abs(f(L.coef(pair.e2, v))); let t = Math.max(a, b); while (t % a || t % b) t++; return { f1: t / a, f2: t / b }; };
+    const pl = plan(script.target);
+    const sc = [pl.f1 !== 1, pl.f2 !== 1].filter(Boolean).length;
+    want = (stage < 3 || steps[0].name === 'which-letter' ? 'which-letter ' : '') + (sc ? 'multipliers ' + Array(sc).fill('scale').join(' ') + ' ' : '') +
+      'add-or-take combine value-first ' + (stage === 2 ? 'back-value' : 'back-line back-value') + (stage < 3 ? ' check' : '');
+  }
+  ok(names === want, where, 'the chain is complete and in order', names + '  <>  ' + want);
+
+  for (const st of steps) {
+    const at = where + ':' + st.name;
+    if (stage < 3) ok(!METHOD.test(strip(st.prompt)), at, 'the question does not name the method', strip(st.prompt));
+    // 2. every step has a 3-rung ladder, short, and the first two do not give the answer
+    ok(Array.isArray(st.ladder) && st.ladder.length === 3, at, 'three Stuck? rungs');
+    if (!st.ladder) continue;
+    st.ladder.forEach((r, i) => ok(wordsOf(r) <= 25 && !/undefined|NaN/.test(r), at, 'rung ' + (i + 1) + ' is 25 words or fewer', strip(r)));
+    const right = st.options.find((o) => o.ok);
+    let given = null;
+    if (st.kind === 'value') given = new RegExp('\\b' + st.v + ' = ' + escRe(L.qText(st.answer)).replace(/[-−]/g, '[-−]') + '(?![\\d/])');
+    else if (st.kind === 'pick' && !st.confirm) given = new RegExp(escRe(strip(right.html).replace(/^[①②]\s*/, '')));
+    else if (st.writtenHTML) given = new RegExp(escRe(strip(st.writtenHTML)));
+    // the last rung shows every partial result: the number she lands on is in it, with the working before it
+    if (st.kind === 'value') ok(strip(st.ladder[2]).replace(/−/g, '-').includes(L.qText(st.answer).replace(/−/g, '-')) && /[×÷]|\+|−/.test(strip(st.ladder[2])), at, 'last rung shows the partial results and the answer', strip(st.ladder[2]));
+    if (given) for (const i of [0, 1]) ok(!given.test(strip(st.ladder[i])), at, 'rung ' + (i + 1) + ' does not say the answer', strip(st.ladder[i]));
+    // every wrong option says what went wrong, in words
+    for (const o of st.options.filter((x) => !x.ok)) ok(o.why && o.why.length > 15 && !/undefined|NaN/.test(o.why), at, 'a trap says why it is wrong', o.trap);
+  }
+
+  // 3. step 1 and 2 truths, derived from the equations, not from the generator's own flags
+  if (kind === 'sub' && stage < 3) {
+    const [s1, s2] = steps;
+    for (const o of s1.options) {
+      const shown = strip(o.html).replace(/^[①②]\s*/, '');
+      const letterAlone = /^[xy]$/.test(shown.split('=')[0].trim());
+      ok(letterAlone === !!o.ok, name + ':which-line', 'the right line is the one with a letter alone on the left', strip(o.html));
+    }
+    const nonzero = (e) => ['x', 'y'].filter((v) => !L.isZero(L.coef(e, v))).length;
+    ok(nonzero(pair.eS) === 2 && L.eq(L.coef(pair.eS, pair.solved), 1), name + ':which-line', 'line one has ' + pair.solved + ' with 1 in front');
+    ok(s1.options.some((o) => o.ok), name + ':which-line', 'at least one right answer');
+    for (const o of s2.options) {
+      const e = L.parseEquation(strip(o.html).replace(/−/g, '-'));
+      ok(!!e, name + ':what-is-letter', 'option parses as an equation', strip(o.html));
+      if (e) ok(L.equivalent(e, pair.eS) === !!o.ok, name + ':what-is-letter', o.ok ? 'the right option is line one rearranged' : 'a trap is a genuinely different line', (o.trap || 'right') + ': ' + strip(o.html));
+    }
+  }
+  // 4. the check step: numbers worked out by the checker itself
+  const chk = steps.find((st) => st.name === 'check');
+  if (stage < 3) {
+    ok(!!chk, where, 'ends with a check');
+    if (chk) {
+      const text = strip(chk.context).replace(/^[①②]\s*/, '');
+      ok(text.endsWith('✓'), where + ':check', 'the check comes out true', text);
+      const parts = text.replace(/\s*✓$/, '').split('=').map((x) => x.trim());
+      ok(parts.length === 3, where + ':check', 'shows the sum then the total', text);
+      if (parts.length === 3) {
+        const [a1, a2, a3] = parts.map(evalPlain);
+        ok(close(a1, a2) && close(a2, a3) && close(a3, f(chk.eq.k)), where + ':check', 'both ways of working it out agree with the right-hand side', text);
+      }
+      const direct = ['x', 'y'].reduce((acc, v) => acc + f(L.coef(chk.eq, v)) * f(script.sol[v]), 0);
+      ok(close(direct, f(chk.eq.k)), where + ':check', 'the solution makes the checked equation true');
+    }
+  } else ok(!chk, where, 'stage 3 has no check step');
+}
+
+for (let i = 0; i < Math.min(N, 200); i++) {
+  for (const stage of [1, 2, 3]) {
+    const q = L.subPair({});
+    const sub = L.substitutionScript(q.eS, q.eO, q.solved, q.free, stage);
+    checkScript('sub-micro/' + stage, sub, q.sol, [q.eS, q.eO]);
+    checkMicro('sub-micro', sub, stage, q, 'sub');
+    headSize('sub/stage' + stage, q, 'sub');
+    for (const shape of ['match', 'one', 'both']) {
+      const p = L.elimPair({ shape });
+      const el = L.eliminationScript(p.e1, p.e2, p.target, stage);
+      checkScript('elim-micro/' + stage, el, p.sol, [p.e1, p.e2]);
+      checkMicro('elim-micro/' + shape, el, stage, p, 'elim');
+      headSize('elim/' + shape + '/stage' + stage, p, 'elim');
+    }
+  }
+}
+
+/* ---------------- head-sized numbers, every stage ----------------
+   Every multiplication is a times-table fact (factors 12 or less), every total and every
+   step result is 100 or less, every division is exact. Worked out here with plain JS numbers,
+   from the two equations alone: not from the script. */
+function headSize(name, pair, kind) {
+  const nums = [];       // every number she meets on the way
+  const factors = [];    // every number she multiplies
+  const divs = [];       // [top, bottom] of every division
+  const v = (e, k) => f(L.coef(e, k)), K = (e) => f(e.k);
+  const sx = f(pair.sol.x), sy = f(pair.sol.y);
+  factors.push(sx, sy);
+  if (kind === 'sub') {
+    const free = pair.free, solved = pair.solved;
+    const m = -v(pair.eS, free), c = K(pair.eS), a = v(pair.eO, free), b = v(pair.eO, solved), k = K(pair.eO);
+    const fV = f(pair.sol[free]);
+    factors.push(m, c, a, b);
+    nums.push(b * m, b * c, a + b * m, k, k - b * c, m * fV, m * fV + c);
+    divs.push([k - b * c, a + b * m]);
+    factors.push(a + b * m);
+  } else {
+    const t = pair.target;
+    const o = t === 'x' ? 'y' : 'x';
+    const lcm = (p, q) => { let r = Math.max(p, q); while (r % p || r % q) r++; return r; };
+    const a1 = Math.abs(v(pair.e1, t)), a2 = Math.abs(v(pair.e2, t));
+    const Lc = lcm(a1, a2), g1 = Lc / a1, g2 = Lc / a2;
+    factors.push(v(pair.e1, 'x'), v(pair.e1, 'y'), v(pair.e2, 'x'), v(pair.e2, 'y'), g1, g2);
+    const s1 = [v(pair.e1, 'x'), v(pair.e1, 'y'), K(pair.e1)].map((q) => q * g1);
+    const s2 = [v(pair.e2, 'x'), v(pair.e2, 'y'), K(pair.e2)].map((q) => q * g2);
+    nums.push(...s1, ...s2, K(pair.e1), K(pair.e2));
+    const sameSign = Math.sign(v(pair.e1, t)) === Math.sign(v(pair.e2, t));
+    const comb = (i) => (sameSign ? s1[i] - s2[i] : s1[i] + s2[i]);
+    const iO = o === 'x' ? 0 : 1;
+    nums.push(comb(iO), comb(2));
+    divs.push([comb(2), comb(iO)]);
+    factors.push(comb(iO));
+  }
+  const where = name + '/head';
+  for (const n of factors) ok(Math.abs(n) <= 12, where, 'a factor is a times-table number (12 or less)', String(n));
+  for (const n of nums) ok(Math.abs(n) <= 100, where, 'a total or a step result is 100 or less', String(n));
+  for (const [top, bottom] of divs) ok(bottom !== 0 && Number.isInteger(top / bottom) && Math.abs(top / bottom) <= 12, where, 'the division is exact and small', top + ' ÷ ' + bottom);
 }
 
 /* ---------------- elimination: the method, and numbers a kid can work in her head ---------------- */
