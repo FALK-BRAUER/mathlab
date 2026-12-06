@@ -944,7 +944,7 @@ const Linear = (() => {
       // with 1 in front, dropping the bracket changes nothing — so it is no mistake there
       eq(b, 1) ? null : { disp: noBracket, ok: false, trap: 'sub-no-bracket', why: 'Keep the bracket. ' + qText(b) + ' multiplies all of (' + bracket + '), not just the first part.' },
       eq(b, 1) || droppedHolds || droppedSig(dropped) === droppedSig(noBracket) ? null
-        : { disp: dropped, ok: false, trap: 'sub-bracket-forgotten', why: 'You left the bracket out. Put the whole ' + solved + ' = ' + bracket + ' in brackets, with ' + qText(b) + ' in front.' },
+        : { disp: dropped, ok: false, trap: 'sub-bracket-forgotten', why: 'You left the bracket out. Put all of ' + bracket + ' in a bracket, with ' + qText(b) + ' in front.' },
       { disp: wrongLetter, ok: false, trap: 'sub-wrong-letter', why: 'Wrong letter. Swap out ' + solved + ', the letter ① tells you about. Leave ' + free + ' alone.' },
     ].filter(Boolean);
     const exprHTML = (terms) => MathLab.mathHTML(solved + ' = ' + sideHTML(terms));
@@ -1155,7 +1155,10 @@ const Linear = (() => {
     const vs = ['x', 'y'].filter((v) => !isZero(coef(e, v)));
     const body = vs.map((v, i) => {
       const c = coef(e, v);
-      return (i ? (c.n < 0 ? ' ' + MINUS + ' ' : ' + ') : (c.n < 0 ? MINUS : '')) + (eq(abs(c), 1) ? '' : qNice(abs(c))) + '(' + qNice(sol[v]) + ')';
+      const val = qNice(sol[v]);
+      // a 1 in front is not written: show the value alone, in brackets only when it is negative
+      const body1 = eq(abs(c), 1) ? (sol[v].n < 0 ? '(' + val + ')' : val) : qNice(abs(c)) + '(' + val + ')';
+      return (i ? (c.n < 0 ? ' ' + MINUS + ' ' : ' + ') : (c.n < 0 ? MINUS : '')) + body1;
     }).join('');
     const parts = vs.map((v) => mul(coef(e, v), sol[v]));
     const sums = parts.map((p, i) => (i ? (p.n < 0 ? ' ' + MINUS + ' ' + qNice(abs(p)) : ' + ' + qNice(p)) : qNice(p))).join('');
