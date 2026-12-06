@@ -4,7 +4,7 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=52e633c8 (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=e4ba2cd2 (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -13,7 +13,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=52e633c8.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=e4ba2cd2.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -1699,7 +1699,7 @@ MathLab.app('rule-finder', {
 
   /* ---------- her answer on the picture ----------
      A wrong answer is drawn dashed ("yours", numbered when she has given several), the right one joins it solid, with the
-     drawings built in shared/rules.js?v=c31ca8ba (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
+     drawings built in shared/rules.js?v=a8436bf7 (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
      (Grid.cover) and appears when the round is over with every answer on it (Grid.reveal), the page no longer sticky. */
 
   const isStd = (grid) => grid.opts.xMin === -6 && grid.opts.xMax === 6 && grid.opts.yMin === -6 && grid.opts.yMax === 6;
@@ -1903,6 +1903,7 @@ MathLab.app('rule-finder', {
               let x = cur[v] + Number(b.dataset.d) * step;
               if (kind === 'origin' && v !== 'a' && x === 0) x += Number(b.dataset.d);   // L needs a y-term; d = 0 would put L through O
               if (x < lo || x > hi) return;
+              if (kind === 'half' && !R.inRange({ ...cur, [v]: x }, kind)) return;   // p² + q² stays 100 or less
               cur = { ...cur, [v]: x };
               guess.innerHTML = '';
               draw();

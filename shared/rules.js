@@ -266,7 +266,7 @@ const Rules = (() => {
     },
   };
 
-  const inRange = (c, kind) => Object.entries(KINDS[kind].vary).every(([v, [lo, hi]]) => c[v] >= lo && c[v] <= hi) && (kind !== 'origin' || (c.b !== 0 && c.d !== 0));
+  const inRange = (c, kind) => Object.entries(KINDS[kind].vary).every(([v, [lo, hi]]) => c[v] >= lo && c[v] <= hi) && (kind !== 'half' || c.p * c.p + c.q * c.q <= 100) && (kind !== 'origin' || (c.b !== 0 && c.d !== 0));
   const caseKey = (c) => JSON.stringify(c);
 
   /** L for the point round: small a, b > 0 with no common factor, d from a grid point on it. */
@@ -288,19 +288,20 @@ const Rules = (() => {
     const rows = [];
     while (rows.length < 3) {
       let c;
-      if (KINDS[kind].inv === 1) c = { p: 2 * rnd(1, 8), q: 2 * rnd(1, 8) };
+      if (KINDS[kind].inv === 1) c = { p: 2 * rnd(1, 4), q: 2 * rnd(1, 4) };
       else if (kind === 'origin') { const a = rnd(1, 6), b = pick([-1, 1]) * rnd(1, 6); c = { a, b, d: pick([-1, 1]) * rnd(1, 12) }; }
       else c = { ...fixed, h: rnd(-5, 5), k: rnd(-5, 5) };
+      if (KINDS[kind].inv === 1 && c.p * c.p + c.q * c.q > 100) continue;         // every table the test gives stays head-sized
       if (!rows.some((r) => caseKey(r) === caseKey(c))) rows.push(c);
     }
-    if (KINDS[kind].inv === 1 && rows.every((r) => r.p === r.q)) rows[0].p = rows[0].q === 16 ? 2 : rows[0].q + 2;
+    if (KINDS[kind].inv === 1 && rows.every((r) => r.p === r.q)) rows[0].p = rows[0].q === 8 ? 2 : rows[0].q + 2;
     return rows;
   }
 
   /** AB for the sides p and q: short when the numbers are small, every piece when a square or the root is above 100. */
   const abWork = (p, q) => {
     const N = p * p + q * q;
-    return C.bigSum(p, q) ? 'AB: ' + C.pieces(p, q) : 'AB = √(' + n(p) + '² + ' + n(q) + '²) = √' + N + (surd(N) === '√' + N ? '' : ' = ' + surd(N)) + '.';
+    return 'AB: ' + C.pieces(p, q);
   };
   /** Rung 2 when p and q are k × 3-4-5 (or 5-12-13): the shortcut, and the last multiplication left to her. */
   const shortcutRung = (p, q, T) => (T.k === 2
@@ -528,7 +529,7 @@ const Rules = (() => {
   function verifyCase(kind, rows, fixed) {
     for (;;) {
       let c;
-      if (KINDS[kind].inv === 1) c = pick([{ p: 10, q: 24 }, { p: 24, q: 10 }, { p: 30, q: 40 }, { p: 16, q: 12 }, { p: 20, q: 48 }]);
+      if (KINDS[kind].inv === 1) c = pick([{ p: 6, q: 8 }, { p: 8, q: 6 }, { p: 4, q: 6 }, { p: 6, q: 4 }, { p: 8, q: 4 }, { p: 4, q: 8 }]);   // head-sized: squares up to 64, sums up to 100
       else if (kind === 'origin') c = pick([{ a: 4, b: -3, d: 12 }, { a: 3, b: -5, d: 15 }, { a: 7, b: 4, d: 28 }, { a: 5, b: -2, d: 10 }]);
       else c = { ...fixed, h: rnd(-5, 5), k: rnd(-5, 5) };
       if (!rows.some((r) => caseKey(r) === caseKey(c))) return c;
@@ -827,8 +828,8 @@ const Rules = (() => {
 
   function whyOAB(stage) {
     // whole lengths for the number example: legs of 10 or less before the test stage, test-sized after it
-    const [p, q] = pick(stage < 3 ? [[6, 8], [8, 6]] : [[6, 8], [8, 6], [12, 16], [16, 12], [10, 24]]);
-    const big = C.bigSum(p, q);
+    const [p, q] = pick([[6, 8], [8, 6]]);
+    const big = true;                                       // the pieces stay even when each one is small
     const N = p * p + q * q;
     const lines = [
       { id: 'given', text: 'A = (p, 0), B = (0, q)', ex: 'A = (' + p + ', 0), B = (0, ' + q + ')', because: 'Any triangle on the axes: p and q stand for any numbers.' },
@@ -1069,7 +1070,7 @@ const Rules = (() => {
     }
     if (topic === 'grad') {
       let p, q;
-      do { p = 2 * rnd(1, 6); q = 2 * rnd(1, 6); } while (p === q);
+      do { p = 2 * rnd(1, 5); q = 2 * rnd(1, 5); } while (p === q);
       err = pick(['lost-minus', 'upside-down', 'product-sign', 'added']);
       lines.push(mk('given', [p, q], null, 'A = (' + p + ', 0), B = (0, ' + q + '), M = (' + p / 2 + ', ' + q / 2 + ')'));
       const mAB = err === 'lost-minus' ? Q(q, p) : Q(-q, p);
