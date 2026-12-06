@@ -824,6 +824,268 @@ const Rules = (() => {
     return r;
   }
 
+  /* ================= guided: the two line rules as pictured steps (stages 1 and 2) =================
+     Falk, 2026-12-06: "can you draw that thing on x y coord. i do not understand" — "step by step + visual".
+     P through (h, k) and P through the origin are taught as a chain of one-decision steps, each with its own picture:
+       1 look at L: the walk along it           2 turn it a quarter: swap the numbers, change one sign
+       3 the number for one point (typed)       4 another point (typed), the lines are parallel
+       5 the same with letters (h, k), then the whole rule typed
+     (P through the origin has steps 1, 2, 3 with the point (0, 0), then the rule with a and b.)
+     Everything is built from small whole numbers and is plain data, so tools/check-coord.mjs can rebuild every drawing from
+     the words of the option. A scene is { base, solved }: specs drawn when the step starts, and when she has the right answer.
+       { kind: 'line', through, dx, dy, cls, text }   { kind: 'point', at, text, cls }
+       { kind: 'walk', from, to, text, cls, aid }     { kind: 'angle', at, to: [Q, R] }
+     `aid` specs are the arrows that help: stage 1 only. Each question has `draw` (the right answer) and `drawFor(option)`. */
+
+  const lineSpec = (through, A, B, cls, text) => ({ kind: 'line', through, dx: B, dy: -A, cls, text });   // Ax + By = k through a point
+  const dotSpec = (at, text, cls = 'hot') => ({ kind: 'point', at, text, cls });
+  const walkSpec = (from, to, text, cls) => ({ kind: 'walk', from, to, text, cls, aid: true });
+  const ptText = (p) => '(' + n(p.x) + ', ' + n(p.y) + ')';
+  const orWord = (v) => (v < 0 ? 'down' : 'up');
+  const readNum = (s) => { const t = String(s).replace(/[−–]/g, '-').trim(); return /^-?\d+$/.test(t) ? Number(t) : null; };
+  /** "3 × (−5) − 2 × 3 = −15 − 6 = −21": b × h − a × k, in pieces. */
+  const calcText = (b, a, h, k) => n(b) + ' × ' + par(h) + ' ' + MINUS + ' ' + n(a) + ' × ' + par(k) + ' = ' + n(b * h) + ' ' + MINUS + ' ' + par(a * k) + ' = ' + n(b * h - a * k);
+
+  function guided(kind) {
+    const point = kind === 'point';
+    let a, b, d, X0;
+    for (;;) {
+      a = rnd(2, 5); b = rnd(2, 5);                                      // no 1: "swap the 1 and the 4" has no 1 to see in x + 4y
+      if (gcd(a, b) !== 1 || a === b) continue;
+      X0 = { x: rnd(-3, 2), y: rnd(-3, 2) };
+      d = a * X0.x + b * X0.y;
+      if (!point && d === 0) continue;                                   // L misses the origin, so the corner has somewhere to be
+      if (X0.x + b > 6 || X0.x + a > 6 || X0.y - a < -6 || X0.y + b > 6) continue;   // every arrow stays on the picture
+      break;
+    }
+    const O = { x: 0, y: 0 }, thr = point ? X0 : O;
+    const total = point ? 5 : 3;
+    const Lt = lineText(line(a, b, d)), left = sum([[b, 'x'], [-a, 'y']]);
+    const off = (p) => Math.abs(a * p.x + b * p.y - d);                     // how far from L, in units of L's left side
+    // the table points (head-sized: coordinates within 5, every product a times-table fact) and the one with letters
+    const T = [];
+    if (point) {
+      while (T.length < 3) {
+        const p = { x: rnd(-5, 5), y: rnd(-5, 5) };
+        if (off(p) < 3 || (p.x === X0.x && p.y === X0.y)) continue;
+        if (T.some((t) => t.x === p.x || b * t.x - a * t.y === b * p.x - a * p.y)) continue;   // different x, so the dots tell apart; different numbers
+        T.push(p);
+      }
+    }
+    let H = null;
+    if (point) {
+      for (;;) {
+        const p = { x: rnd(-5, 5), y: rnd(-5, 5) };
+        const vals = [b * p.x - a * p.y, b * p.y - a * p.x, a * p.x + b * p.y];
+        if (off(p) < 3 || p.x === p.y || p.x === 0 || new Set(vals).size < 3 || vals[0] === d) continue;
+        if (T.some((t) => t.x === p.x && t.y === p.y)) continue;
+        H = p; break;
+      }
+    }
+    const Lline = { kind: 'line', through: b ? { x: 0, y: d / b } : { x: d / a, y: 0 }, dx: b, dy: -a, cls: 'plain', text: 'L' };
+    const cross = point ? X0 : { x: a * d / (a * a + b * b), y: b * d / (a * a + b * b) };   // where L and P meet
+    const cornerAt = (p) => ({ kind: 'angle', at: p, to: [{ x: p.x + b, y: p.y - a }, { x: p.x + a, y: p.y + b }] });
+    const rowCls = ['row1', 'row2', 'row3'];
+    const K = T.map((p) => b * p.x - a * p.y);
+    const rowLine = (i) => lineSpec(T[i], b, -a, rowCls[i], left + ' = ' + n(K[i]));
+    const R0 = (say, pulse) => (pulse ? { say, pulse } : { say });
+    const steps = [];
+
+    /* ---- step 1: look at L ---- */
+    {
+      const mk = (k, dir, o) => ({ text: k + ' ' + orWord(dir), val: k + ' ' + orWord(dir), draw: { kind: 'line', through: X0, dx: b, dy: dir * k }, ...o });
+      const list = [
+        mk(a, -1, { ok: true, why: 'Yes. L goes ' + b + ' right and ' + a + ' down. The ' + a + ' and the ' + b + ' come from ' + Lt + '.' }),
+        mk(a, 1, { trap: 'up-not-down', why: 'That line goes up. L goes down when you go right. Look at the dashed line and pick again.' }),
+        mk(b, -1, { trap: 'steps-swapped', why: 'You walk ' + b + ' right already, so ' + b + ' is the across. The other number, ' + a + ', is the up or down.' }),
+        mk(b, 1, { trap: 'both-wrong', why: 'L goes down, and the ' + b + ' is the across. The up or down is the ' + a + '. Pick again.' }),
+      ];
+      const q = {
+        id: 'look', kind: 'choice', opts: options(list, (u, v) => u === v),
+        title: 'Step 1 of ' + total + '. Which way does L go? L is ' + Lt + '. The dot is on L. Walk ' + b + ' right along L. Then how far do you go?',
+        rungs: [
+          R0('Look at the picture. L is the grey line. When you walk to the right, does L go up or down?', PIC),
+          R0('In ' + Lt + ', one number is across. The other is up or down. Which is which?'),
+          R0('You walk ' + b + ' right, so the ' + b + ' is the across. The other number, ' + a + ', is the up or down. L goes down: <b>' + a + ' down</b>.'),
+        ],
+      };
+      q.drawFor = (o) => o.draw; q.draw = q.opts.find((o) => o.ok).draw;
+      steps.push({
+        id: 'look', q,
+        scene: {
+          base: [Lline, dotSpec(X0, ptText(X0)), walkSpec(X0, { x: X0.x + b, y: X0.y }, b + ' right', 'xstep')],
+          solved: [walkSpec({ x: X0.x + b, y: X0.y }, { x: X0.x + b, y: X0.y - a }, a + ' down', 'ystep')],
+        },
+      });
+    }
+
+    /* ---- step 2: turn it a quarter ---- */
+    {
+      const at = (A, B) => lineSpec(thr, A, B, 'seg');
+      const opt = (A, B, o) => ({ text: sum([[A, 'x'], [B, 'y']]), val: sum([[A, 'x'], [B, 'y']]), draw: at(A, B), ...o });
+      const list = [
+        opt(b, -a, { ok: true, why: 'Yes. ' + left + ' goes ' + a + ' right and ' + b + ' up. That makes a right angle with L' + (point ? ', and it goes through the dot.' : '.') }),
+        opt(b, a, { trap: 'swap-no-flip', why: 'You swapped, but you did not change a sign. Look at the dashed line: it is not at a right angle with L. Change one sign too.' }),
+        opt(a, -b, { trap: 'flip-no-swap', why: 'You changed a sign, but you did not swap. Swap the ' + a + ' and the ' + b + ' too.' }),
+      ];
+      const q = {
+        id: 'turn', kind: 'choice', opts: options(list, (u, v) => u === v),
+        title: 'Step 2 of ' + total + '. Turn it a quarter. A quarter turn makes a right angle. To turn the line, swap the ' + a + ' and the ' + b + ' and change one sign. '
+          + (point ? 'The new line goes through the dot. ' : 'The new line goes through the origin, O. ') + 'Which line is that?',
+        rungs: [
+          R0('Look at L: ' + b + ' right, ' + a + ' down. The new line must make a corner like a square with L.', PIC),
+          R0('Use the same two numbers, ' + a + ' and ' + b + ', but swap their places. Then change one sign. The x part comes first.'),
+          R0('Swapped, the ' + b + ' goes with x and the ' + a + ' with y. Change one sign: <b>' + left + '</b>.'),
+        ],
+      };
+      q.drawFor = (o) => o.draw; q.draw = q.opts.find((o) => o.ok).draw;
+      steps.push({
+        id: 'turn', q,
+        scene: {
+          base: [Lline, dotSpec(thr, point ? ptText(X0) : 'O')],
+          solved: [
+            ...(Math.abs(cross.x) < 5.5 && Math.abs(cross.y) < 5.5 ? [cornerAt(cross)] : []),
+            walkSpec(thr, { x: thr.x + a, y: thr.y }, a + ' right', 'xstep'),
+            walkSpec({ x: thr.x + a, y: thr.y }, { x: thr.x + a, y: thr.y + b }, b + ' up', 'ystep'),
+          ],
+        },
+      });
+    }
+
+    /* ---- a typed number: put a point into the left side ---- */
+    const numQ = (id, title, p, rungs, said) => {
+      const want = b * p.x - a * p.y;
+      const traps = [
+        { val: b * p.y - a * p.x, trap: 'h-k-swapped', why: 'x = ' + n(p.x) + ' goes with the ' + b + 'x. y = ' + n(p.y) + ' goes with the ' + a + 'y. Try again.' },
+        { val: b * p.x + a * p.y, trap: 'sign-slip', why: 'The sign in the middle is minus: ' + left + '. Take the ' + a + ' × ' + par(p.y) + ' away.' },
+      ].filter((t, i, all) => t.val !== want && all.findIndex((u) => u.val === t.val) === i);
+      return {
+        id, kind: 'num', title, label: left + ' =', truth: want, traps, rungs,
+        read: readNum,
+        check(v) {
+          if (v === want) return { ok: true, why: 'Yes. ' + calcText(b, a, p.x, p.y) + '. ' + said };
+          const t = traps.find((x) => x.val === v);
+          return { ok: false, trap: t && t.trap, why: t ? t.why : 'Not quite. Work out ' + b + ' × ' + par(p.x) + ' first, then ' + a + ' × ' + par(p.y) + '. Then take the second away from the first.' };
+        },
+        drawFor: (o) => eqLine(b, -a, Number(o.val)),
+        draw: eqLine(b, -a, want),
+      };
+    };
+
+    if (point) {
+      /* ---- step 3: the first table point ---- */
+      steps.push({
+        id: 'num1',
+        q: numQ('num1', 'Step 3 of 5. A point is on a line when its numbers fit the equation. Table point 1 is ' + ptText(T[0]) + '. Put x = ' + n(T[0].x) + ' and y = ' + n(T[0].y) + ' into ' + left + '. What number do you get?', T[0], [
+          R0('The dot on the picture is ' + ptText(T[0]) + '. The new line goes through it. So its numbers must fit the equation.', PIC),
+          R0('Put x = ' + n(T[0].x) + ' and y = ' + n(T[0].y) + ' into ' + left + '. Do ' + b + ' × ' + par(T[0].x) + ' first, then ' + a + ' × ' + par(T[0].y) + '.'),
+          R0(b + ' × ' + par(T[0].x) + ' = ' + n(b * T[0].x) + ' and ' + a + ' × ' + par(T[0].y) + ' = ' + n(a * T[0].y) + '. Then ' + n(b * T[0].x) + ' ' + MINUS + ' ' + par(a * T[0].y) + ' = <b>' + n(K[0]) + '</b>.'),
+        ], 'So the line for row 1 is ' + left + ' = ' + n(K[0]) + '. It goes through ' + ptText(T[0]) + '.'),
+        scene: { base: [Lline, dotSpec(T[0], ptText(T[0]), 'row1')], solved: [rowLine(0)] },
+      });
+      /* ---- step 4: other points ---- */
+      steps.push({
+        id: 'num2',
+        q: numQ('num2', 'Step 4 of 5. Other points. The left side stays ' + left + '. Only the number changes. Row 2, ' + ptText(T[1]) + ': ' + calcText(b, a, T[1].x, T[1].y) + '. Row 3 is ' + ptText(T[2]) + '. What number do you get?', T[2], [
+          R0('Same left side, ' + left + '. Only the point changes. The new dot is ' + ptText(T[2]) + '.', PIC),
+          R0('Put x = ' + n(T[2].x) + ' and y = ' + n(T[2].y) + ' in. Do ' + b + ' × ' + par(T[2].x) + ' first, then ' + a + ' × ' + par(T[2].y) + '.'),
+          R0(b + ' × ' + par(T[2].x) + ' = ' + n(b * T[2].x) + ' and ' + a + ' × ' + par(T[2].y) + ' = ' + n(a * T[2].y) + '. Then ' + n(b * T[2].x) + ' ' + MINUS + ' ' + par(a * T[2].y) + ' = <b>' + n(K[2]) + '</b>.'),
+        ], 'The three lines are parallel: they all go the same way. Only the number changes.'),
+        scene: { base: [Lline, rowLine(0), rowLine(1), dotSpec(T[0], ptText(T[0]), 'row1'), dotSpec(T[1], ptText(T[1]), 'row2'), dotSpec(T[2], ptText(T[2]), 'row3')], solved: [rowLine(2)] },
+      });
+      /* ---- step 5: letters ---- */
+      const num = (text) => numOf(text, { h: H.x, k: H.y });
+      const lo = (text, o) => ({ text, val: text, draw: eqLine(b, -a, num(text)), ...o });
+      const rt = sum([[b, 'h'], [-a, 'k']]);
+      const list = [
+        lo(rt, { ok: true, why: 'Yes. ' + left + ' with x = h and y = k gives ' + rt + '. The line through (h, k) is ' + left + ' = ' + rt + '.' }),
+        lo(sum([[b, 'k'], [-a, 'h']]), { trap: 'h-k-swapped', why: 'That puts k where x goes. x is h, so h goes with the ' + b + 'x. Write ' + b + 'h.' }),
+        lo(sum([[a, 'h'], [b, 'k']]), { trap: 'L-side', why: 'That is L\'s left side, ' + sum([[a, 'x'], [b, 'y']]) + '. Use the left side of the new line, ' + left + '.' }),
+      ];
+      const q5 = {
+        id: 'letters', kind: 'choice', opts: options(list, (u, v) => u === v),
+        title: 'Step 5 of 5. Now any point, called (h, k). Its x is h and its y is k. Put them into ' + left + '. What is the number?',
+        rungs: [
+          R0('The point on the picture is called (h, k). Its x is h and its y is k. It is not on L.', PIC),
+          R0('In ' + left + ', put h where x is and k where y is. Which letter goes with the ' + b + '?'),
+          R0('x becomes h and y becomes k. So ' + left + ' becomes <b>' + rt + '</b>.'),
+        ],
+      };
+      q5.drawFor = (o) => o.draw; q5.draw = q5.opts.find((o) => o.ok).draw;
+      const truth = left + ' = ' + rt;
+      steps.push({
+        id: 'letters', q: q5,
+        scene: { base: [Lline, dotSpec(H, '(h, k)', 'row3')], solved: [lineSpec(H, b, -a, 'seg', left + ' = ' + rt)] },
+      });
+      const lt = (text, o) => ({ text, val: text, draw: lineOfText(text, { h: H.x, k: H.y }), ...o });
+      const qr = {
+        id: 'rule', kind: 'rule', truth,
+        title: 'Put it together. Write the rule for P: the line through (h, k) at a right angle with L. Use ' + left + ' and your number from step 5.',
+        opts: options([
+          lt(truth, { ok: true, why: 'Left side ' + left + ', right side ' + rt + '.' }),
+          lt(left + ' = ' + sum([[b, 'k'], [-a, 'h']]), { trap: 'h-k-swapped', why: 'h goes with x, k goes with y.' }),
+          lt(left + ' = ' + n(d), { trap: 'carry-d', why: 'The ' + n(d) + ' belongs to L. The point (h, k) decides the number.' }),
+          lt(sum([[a, 'x'], [b, 'y']]) + ' = ' + sum([[a, 'h'], [b, 'k']]), { trap: 'parallel', why: 'Those are L\'s own numbers: that line goes the same way as L.' }),
+        ], sameRuleOn([{ h: H.x, k: H.y }, ...AB_CASES])),
+        rungs: [
+          R0('The left side of P is still ' + left + '. The right side is the number you found in step 5.', PIC),
+          R0('Write P, then the left side, then =, then the number with h and k. Tap the letters on the keypad.'),
+          R0('The left side is ' + left + '. The right side is ' + rt + '. So P is <b>' + truth + '</b>.'),
+        ],
+      };
+      qr.drawFor = (o) => lineOfText(o.text === undefined ? o.val : o.text, { h: H.x, k: H.y });
+      qr.draw = qr.opts.find((o) => o.ok).draw;
+      steps.push({ id: 'rule', q: qr, typed: { label: 'P:', keys: ['x', 'y', 'h', 'k'], truth, judge: 'line' }, scene: { base: [Lline, dotSpec(H, '(h, k)', 'row3')], solved: [] } });
+    } else {
+      /* ---- origin: step 3, the number is 0 ---- */
+      steps.push({
+        id: 'num1',
+        q: numQ('num1', 'Step 3 of 3. The new line goes through the origin, O. At O, x = 0 and y = 0. Put them into ' + left + '. What number do you get?', O, [
+          R0('The dot on the picture is the origin, O. Its numbers are x = 0 and y = 0.', PIC),
+          R0('Put x = 0 and y = 0 into ' + left + '. Do ' + b + ' × 0 first, then ' + a + ' × 0.'),
+          R0(b + ' × 0 = 0 and ' + a + ' × 0 = 0. Then 0 ' + MINUS + ' 0 = <b>0</b>.'),
+        ], 'So P is ' + left + ' = 0. It goes through O.'),
+        scene: { base: [Lline, dotSpec(O, 'O', 'row1')], solved: [lineSpec(O, b, -a, 'row1', left + ' = 0')] },
+      });
+      /* ---- origin: the rule with a and b, the same L drawn ---- */
+      const c = { a, b, d, h: 0, k: 0 };
+      const q = letters('origin', null, null);
+      q.id = 'rule';
+      q.title = 'Now with letters. L is ax + by = d. Which rule gives P, through the origin? Your numbers: L was ' + Lt + ' and P was ' + left + ' = 0.';
+      q.rungs = [
+        R0('Compare your two lines, letter by letter. L was ' + Lt + '. P was ' + left + ' = 0.', PIC),
+        R0('In L, a = ' + a + ' and b = ' + b + '. In P, the ' + b + ' and the ' + a + ' changed places, and one sign changed.'),
+        R0('P has b in front of x and −a in front of y. The right side is 0. So <b>bx − ay = 0</b>.'),
+      ];
+      // the words for this round: in the numbers she just used (the same explanations, without the hard words)
+      const WHY0 = {
+        'swap-no-flip': 'You swapped, but you did not change a sign. That line is not at a right angle with L.',
+        parallel: 'That is L\'s own a and b. That line goes the same way as L.',
+        'carry-d': 'P goes through the origin. At the origin x and y are 0, so the number is 0, not d.',
+      };
+      for (const o of q.opts) o.why = o.ok ? 'Yes. b in front of x, −a in front of y, and 0 on the right. Your numbers gave ' + left + ' = 0.' : WHY0[o.trap] || o.why;
+      q.drawFor = (o) => lineOfText(o.text === undefined ? o.val : o.text, c);
+      for (const o of q.opts) o.draw = q.drawFor(o);
+      q.draw = q.opts.find((o) => o.ok).draw;
+      steps.push({ id: 'rule', q, scene: { base: [Lline, dotSpec(O, 'O', 'row1')], solved: [lineSpec(O, b, -a, 'seg', left + ' = 0')] } });
+    }
+
+    const explain = '<ol><li>L is ' + Lt + '. From a point on L, walk ' + b + ' right and ' + a + ' down. That is the way L goes.</li>'
+      + '<li>Turn it a quarter: swap the ' + a + ' and the ' + b + ' and change one sign. The new line is ' + left + '. It goes ' + a + ' right and ' + b + ' up, at a right angle with L.</li>'
+      + (point
+        ? '<li>Through ' + ptText(T[0]) + ': ' + calcText(b, a, T[0].x, T[0].y) + '. So ' + left + ' = ' + n(K[0]) + '.</li>'
+          + '<li>Other points: the left side stays ' + left + '. Only the number changes. ' + ptText(T[1]) + ' gives ' + n(K[1]) + ' and ' + ptText(T[2]) + ' gives ' + n(K[2]) + '. The lines are parallel.</li>'
+          + '<li>Any point (h, k): the number is ' + sum([[b, 'h'], [-a, 'k']]) + '. So P: ' + left + ' = ' + sum([[b, 'h'], [-a, 'k']]) + '.</li></ol>'
+        : '<li>Through the origin, x = 0 and y = 0. ' + b + ' × 0 ' + MINUS + ' ' + a + ' × 0 = 0. So P is ' + left + ' = 0.</li>'
+          + '<li>With letters: L is ax + by = d. Swap a and b, change one sign, and the number is 0. P: bx − ay = 0.</li></ol>');
+
+    return {
+      kind, inv: 2, a, b, d, X0, T, H, K, steps, explain, left, Lt, thr, cross,
+      solution: point ? left + ' = ' + sum([[b, 'h'], [-a, 'k']]) : 'bx − ay = 0',
+      short: 'L: ' + Lt,
+    };
+  }
+
   /* ================= why: the faded worked proof ================= */
 
   function whyOAB(stage) {
@@ -1121,7 +1383,7 @@ const Rules = (() => {
 
   return {
     parse, parseRule, exact, approx, lineAt, judgeExpr, judgeLine, judge, PQ_CASES, AB_CASES,
-    KINDS, tri, lineText, sum, inRange, caseKey, predict, explore,
+    KINDS, tri, lineText, sum, inRange, caseKey, predict, explore, guided,
     whyOAB, whyPerp, CARDS, card, mistakeRound, lineRight, MISTAKE_WHY,
     rungsOf: (r, q, c) => (q.rungsFor ? q.rungsFor(c, { pic: r.stage < 3 }) : q.rungs),
   };

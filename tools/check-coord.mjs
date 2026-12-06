@@ -1803,6 +1803,257 @@ for (let i = 0; i < N * 3; i++) {
   if (r.topic === 'om' || r.topic === 'grad') { const [p, q] = r.lines[0].args; ok(p <= 10 && q <= 10 && (r.topic === 'grad' || p * p + q * q <= 100), 'mental load rule-finder mistake', `A(${p}, 0), B(0, ${q})`); }
 }
 
+/* ---------------- Rule Finder: the line rules as pictured steps (Rules.guided, stages 1 and 2) ----------------
+   Falk, 2026-12-06: "can you draw that thing on x y coord" — "step by step + visual". Every drawing is rebuilt here from the WORDS
+   of its option or step (the title, the label, the dot's text), with plain floats and no Rules code:
+     - L is read back from its text; the turned line is perpendicular to it (normals at right angles: a·A + b·B = 0)
+     - every table line passes through its dot, every table line is parallel to the others, the (h, k) dot is not on L
+     - the right option is the one whose words are true; every trap is false; a wrong answer is drawn apart from the right one
+     - a typed number is judged by its own sum, and a wrong number is drawn as the line it says */
+
+const gdTraps = new Set();
+let gdWrong = 0, gdWrongApart = 0, gdBuilt = 0;
+const gdPt = (text) => { const m = /\((−?\d+), (−?\d+)\)/.exec(text); return m ? { x: Number(m[1].replace('−', '-')), y: Number(m[2].replace('−', '-')) } : null; };
+const gdNum = (s) => Number(String(s).replace('−', '-'));
+/** The line Ax + By = k as the drawing the app takes: through a point on it, direction (B, −A). */
+const gdLine = (A, B, k) => ({ kind: 'line', through: B ? { x: 0, y: k / B } : { x: k / A, y: 0 }, dx: B, dy: -A });
+const gdOn = (s, A, B, k) => close(A * s.through.x + B * s.through.y, k);
+const gdAllText = (g) => {
+  const out = [g.explain];
+  for (const s of g.steps) {
+    out.push(s.q.title, ...s.q.rungs.map((r) => r.say));
+    for (const o of s.q.opts || []) out.push(o.why || '');
+  }
+  return out;
+};
+
+function checkGuided(kind) {
+  const g = RF.guided(kind), where = `rule-finder guided ${kind}`;
+  gdBuilt++;
+  const L0 = eqnOf(g.Lt);                                             // L: a·x + b·y = k, read back from its text
+  const La = L0.a, Lb = L0.b, Lk = L0.k;
+  ok(Number.isInteger(La) && Number.isInteger(Lb) && La >= 2 && La <= 5 && Lb >= 2 && Lb <= 5 && La !== Lb, where, `L "${g.Lt}" is not head-sized (2 to 5, different)`);
+  ok(Math.abs(Lk) <= 100, where, `L's number ${Lk} is over 100`);
+  ok(g.steps.length === (kind === 'point' ? 6 : 4), where, `${g.steps.length} steps`);
+  const left = eqnOf(g.left + ' = 0');
+  ok(close(left.a * La + left.b * Lb, 0) && left.a > 0, where, `the turned left side "${g.left}" is not at a right angle with L (normals ${left.a},${left.b} and ${La},${Lb})`);
+  const A = left.a, B = left.b;
+
+  // every scene: the specs are sane, every dot's words say where its drawing is, L is drawn where its text says
+  const dots = {};
+  for (const s of g.steps) for (const [part, specs] of [['base', s.scene.base], ['solved', s.scene.solved]]) {
+    for (const sp of specs) {
+      const w = `${where} ${s.id} ${part}`;
+      if (sp.kind === 'line') {
+        ok(sp.dx !== 0 || sp.dy !== 0, w, 'a line with no direction');
+        if (sp.text === 'L') ok(gdOn(sp, La, Lb, Lk) && close(sp.dx * La + sp.dy * Lb, 0), w, 'L is not drawn where its text says');
+      } else if (sp.kind === 'point') {
+        ok(Math.abs(sp.at.x) <= 5 && Math.abs(sp.at.y) <= 5, w, `dot at ${JSON.stringify(sp.at)} is off the head-sized grid`);
+        const p = gdPt(sp.text || '');
+        if (p) ok(p.x === sp.at.x && p.y === sp.at.y, w, `dot says ${sp.text} but sits at ${JSON.stringify(sp.at)}`);
+        else if (sp.text === 'O') ok(sp.at.x === 0 && sp.at.y === 0, w, 'the dot O is not the origin');
+        if (part === 'base') dots[s.id] = dots[s.id] || [];
+        if (part === 'base') dots[s.id].push(sp);
+      } else if (sp.kind === 'walk') {
+        ok(Math.abs(sp.to.x) <= 6 && Math.abs(sp.to.y) <= 6 && Math.abs(sp.from.x) <= 6 && Math.abs(sp.from.y) <= 6, w, 'an arrow leaves the picture');
+        const m = /^(\d+) (right|up|down)$/.exec(sp.text);
+        ok(!!m, w, `arrow words "${sp.text}"`);
+        if (m) { const len = Number(m[1]), dxy = m[2] === 'right' ? [len, 0] : [0, m[2] === 'up' ? len : -len]; ok(close(sp.to.x - sp.from.x, dxy[0]) && close(sp.to.y - sp.from.y, dxy[1]), w, `arrow "${sp.text}" is drawn ${sp.to.x - sp.from.x}, ${sp.to.y - sp.from.y}`); }
+      } else if (sp.kind === 'angle') {
+        const u = [sp.to[0].x - sp.at.x, sp.to[0].y - sp.at.y], v = [sp.to[1].x - sp.at.x, sp.to[1].y - sp.at.y];
+        ok(close(u[0] * v[0] + u[1] * v[1], 0), w, 'the right-angle corner is not a right angle');
+        ok(close(La * sp.at.x + Lb * sp.at.y, Lk), w, 'the corner is not on L');
+        ok(close(u[0] * La + u[1] * Lb, 0), w, 'the corner\'s first side does not run along L');
+      }
+    }
+  }
+
+  const look = g.steps.find((s) => s.id === 'look').q, turn = g.steps.find((s) => s.id === 'turn').q;
+  // the dot of step 1 is on L, whatever the picture says
+  const X0 = dots.look.find((d) => gdPt(d.text)).at;
+  ok(close(La * X0.x + Lb * X0.y, Lk), where, `the dot ${JSON.stringify(X0)} of step 1 is not on L`);
+  const across = Number(/Walk (\d+) right/.exec(look.title)[1]);
+  ok(across === Lb, where, `step 1 walks ${across} right, L's y-number is ${Lb}`);
+  for (const o of look.opts) {
+    const m = /^(\d+) (up|down)$/.exec(o.text), dy = (m[2] === 'up' ? 1 : -1) * Number(m[1]);
+    const truth = close(La * (X0.x + across) + Lb * (X0.y + dy), Lk);          // the end of the walk is on L again
+    ok(truth === !!o.ok, `${where} look`, `"${o.text}" is ${truth ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+    ok(G.sameDraw(o.draw, { kind: 'line', through: X0, dx: across, dy }), `${where} look`, `"${o.text}" is drawn as ${JSON.stringify(o.draw)}`);
+    if (o.trap) gdTraps.add(o.trap);
+  }
+  const lookSolved = g.steps.find((s) => s.id === 'look').scene.solved[0], lookBase = g.steps.find((s) => s.id === 'look').scene.base.find((x) => x.kind === 'walk');
+  ok(close(lookSolved.to.x, X0.x + across) && close(lookSolved.to.y, X0.y - La) && close(La * lookSolved.to.x + Lb * lookSolved.to.y, Lk), `${where} look`, 'the finished walk does not end on L');
+  ok(close(lookBase.to.x, X0.x + across), `${where} look`, 'the first arrow is not the walk across');
+
+  // the turned line: through the dot (or O), at a right angle with L
+  const thrDot = dots.turn.find((d) => d.kind === 'point').at;
+  if (kind === 'point') ok(thrDot.x === X0.x && thrDot.y === X0.y, `${where} turn`, 'the turned line does not go through the step-1 dot');
+  else ok(thrDot.x === 0 && thrDot.y === 0, `${where} turn`, 'P does not go through the origin');
+  for (const o of turn.opts) {
+    const e = eqnOf(o.text + ' = 0');
+    const truth = close(e.a * La + e.b * Lb, 0);
+    ok(truth === !!o.ok, `${where} turn`, `"${o.text}" is ${truth ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+    ok(G.sameDraw(o.draw, gdLine(e.a, e.b, e.a * thrDot.x + e.b * thrDot.y)), `${where} turn`, `"${o.text}" is drawn as ${JSON.stringify(o.draw)}`);
+    if (o.trap) gdTraps.add(o.trap);
+  }
+  checkChoiceG(`${where} turn`, turn);
+  checkChoiceG(`${where} look`, look);
+  const turnSolved = g.steps.find((s) => s.id === 'turn').scene.solved;
+  // the steps of the turned line: a right, then b up, end on it
+  const [r1, r2] = turnSolved.filter((x) => x.kind === 'walk');
+  ok(close(A * (r2.to.x - thrDot.x) + B * (r2.to.y - thrDot.y), 0), `${where} turn`, `the arrows "${r1.text}", "${r2.text}" do not end on the turned line`);
+
+  // typed numbers
+  for (const s of g.steps.filter((x) => x.q.kind === 'num')) {
+    const q = s.q, w = `${where} ${s.id}`;
+    let p;
+    if (kind === 'point') p = s.id === 'num1' ? gdPt(/Table point 1 is (\([^)]*\))/.exec(q.title)[1]) : gdPt(/Row 3 is (\([^)]*\))/.exec(q.title)[1]);
+    else p = { x: 0, y: 0 };
+    const lab = eqnOf(q.label.replace(/ =$/, '') + ' = 0');
+    ok(lab.a === A && lab.b === B, w, `the box says "${q.label}", the turned left side is ${A}, ${B}`);
+    const want = A * p.x + B * p.y;
+    ok(q.truth === want, w, `truth ${q.truth}, worked out here ${want}`);
+    ok(q.check(want).ok && !q.check(want + 1).ok && !q.check(want - 1).ok, w, 'check does not judge by the sum');
+    ok(q.read('−' + 5) === -5 && q.read('-5') === -5 && q.read('7') === 7 && q.read('') === null && q.read('x') === null, w, 'typed number read wrongly');
+    ok(G.sameDraw(q.draw, gdLine(A, B, want)) && gdOn(q.draw, A, B, want), w, 'the truth is not drawn where its sum says');
+    // the dot is on the right line, and on no wrong one
+    for (let v = -30; v <= 30; v++) {
+      const d = q.drawFor({ val: v });
+      const through = close(A * p.x + B * p.y, v);
+      ok(G.sameDraw(d, gdLine(A, B, v)), w, `typed ${v} is drawn as ${JSON.stringify(d)}`);
+      ok(G.sameDraw(d, q.draw) === (v === want), w, `typed ${v}: drawn like the truth is ${G.sameDraw(d, q.draw)}`);
+      ok(through === (v === want), w, 'the dot is on a wrong line');
+    }
+    for (const t of q.traps) {
+      ok(t.val !== want, w, `trap ${t.trap} equals the truth`);
+      const j = q.check(t.val);
+      ok(!j.ok && j.trap === t.trap && /\w/.test(j.why), w, `trap ${t.trap} not named`);
+      gdTraps.add(t.trap);
+      gdWrong++; gdWrongApart++;
+    }
+    ok(!q.check(want + 3).ok && /Not quite/.test(q.check(want + 3).why), w, 'a plain wrong number has no feedback');
+    // the sum shown in pieces ends in the answer
+    const said = rNorm(q.check(want).why);
+    ok(said.includes('= ' + rNorm(String(want))) , w, `the right answer's feedback does not show the sum: "${said}"`);
+    // the lines in the scenes
+    for (const sp of [...s.scene.base, ...s.scene.solved].filter((x) => x.kind === 'line' && x.text !== 'L')) {
+      const m = /^(.+) = (−?\d+)$/.exec(sp.text);
+      ok(!!m, w, `line words "${sp.text}"`);
+      if (!m) continue;
+      const e = eqnOf(m[1] + ' = 0'), k = gdNum(m[2]);
+      ok(e.a === A && e.b === B && gdOn(sp, A, B, k), w, `the line "${sp.text}" is drawn off its words`);
+    }
+  }
+
+  if (kind === 'point') {
+    // the table: three dots, three parallel lines each through its dot, the (h, k) dot off L
+    const n1 = g.steps.find((s) => s.id === 'num1'), n2 = g.steps.find((s) => s.id === 'num2'), w = `${where} table`;
+    const T = [n1.scene.base.find((x) => x.kind === 'point'), ...n2.scene.base.filter((x) => x.kind === 'point')].map((x) => x.at);
+    const row = (t) => ({ ...t, K: A * t.x + B * t.y, off: La * t.x + Lb * t.y - Lk });
+    const rows = [T[0], ...n2.scene.base.filter((x) => x.kind === 'point').slice(1).map((x) => x.at)].map(row);
+    ok(rows.length === 3 && new Set(rows.map((r) => r.K)).size === 3 && new Set(rows.map((r) => r.x + ',' + r.y)).size === 3, w, 'the three rows repeat');
+    ok(rows.every((r) => r.off !== 0 && Math.abs(r.x) <= 5 && Math.abs(r.y) <= 5 && Math.abs(r.K) <= 100), w, 'a row is on L, or not head-sized');
+    // lines of step 4: each through its dot, parallel, perpendicular to L
+    const lines = n2.scene.base.filter((x) => x.kind === 'line' && x.text !== 'L');
+    ok(lines.length === 2, w, `${lines.length} lines before the third`);
+    const all = [...lines, ...n2.scene.solved.filter((x) => x.kind === 'line')];
+    ok(all.every((l) => close(l.dx * Lb - l.dy * La, 0)), w, 'a table line does not run at a right angle with L');
+    ok(all.every((l) => close(l.dx * all[0].dy - l.dy * all[0].dx, 0)), w, 'the table lines are not parallel');
+    for (const l of all) { const m = /= (−?\d+)$/.exec(l.text), k = gdNum(m[1]); ok(rows.filter((r) => r.K === k).length === 1 && gdOn(l, A, B, k), w, `line "${l.text}" has no dot on it`); }
+    ok(new Set(all.map((l) => l.text)).size === 3, w, 'two table lines are the same');
+    // letters
+    const ls = g.steps.find((s) => s.id === 'letters'), Hd = ls.scene.base.find((x) => x.kind === 'point');
+    ok(Hd.text === '(h, k)' && La * Hd.at.x + Lb * Hd.at.y !== Lk, `${where} letters`, 'the (h, k) dot sits on L');
+    ok(Hd.at.x !== Hd.at.y && Hd.at.x !== 0 && !rows.some((r) => r.x === Hd.at.x && r.y === Hd.at.y), `${where} letters`, 'the (h, k) dot is a table point or makes two options the same line');
+    const envs = [{ h: Hd.at.x, k: Hd.at.y }, ...[1, 2, 3, 4, 5].map(() => ({ h: nz(), k: nz() }))];
+    for (const o of ls.q.opts) {
+      const truth = envs.every((e) => close(evalText(o.text, e), A * e.h + B * e.k));
+      ok(truth === !!o.ok, `${where} letters`, `"${o.text}" is ${truth ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+      ok(G.sameDraw(o.draw, gdLine(A, B, evalText(o.text, envs[0]))), `${where} letters`, `"${o.text}" is drawn as ${JSON.stringify(o.draw)}`);
+      if (o.trap) { gdTraps.add(o.trap); gdWrong++; if (!G.sameDraw(o.draw, ls.q.draw)) gdWrongApart++; }
+    }
+    checkChoiceG(`${where} letters`, ls.q);
+    const solved = ls.scene.solved[0];
+    ok(close(A * Hd.at.x + B * Hd.at.y, A * Hd.at.x + B * Hd.at.y) && gdOn(solved, A, B, A * Hd.at.x + B * Hd.at.y), `${where} letters`, 'the finished line misses the (h, k) dot');
+    // the rule, typed
+    const rs = g.steps.find((s) => s.id === 'rule'), q = rs.q;
+    const H = Hd.at;
+    for (const o of q.opts) {
+      const truth = [...envs, ...[1, 2, 3].map(() => ({ h: nz(), k: nz() }))].every((e) => { const P = eqnOf(o.text, e); return close(P.a * La + P.b * Lb, 0) && close(P.F(e.h, e.k), 0); });
+      ok(truth === !!o.ok, `${where} rule`, `"${o.text}" is ${truth ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+      const P = eqnOf(o.text, { h: H.x, k: H.y });
+      ok(G.sameDraw(o.draw, gdLine(P.a, P.b, P.k)), `${where} rule`, `"${o.text}" is drawn as ${JSON.stringify(o.draw)}`);
+      if (o.trap) { gdTraps.add(o.trap); gdWrong++; if (!G.sameDraw(o.draw, q.draw)) gdWrongApart++; }
+    }
+    checkChoiceG(`${where} rule`, q);
+    const round = { kind: 'point', inv: 2, typed: rs.typed };
+    const right = q.opts.find((o) => o.ok);
+    ok(RF.judge(round, right.text).ok, `${where} typed`, `the right rule "${right.text}" is refused`);
+    const other = `${A}x + (${B})y = ${A}h + (${B})k`;
+    ok(RF.judge(round, other).ok, `${where} typed`, `"${other}" is the same rule but refused`);
+    ok(RF.judge(round, `${A * 2}x + (${B * 2})y = ${A * 2}h + (${B * 2})k`).ok, `${where} typed`, 'the same rule doubled is refused');
+    for (const o of q.opts.filter((x) => !x.ok)) { const j = RF.judge(round, o.text); ok(!j.ok && !j.unread && j.res.at, `${where} typed`, `trap "${o.text}" not refused with a counterexample`); }
+    for (const t of ['3x', 'z = 1', '3x − 4y = 3h − 4z']) ok(!RF.judge(round, t).ok && RF.judge(round, t).unread, `${where} typed`, `"${t}" should be unread`);
+    ok(q.drawFor({ text: '3x − 2y = 3h − 2k' }) !== undefined, where, 'drawFor');
+  } else {
+    const rs = g.steps.find((s) => s.id === 'rule'), q = rs.q;
+    const c = { a: La, b: Lb, d: Lk };
+    for (const o of q.opts) {
+      const truth = [c, ...[1, 2, 3, 4].map(() => ({ a: nz(), b: nz(), d: 3 }))].every((e) => { const P = eqnOf(o.text, e); return close(P.a * e.a + P.b * e.b, 0) && close(P.F(0, 0), 0); });
+      ok(truth === !!o.ok, `${where} rule`, `"${o.text}" is ${truth ? 'true' : 'false'} but marked ${o.ok ? 'right' : 'wrong'}`);
+      const P = eqnOf(o.text, c);
+      ok(G.sameDraw(o.draw, gdLine(P.a, P.b, P.k)), `${where} rule`, `"${o.text}" is drawn as ${JSON.stringify(o.draw)}`);
+      if (o.trap) { gdTraps.add(o.trap); gdWrong++; if (!G.sameDraw(o.draw, q.draw)) gdWrongApart++; }
+    }
+    checkChoiceG(`${where} rule`, q);
+    ok(G.sameDraw(q.draw, gdLine(A, B, 0)), `${where} rule`, 'the right rule is not drawn as the turned line through O');
+  }
+
+  // the Stuck? ladders: three rungs, words only, rungs 1-2 never give the answer, rung 3 does, in bold and right
+  const near = [La, Lb, Lk, X0.x, X0.y, ...(kind === 'point' ? [...(g.T || [])].flatMap((p) => [p.x, p.y]) : []), g.H ? g.H.x : 0, g.H ? g.H.y : 0].map(String);
+  for (const s of g.steps) {
+    const q = s.q, w = `${where} ladder ${s.id}`;
+    const right = q.opts ? q.opts.find((o) => o.ok).text : String(q.truth);
+    const judge = q.kind === 'num' ? (b) => close(Number(rNorm(b)), q.truth)
+      : s.typed ? (b) => RF.judge({ kind: 'point', inv: 2, typed: s.typed }, b).ok
+        : q.id === 'rule' ? (b) => { const e = eqnOf(b, { a: 3, b: 5, d: 2 }); const r = eqnOf(right, { a: 3, b: 5, d: 2 }); return sameLineF(e, r); }
+          : (b) => rNorm(b) === rNorm(right);
+    checkLadder(w, q.rungs, { answer: right, judge, incidental: near });
+    for (const r of q.rungs.slice(0, 2)) ok(!/\bright answer|the answer is\b/i.test(r.say), w, 'a rung says it gives the answer');
+  }
+
+  // words for a 13-year-old: short sentences, no hard words, no "simply"
+  for (const t of gdAllText(g)) {
+    const plain = rNorm(t);
+    ok(!/\b(simply|just|obviously|coefficient|gradient|perpendicular|substitut|bracket)\w*/i.test(plain), `${where} words`, `hard or banned word in "${plain}"`);
+    for (const sentence of plain.split(/(?<=[.?!])\s+(?=[A-Z])/)) ok(rWords(sentence) <= 20, `${where} words`, `sentence of ${rWords(sentence)} words: "${sentence}"`);
+  }
+
+  // How it works walks the steps with the numbers of the round
+  const ex = rNorm(g.explain);
+  ok(ex.includes(`${Lb} right and ${La} down`) && ex.includes(rNorm(g.left)), `${where} explain`, 'the walk or the turned line is missing');
+  if (kind === 'point') {
+    const T = g.T;
+    for (const p of T) ok(ex.includes(`(${p.x}, ${p.y})`.replace('-', '-')) , `${where} explain`, `the point (${p.x}, ${p.y}) is missing from How it works`);
+    for (const p of T) ok(new RegExp('(^| |=)' + (A * p.x + B * p.y) + '(?![0-9])').test(ex), `${where} explain`, `the number ${A * p.x + B * p.y} is missing from How it works`);
+    ok(ex.includes(`${A}h`) && ex.includes('P: ' + rNorm(g.left) + ' = '), `${where} explain`, 'the letters step is missing');
+  } else ok(ex.includes('= 0') && ex.includes('bx - ay = 0'), `${where} explain`, 'the zero or the letters rule is missing');
+}
+function checkChoiceG(where, q) {
+  const oks = q.opts.filter((o) => o.ok);
+  ok(oks.length === 1, where, `${oks.length} right options`);
+  ok(q.opts.length >= 3, where, `only ${q.opts.length} options`);
+  ok(new Set(q.opts.map((o) => strip(o.text))).size === q.opts.length, where, 'two options look the same');
+  for (const o of q.opts) if (!o.ok) ok(!!o.trap && !!o.why, where, `"${o.text}" has no trap name or why`);
+  ok(q.draw && G.sameDraw(q.draw, oks[0].draw), where, 'the question draw is not the right option');
+  for (const o of q.opts.filter((x) => !x.ok)) { gdWrong++; if (!G.sameDraw(o.draw, q.draw)) gdWrongApart++; }
+}
+for (let i = 0; i < N; i++) for (const kind of ['point', 'origin']) checkGuided(kind);
+const EXPECTED_GUIDED = ['up-not-down', 'steps-swapped', 'both-wrong', 'swap-no-flip', 'flip-no-swap', 'h-k-swapped', 'sign-slip', 'L-side', 'carry-d', 'parallel'];
+for (const t of EXPECTED_GUIDED) ok(gdTraps.has(t), 'rule-finder guided traps', `trap "${t}" never offered`);
+for (const t of gdTraps) ok(EXPECTED_GUIDED.includes(t), 'rule-finder guided traps', `trap "${t}" offered but not on the list here`);
+ok(gdBuilt > 100 && gdWrong > 500 && gdWrongApart === gdWrong, 'rule-finder guided', `${gdWrongApart} of ${gdWrong} wrong answers were drawn apart from the right one`);
+
 ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);
 ok(ladderSkips < ladderChecks * 0.1, 'rule-finder ladders', `${ladderSkips} of ${ladderChecks} ladders skipped the leak check`);
 

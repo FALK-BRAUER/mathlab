@@ -1087,3 +1087,26 @@ button.turn-btn { display: block; width: 100%; min-height: 56px; margin: 12px 0;
 .chain.coloured .c-back .c-op { border-color: var(--ystep); color: var(--ystep); }
 .hot-x { color: var(--ystep); font-weight: 900; }
 .step-why { display: block; font-size: .92rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+
+/* Rule Finder's guided steps: one colour per table row, so each line and its dot belong together */
+.g-row1 line { stroke: var(--brand); }
+.g-row1 .g-text, .g-pt-row1 .g-label { fill: var(--brand); }
+.g-row2 line { stroke: var(--ystep); }
+.g-row2 .g-text, .g-pt-row2 .g-label { fill: var(--ystep); }
+.g-row3 line { stroke: #0b8fa3; }
+.g-row3 .g-text, .g-pt-row3 .g-label { fill: #0b8fa3; }
+.g-text.row1 { fill: var(--brand); }
+.g-text.row2 { fill: var(--ystep); }
+.g-text.row3 { fill: #0b8fa3; }
+:root[data-theme="dark"] .g-text.row3 { fill: #4cc9db; }
+.g-pt-row1 circle { fill: var(--brand); }
+.g-pt-row2 circle { fill: var(--ystep); }
+.g-pt-row3 circle { fill: #0b8fa3; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .g-row3 line { stroke: #4cc9db; }
+  :root:not([data-theme="light"]) .g-row3 .g-text, :root:not([data-theme="light"]) .g-pt-row3 .g-label { fill: #4cc9db; }
+  :root:not([data-theme="light"]) .g-pt-row3 circle { fill: #4cc9db; }
+}
+:root[data-theme="dark"] .g-row3 line { stroke: #4cc9db; }
+:root[data-theme="dark"] .g-row3 .g-text, :root[data-theme="dark"] .g-pt-row3 .g-label { fill: #4cc9db; }
+:root[data-theme="dark"] .g-pt-row3 circle { fill: #4cc9db; }
