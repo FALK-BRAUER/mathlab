@@ -1699,7 +1699,7 @@ MathLab.app('rule-finder', {
 
   /* ---------- her answer on the picture ----------
      A wrong answer is drawn dashed ("yours", numbered when she has given several), the right one joins it solid, with the
-     drawings built in shared/rules.js?v=a8436bf7 (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
+     drawings built in shared/rules.js?v=e5ea0a79 (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
      (Grid.cover) and appears when the round is over with every answer on it (Grid.reveal), the page no longer sticky. */
 
   const isStd = (grid) => grid.opts.xMin === -6 && grid.opts.xMax === 6 && grid.opts.yMin === -6 && grid.opts.yMax === 6;
@@ -1838,7 +1838,127 @@ MathLab.app('rule-finder', {
     point: 'Rule 2: P, perpendicular to L, through the point (h, k).',
   };
 
+  /* ---------- the line rules as pictured steps (stages 1 and 2) ----------
+     Falk, 2026-12-06: "draw that thing on x y coord" — "step by step + visual". The steps, their pictures and their
+     questions are built in Rules.guided (plain data, checked by tools/check-coord.mjs); this draws them. One grid, new
+     picture for each step, sticky at the top; a wrong answer is drawn dashed next to the right one. */
+
+  const GUIDED = { point: true };
+
+  /** The scene of one step: lines, dots, the walk arrows (stage 1 only) and the right-angle corner. */
+  function paintScene(grid, specs, stg) {
+    for (const s of specs) {
+      if (s.kind === 'line') {
+        Grid.line(grid, s.through, s.dx, s.dy, { cls: s.cls });
+        if (s.text) {                                           // the words sit near the higher end of the line, inside the grid
+          const E = 5.8;
+          let lo = -Infinity, hi = Infinity;
+          for (const [p, d] of [[s.through.x, s.dx], [s.through.y, s.dy]]) {
+            if (!d) continue;
+            const a = (-E - p) / d, b = (E - p) / d;
+            lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
+          }
+          const A = { x: s.through.x + lo * s.dx, y: s.through.y + lo * s.dy }, B = { x: s.through.x + hi * s.dx, y: s.through.y + hi * s.dy };
+          const [P, Q] = A.y > B.y || (A.y === B.y && A.x > B.x) ? [B, A] : [A, B];
+          const toRight = Q.x > P.x;                              // a line that climbs to the right: the words end at the line, so they stay on the picture
+          Grid.label(grid, P.x + (Q.x - P.x) * 0.8, P.y + (Q.y - P.y) * 0.8, s.text, { cls: s.cls, dx: toRight ? -6 : 10, dy: -10, anchor: toRight ? 'end' : 'start' });
+        }
+      } else if (s.kind === 'point') grid.point(s.at.x, s.at.y, { cls: s.cls, label: s.text });
+      else if (s.kind === 'walk') { if (stg === 1) Grid.arrow(grid, s.from, s.to, { cls: s.cls, text: s.text }); }
+      else if (s.kind === 'angle') Grid.rightAngle(grid, s.at, s.to[0], s.to[1]);
+    }
+  }
+
+  /** The picture of a guided round, and the context ask(), askNum() and typeRule() draw through. */
+  function stepPicture(stage, stg) {
+    const host = div(stage, '');
+    host.style.display = 'contents';
+    const P = { grid: null, step: null, shown: false };
+    P.show = (step) => {
+      host.innerHTML = '';
+      P.step = step;
+      P.grid = Grid.create(host, {});
+      Grid.sticky(P.grid, { scroll: !P.shown });
+      P.shown = true;
+      paintScene(P.grid, step.scene.base, stg);
+    };
+    P.drawOf = (q, o) => q.drawFor(o);
+    P.begin = (q) => { Grid.clearMarks(P.grid); return { q, right: q.draw, tried: [] }; };
+    P.yours = (entry, spec) => {
+      if (!spec) return;
+      if (!entry.tried.some((d) => Grid.sameDraw(d, spec))) entry.tried.push(spec);
+      Grid.clearMarks(P.grid, 'yours');
+      entry.tried.forEach((d, i) => markIn(P.grid, d, { as: 'yours', label: sayYours(entry.tried, d, i) }));
+    };
+    /** She has it: the step's finished picture, and hers next to the right one when she missed first. */
+    P.right = (entry) => {
+      paintScene(P.grid, P.step.scene.solved, stg);
+      if (entry.tried.length) compareIn(P.grid, { yours: entry.tried, right: entry.right });
+    };
+    return P;
+  }
+
+  /** A typed number (a point put into the left side). She sees the sum in pieces, then Continue. */
+  function askNum(host, q, done, P) {
+    const entry = P.begin(q);
+    let misses = 0;
+    fields(host, {
+      fields: [{ key: 'v', label: q.label, long: true }],
+      onSubmit({ v }) {
+        const x = q.read(v);
+        if (x === null) return { ok: false, why: 'Type a number, like −21.', wrong: ['v'] };
+        const j = q.check(x);
+        if (j.ok) { P.right(entry); return { ok: true, why: j.why, right: ['v'], next: () => done(misses) }; }
+        misses++;
+        if (j.trap) MathLab.note('trap', { trap: j.trap });
+        P.yours(entry, P.drawOf(q, { val: x }));
+        if (misses >= 2) { P.right(entry); return { ok: false, lock: true, why: j.why + ' The number is ' + n(q.truth) + '.', wrong: ['v'], next: () => done(1) }; }
+        return { ok: false, why: j.why, wrong: ['v'] };
+      },
+    });
+  }
+
+  function guided(kind) {
+    return (stg) => {
+      const g = R.guided(kind);
+      const help = stepper(g);
+      const first = g.steps[0].q;
+      return {
+        prompt: PROMPT[kind] + ' We do it in steps. Every step has a picture.',
+        question: g.short,
+        solution: g.solution,
+        explain: g.explain,
+        stuck: help.stuck,
+        mount(stage, submit) {
+          const P = stepPicture(stage, stg);
+          let misses = 0;
+          const run = (i) => {
+            if (i >= g.steps.length) { submit(misses === 0, undefined, 'The rule: ' + g.solution + '.'); return; }
+            const s = g.steps[i];
+            P.show(s);
+            help.at(s.q.id, () => s.q.rungs);
+            const next = (m) => { misses += m; run(i + 1); };
+            // a typed answer sits in a box with its question above it, like a choice
+            const boxed = () => div(stage, '<b>' + s.q.title + '</b>', 'predict');
+            if (s.q.kind === 'num') askNum(boxed(), s.q, next, P);
+            else if (s.typed) typeRule(boxed(), { kind, inv: 2, typed: s.typed }, s.q, next, P);
+            else ask(stage, s.q, next, P);
+          };
+          run(0);
+        },
+      };
+    };
+  }
+
   function explore(kind) {
+    if (GUIDED[kind]) {
+      const plain = exploreTable(kind), steps = guided(kind);
+      return (stg) => (stg < 3 ? steps(stg) : plain(stg));
+    }
+    return exploreTable(kind);
+  }
+
+  function exploreTable(kind) {
     return (stg) => {
       const r = R.explore(kind, stg);
       const K = R.KINDS[kind];
