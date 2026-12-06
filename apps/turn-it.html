@@ -19,8 +19,8 @@
 <script src="../shared/engine.js?v=b7b1743a"></script>
 <script src="../shared/linear.js?v=7d865244"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
-<script src="../shared/coord.js?v=9dd1a484"></script>
-<script src="../shared/turn.js?v=67a912ff"></script>
+<script src="../shared/coord.js?v=60c2467d"></script>
+<script src="../shared/turn.js?v=e400f8a1"></script>
 <script>
 /*
  * Turn It — chapter C, textbook 16D: parallel and perpendicular gradients. The maths and every
@@ -402,7 +402,7 @@ MathLab.app('turn-it', {
             fields: [{ key: 'k', label: 'k =' }],
             onSubmit({ k }) {
               const v = L.parseNumber(k);
-              if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['k'] };
+              if (!v) return { ok: false, why: 'That is not a number yet. Type one, like −3 or 5/2.', wrong: ['k'] };
               if (L.eq(v, q.a.truth)) { showRight(entry); finish(); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, r.answer + '. ' + r.say), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['k'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
@@ -463,12 +463,12 @@ MathLab.app('turn-it', {
   /* ---------- 🔍 Find the mistake ---------- */
 
   const MISTAKE_WHY = {
-    'rearrange-sign': 'Moving an x-term to the other side changes its sign.',
-    'b-over-a': 'Upside down. Divide by the number in front of y.',
+    'rearrange-sign': 'The x-term kept its sign when it moved across. It must change sign.',
+    'b-over-a': 'Upside down. The number in front of y goes underneath.',
     'flip-only': 'Flipped, but the sign was not changed. Do both.',
     'sign-only': 'The sign changed, but it was not flipped. Do both.',
-    'not-flipped': 'This was not flipped. Swap the top and the bottom.',
-    'sign-kept': 'The sign did not change. Perpendicular needs the opposite sign.',
+    'not-flipped': 'This was not flipped. Swap the top and the bottom, then change the sign.',
+    'sign-kept': 'The sign did not change. Perpendicular needs the opposite sign, so change it.',
   };
 
   function mistake() {
@@ -483,7 +483,7 @@ MathLab.app('turn-it', {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
             ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Find the first line that does not follow from the line above it.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
         });
       },

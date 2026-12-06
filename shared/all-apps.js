@@ -4,7 +4,7 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=9dd1a484 (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=60c2467d (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -13,7 +13,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=9dd1a484.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=60c2467d.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -428,7 +428,7 @@ MathLab.app('point-lab', {
             fields: [{ key: 'a', label: 'k =' }],
             onSubmit({ a }) {
               const v = L.parseNumber(a);
-              if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['a'] };
+              if (!v) return { ok: false, why: 'That is not a number yet. Type one, like −3 or 5/2.', wrong: ['a'] };
               if (L.eq(v, q.a.truth)) { drawUnknown(); showHidden(); showRight(entry); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, ''), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['a'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
@@ -438,9 +438,9 @@ MathLab.app('point-lab', {
                 drawUnknown(); showHidden(); showRight(entry); reveal(stg, paint);
                 // the answer and the worked line appear once each, in the feedback card: "The answer is" and "How it works"
                 setTimeout(() => submit(false, undefined, t ? t.why : ''), 0);
-                return { ok: false, lock: true, why: 'Not quite. The answer is below.', wrong: ['a'] };
+                return { ok: false, lock: true, why: 'Not quite. The answer and the working are below. Read them, then try the next one.', wrong: ['a'] };
               }
-              return { ok: false, why: t ? t.why : 'Not quite. Find the missing step first.', wrong: ['a'] };
+              return { ok: false, why: t ? t.why : 'Not quite. First find the step. Then add it to the number you know.', wrong: ['a'] };
             },
           });
         };
@@ -501,14 +501,14 @@ MathLab.app('point-lab', {
   /* ---------- 🔍 Find the mistake ---------- */
 
   const MISTAKE_WHY = {
-    'minus-negative': 'Taking away a negative number is the same as adding it.',
-    'forgot-root': 'That is AB². Take the square root to get AB.',
+    'minus-negative': 'Taking away a negative number is the same as adding it. So the minus-minus becomes a plus.',
+    'forgot-root': 'That is AB², not AB. Take the square root to get AB.',
     'added-before-squaring': 'Square each step first. Then add.',
-    'half-difference': 'For the middle, add the two values. Then halve.',
-    'no-halve': 'The two values were added but not halved.',
-    flipped: 'Upside down. Gradient = y-step ÷ x-step.',
-    'step-sign': 'The sign is wrong. Always do B − A, and watch for minus signs.',
-    'stopped-at-step': 'That is only the step. Add it to the number you know.',
+    'half-difference': 'The gap was halved. For the middle, add the two values, then halve.',
+    'no-halve': 'The two values were added but not halved. Halve the total.',
+    flipped: 'Upside down. The y-step goes on top: gradient = y-step ÷ x-step.',
+    'step-sign': 'The sign is wrong. Always work out B − A, and watch for minus signs.',
+    'stopped-at-step': 'That is only the step, not the point. Add it to the number you know.',
   };
 
   function mistake() {
@@ -524,7 +524,7 @@ MathLab.app('point-lab', {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
             ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Find the first line that does not follow from the line above it.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
         });
       },
@@ -937,7 +937,7 @@ MathLab.app('turn-it', {
             fields: [{ key: 'k', label: 'k =' }],
             onSubmit({ k }) {
               const v = L.parseNumber(k);
-              if (!v) return { ok: false, why: 'Type a number, like −3 or 5/2.', wrong: ['k'] };
+              if (!v) return { ok: false, why: 'That is not a number yet. Type one, like −3 or 5/2.', wrong: ['k'] };
               if (L.eq(v, q.a.truth)) { showRight(entry); finish(); reveal(stg, paint); setTimeout(() => submit(m0 + misses === 0, undefined, r.answer + '. ' + r.say), 0); return { ok: true, why: 'Yes! ' + r.say, right: ['k'] }; }
               misses++;
               const t = q.a.typed.find((x) => L.eq(x.val, v));
@@ -998,12 +998,12 @@ MathLab.app('turn-it', {
   /* ---------- 🔍 Find the mistake ---------- */
 
   const MISTAKE_WHY = {
-    'rearrange-sign': 'Moving an x-term to the other side changes its sign.',
-    'b-over-a': 'Upside down. Divide by the number in front of y.',
+    'rearrange-sign': 'The x-term kept its sign when it moved across. It must change sign.',
+    'b-over-a': 'Upside down. The number in front of y goes underneath.',
     'flip-only': 'Flipped, but the sign was not changed. Do both.',
     'sign-only': 'The sign changed, but it was not flipped. Do both.',
-    'not-flipped': 'This was not flipped. Swap the top and the bottom.',
-    'sign-kept': 'The sign did not change. Perpendicular needs the opposite sign.',
+    'not-flipped': 'This was not flipped. Swap the top and the bottom, then change the sign.',
+    'sign-kept': 'The sign did not change. Perpendicular needs the opposite sign, so change it.',
   };
 
   function mistake() {
@@ -1018,7 +1018,7 @@ MathLab.app('turn-it', {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
             ? { html: '<span class="work-line">' + l.text + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+            : { html: '<span class="work-line">' + l.text + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Find the first line that does not follow from the line above it.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + bad.text + '.'),
         });
       },
@@ -1284,7 +1284,7 @@ MathLab.app('line-writer', {
   /* ---------- ② General form ↔ y = mx + c ---------- */
 
   function form(stg) {
-    const r = W.ROUNDS.form(stg), q = r.qs[r.qs.length - 1], g = r.qs.length > 1 ? r.qs[0] : null;
+    const r = W.ROUNDS.form(stg), q = r.qs[r.qs.length - 1], before = r.qs.slice(0, -1);
     return {
       prompt: (r.dir === 'toGeneral'
         ? 'Write it in general form. (General form: ax + by = d, whole numbers, a positive.)'
@@ -1298,7 +1298,7 @@ MathLab.app('line-writer', {
         picture(stage, stg, given);
         // stages 1 and 2: the steps appear after her answer, every term changed at once
         const work = () => { if (stg < 3) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line'); };
-        chain(stage, [{ q: g }, { q, after: work }], finish(submit, r, given));
+        chain(stage, [...before.map((x) => ({ q: x })), { q, after: work }], finish(submit, r, given));
       },
     };
   }
@@ -1486,12 +1486,12 @@ MathLab.app('line-writer', {
   /* ---------- 🔍 Find the mistake ---------- */
 
   const MISTAKE_WHY = {
-    'times-sign': 'Check the sign when you multiply.',
-    'c-sign': 'Take m·x away from y: c = y − mx.',
-    'final-swapped': 'm goes in front of x. c stands on its own.',
-    'fraction-one-term': 'Multiply EVERY term by the bottom number, the one on its own too.',
-    'rearrange-sign': 'Moving the x-term to the other side changes its sign.',
-    'sign-kept': '×(−1) changes the sign of every term, the number too.',
+    'times-sign': 'The sign went wrong when multiplying. Multiply each term with its sign.',
+    'c-sign': 'm times x was added, not taken away. Take it from y: c = y − mx.',
+    'final-swapped': 'm and c are swapped. Put m in front of x and c on its own.',
+    'fraction-one-term': 'One term was not multiplied. Multiply every term by the bottom number, the one on its own too.',
+    'rearrange-sign': 'The x-term kept its sign when it moved across. It must change sign.',
+    'sign-kept': 'One sign did not change. Times −1 changes every sign, the number too.',
   };
 
   function mistake() {
@@ -1507,7 +1507,7 @@ MathLab.app('line-writer', {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
             ? { html: '<span class="work-line">' + W.disp(l.text) + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + W.disp(l.text) + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+            : { html: '<span class="work-line">' + W.disp(l.text) + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Find the first line that does not follow from the line above it.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + W.disp(bad.text) + '.'),
         });
       },

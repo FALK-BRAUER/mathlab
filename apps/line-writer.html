@@ -19,9 +19,9 @@
 <script src="../shared/engine.js?v=b7b1743a"></script>
 <script src="../shared/linear.js?v=7d865244"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
-<script src="../shared/coord.js?v=9dd1a484"></script>
-<script src="../shared/turn.js?v=67a912ff"></script>
-<script src="../shared/writer.js?v=b4e07fcd"></script>
+<script src="../shared/coord.js?v=60c2467d"></script>
+<script src="../shared/turn.js?v=e400f8a1"></script>
+<script src="../shared/writer.js?v=44849f1a"></script>
 <script>
 /*
  * Line Writer — chapter C, textbook 17E–G: the equation of a straight line. The maths and every
@@ -263,7 +263,7 @@ MathLab.app('line-writer', {
   /* ---------- ② General form ↔ y = mx + c ---------- */
 
   function form(stg) {
-    const r = W.ROUNDS.form(stg), q = r.qs[r.qs.length - 1], g = r.qs.length > 1 ? r.qs[0] : null;
+    const r = W.ROUNDS.form(stg), q = r.qs[r.qs.length - 1], before = r.qs.slice(0, -1);
     return {
       prompt: (r.dir === 'toGeneral'
         ? 'Write it in general form. (General form: ax + by = d, whole numbers, a positive.)'
@@ -277,7 +277,7 @@ MathLab.app('line-writer', {
         picture(stage, stg, given);
         // stages 1 and 2: the steps appear after her answer, every term changed at once
         const work = () => { if (stg < 3) div(stage, r.work.map((w) => '<span class="work-line">' + w + '</span>').join('<br>'), 'why-line'); };
-        chain(stage, [{ q: g }, { q, after: work }], finish(submit, r, given));
+        chain(stage, [...before.map((x) => ({ q: x })), { q, after: work }], finish(submit, r, given));
       },
     };
   }
@@ -465,12 +465,12 @@ MathLab.app('line-writer', {
   /* ---------- 🔍 Find the mistake ---------- */
 
   const MISTAKE_WHY = {
-    'times-sign': 'Check the sign when you multiply.',
-    'c-sign': 'Take m·x away from y: c = y − mx.',
-    'final-swapped': 'm goes in front of x. c stands on its own.',
-    'fraction-one-term': 'Multiply EVERY term by the bottom number, the one on its own too.',
-    'rearrange-sign': 'Moving the x-term to the other side changes its sign.',
-    'sign-kept': '×(−1) changes the sign of every term, the number too.',
+    'times-sign': 'The sign went wrong when multiplying. Multiply each term with its sign.',
+    'c-sign': 'm times x was added, not taken away. Take it from y: c = y − mx.',
+    'final-swapped': 'm and c are swapped. Put m in front of x and c on its own.',
+    'fraction-one-term': 'One term was not multiplied. Multiply every term by the bottom number, the one on its own too.',
+    'rearrange-sign': 'The x-term kept its sign when it moved across. It must change sign.',
+    'sign-kept': 'One sign did not change. Times −1 changes every sign, the number too.',
   };
 
   function mistake() {
@@ -486,7 +486,7 @@ MathLab.app('line-writer', {
         choice(stage, {
           options: r.lines.map((l) => (l === bad
             ? { html: '<span class="work-line">' + W.disp(l.text) + '</span>', ok: true, why: 'Yes, this line is wrong. ' + (MISTAKE_WHY[r.err] || '') }
-            : { html: '<span class="work-line">' + W.disp(l.text) + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Check the others.' })),
+            : { html: '<span class="work-line">' + W.disp(l.text) + '</span>', trap: 'mistake-' + r.topic, why: 'That line is right. Find the first line that does not follow from the line above it.' })),
           onDone: (m) => submit(m === 0, undefined, 'The wrong line: ' + W.disp(bad.text) + '.'),
         });
       },
