@@ -521,27 +521,33 @@ const Stories = (() => {
     }
 
     if (v === 'triangle-angles') {
-      // first = k·second, first = third + d, angles add to 180
+      // first = k·second. Third = first + d  or  second + d. Angles add to 180, so every constant stays at or under 180.
       const k = pick([2, 3]);
+      const viaX = Math.random() < 0.5;                    // third angle is d° more than the FIRST (else: than the SECOND)
       const options_ = [];
-      for (let y = 10; y <= 60; y++) {
-        const d = (2 * k + 1) * y - 180;
-        const third = k * y - d;
-        if (d > 0 && d <= 40 && third > 5) options_.push([y, d]);
+      for (let y = 10; y <= 40; y += 10) {                 // round tens: every step is a times-table or a round-ten subtraction
+        const d = viaX ? 180 - (2 * k + 1) * y : 180 - (k + 2) * y;
+        if (d >= 10 && d <= 100) options_.push([y, d]);
       }
+      if (!options_.length) return shape();
       const [y, d] = pick(options_);
-      const x = k * y, z = x - d;
+      const x = k * y, z = (viaX ? x : y) + d;
+      const base = viaX ? 'x' : 'y', baseName = viaX ? 'first' : 'second';
       const rel1 = E({ x: 1, y: -k }, 0);
-      const sum = E({ x: 2, y: 1 }, 180 + d);
+      const sum = viaX ? E({ x: 2, y: 1 }, 180 - d) : E({ x: 1, y: 2 }, 180 - d);
+      const sumBad360 = viaX ? E({ x: 2, y: 1 }, 360 - d) : E({ x: 1, y: 2 }, 360 - d);
+      const sumBadSign = viaX ? E({ x: 2, y: 1 }, 180 + d) : E({ x: 1, y: 2 }, 180 + d);
+      const third = B(1, [T(1, base), T(d)]), thirdBad = B(1, [T(1, base), T(-d)]);
+      const left = (t3) => [T(1, 'x'), T(1, 'y'), t3];
       return {
         family: 'shape',
-        text: `A triangle has three angles. The first angle is <b>${k === 2 ? 'twice' : 'three times'}</b> the second. The first angle is also <b>${d}° larger</b> than the third. Find all three angles.`,
-        figure: { type: 'tri', a: 'x', b: 'y', c: `x ${MINUS} ${d}` },
+        text: `A triangle has three angles. The first angle is <b>${k === 2 ? 'twice' : 'three times'}</b> the second. The third angle is <b>${d}° larger</b> than the ${baseName} angle. Find all three angles.`,
+        figure: { type: 'tri', a: 'x', b: 'y', c: `${base} + ${d}` },
         letters: [{ v: 'x', means: 'the first angle in degrees' }, { v: 'y', means: 'the second angle in degrees' }],
         derived: [
           { label: 'first angle', html: '<i class="var">x</i>', value: (s) => s.x },
           { label: 'second angle', html: '<i class="var">y</i>', value: (s) => s.y },
-          { label: 'third angle', html: '<i class="var">x</i> ' + MINUS + ' ' + d, value: (s) => sub(s.x, d) },
+          { label: 'third angle', html: '<i class="var">' + base + '</i> + ' + d, value: (s) => add(s[base], d) },
         ],
         order: ['x', 'y'],
         eqs: [
@@ -549,15 +555,16 @@ const Stories = (() => {
             options: options({ eq: rel1, disp: { L: [T(1, 'x')], R: [T(k, 'y')] } }, [
               { eq: E({ y: 1, x: -k }, 0), disp: { L: [T(1, 'y')], R: [T(k, 'x')] }, trap: 'times-reversed', why: `The first is the bigger one, so x = ${k}y. Test it: if y = 10, then x = ${10 * k}.` },
             ]) },
-          { because: 'The angles in a triangle add up to 180°. The third angle is x − ' + d + '.', prompt: 'Which equation adds the three angles? (The third angle is x − ' + d + '.)', eq: sum,
-            options: options({ eq: sum, disp: { L: [T(1, 'x'), T(1, 'y'), B(1, [T(1, 'x'), T(-d)])], R: [T(180)] } }, [
-              { eq: E({ x: 2, y: 1 }, 360 + d), disp: { L: [T(1, 'x'), T(1, 'y'), B(1, [T(1, 'x'), T(-d)])], R: [T(360)] }, trap: 'angle-sum-360', why: 'Angles in a triangle add up to 180°. 360° is for a full turn or a four-sided shape.' },
-              { eq: E({ x: 2, y: 1 }, 180 - d), disp: { L: [T(1, 'x'), T(1, 'y'), B(1, [T(1, 'x'), T(d)])], R: [T(180)] }, trap: 'more-reversed', why: `The first is ${d}° larger than the third. So the third is x − ${d}.` },
+          { because: 'The angles in a triangle add up to 180°. The third angle is ' + base + ' + ' + d + '.', prompt: 'Which equation adds the three angles? (The third angle is ' + base + ' + ' + d + '.)', eq: sum,
+            options: options({ eq: sum, disp: { L: left(third), R: [T(180)] } }, [
+              { eq: sumBad360, disp: { L: left(third), R: [T(360)] }, trap: 'angle-sum-360', why: 'That adds up to 360°. The angles of a triangle add up to 180°. Use 180.' },
+              { eq: sumBadSign, disp: { L: left(thirdBad), R: [T(180)] }, trap: 'more-reversed', why: `The third is ${d}° larger than the ${baseName}. So the third is ${base} + ${d}.` },
             ]) },
         ],
         sol: { x: Q(x), y: Q(y) },
         positive: ['x', 'y'],
         finalCounts: true,
+        angle: { fact: 'The angles in a triangle add to 180°.' },
         sentence: `The angles are ${x}°, ${y}° and ${z}°.`,
       };
     }
@@ -565,11 +572,12 @@ const Stories = (() => {
     if (v === 'isosceles') {
       // never 60°: then the apex equals the base angles and the apex trap is true. Never y = base:
       // then ∠M = y and the sign-copy trap is the right equation.
-      const base = pick([40, 44, 48, 50, 52, 55, 58, 62, 65, 68, 70, 72, 75]);
+      const base = pick([40, 50, 70, 80]);                // round tens, never 60
       const apex = 180 - 2 * base;
-      const x = rnd(10, Math.max(11, base - 5));
-      let y = rnd(10, base + 19);
-      if (y >= base) y++;
+      const x = 10 * rnd(1, base / 10 - 1);
+      let y = 10 * rnd(1, Math.min(4, base / 10 + 1));
+      if (y === base) y = 10 * rnd(1, 3);
+      if (x + y > 90) return shape();
       const p = base - x, q = base - y, r = apex - x - y;
       const lin = (terms) => Linear.sideNice(terms);
       const angK = lin([T(1, 'x'), T(1, 'y'), T(r)]), angL = lin([T(1, 'x'), T(p)]), angM = lin([T(1, 'y'), T(q)]);
@@ -594,6 +602,7 @@ const Stories = (() => {
         ],
         sol: { x: Q(x), y: Q(y) },
         final: { because: `∠K = x + y ${r < 0 ? MINUS + ' ' + -r : '+ ' + r} = ${x} + ${y} ${r < 0 ? MINUS + ' ' + -r : '+ ' + r} = ${apex}.`, prompt: 'Now, how big is ∠K?', value: Q(apex), unit: '°', traps: [{ value: Q(base), why: 'That is a base angle. ∠K is the one between the equal sides.' }, { value: Q(x + y), why: `∠K = x + y ${r < 0 ? MINUS + ' ' + -r : '+ ' + r}.` }] },
+        angle: { fact: 'The angles in a triangle add to 180°.' },
         sentence: `x = ${x}, y = ${y}, so ∠K = ${apex}°.`,
       };
     }
@@ -967,7 +976,8 @@ const Stories = (() => {
   const noun = (l) => String(l.means).replace(/^the number of /, '');
 
   /** Head-sized elimination: every factor 12 or less, every total or step result 100 or less, every division exact. */
-  function headOk(script, e1, e2, order) {
+  function headOk(script, e1, e2, order, angle) {
+    const big = (n) => Math.abs(n) <= 100 || (angle && (Math.abs(n) === 360 || (Math.abs(n) <= 180 && n % 10 === 0)));   // angle sums: 180, 360 and round tens up to 180
     const f = (q) => Linear.num(q);
     const [u, v] = order;
     const t = script.target, o = t === u ? v : u;
@@ -988,7 +998,7 @@ const Stories = (() => {
     const back = Math.abs(co(e1, t)) <= Math.abs(co(e2, t)) ? e1 : e2;
     factors.push(comb(iO));
     const nums = [...s1, ...s2, f(e1.k), f(e2.k), comb(iO), comb(2), co(back, o) * wVal];
-    return factors.every((n) => Math.abs(n) <= 12) && nums.every((n) => Math.abs(n) <= 100);
+    return factors.every((n) => Math.abs(n) <= 12) && nums.every(big);
   }
 
   function headOkSub(eS, eO, solved, free, sol) {
@@ -1094,10 +1104,10 @@ const Stories = (() => {
     } else {
       if ([e1, e2].some((e) => [u, v].some((l) => Linear.isZero(Linear.coef(e, l))))) return null;
       script = Linear.eliminationScript(e1, e2, u, stage, s.order);
-      if (!headOk(script, e1, e2, s.order)) return null;
+      if (!headOk(script, e1, e2, s.order, !!s.angle)) return null;
     }
     // the check puts the answers back: every number in front times its value stays at 100 or less
-    for (const e of [e1, e2]) for (const l of [u, v]) if (Math.abs(Linear.num(Linear.coef(e, l)) * Linear.num(s.sol[l])) > 100) return null;
+    for (const e of [e1, e2]) for (const l of [u, v]) if (Math.abs(Linear.num(Linear.coef(e, l)) * Linear.num(s.sol[l])) > 100 && !(s.angle && Math.abs(Linear.num(Linear.coef(e, l)) * Linear.num(s.sol[l])) <= 180 && Linear.num(Linear.coef(e, l)) * Linear.num(s.sol[l]) % 10 === 0)) return null;
     narrate(script, s);
     return script;
   }
@@ -1145,6 +1155,7 @@ const Stories = (() => {
         st.because = (st.because || '') + ' So ' + st.v + ' = ' + val + ': ' + what + '.';
       }
     }
+    if (s.angle) { const w = byName('which-letter'); if (w) w.why = s.angle.fact + ' Now make one letter vanish. Pick the quicker one.'; }
     // the check, read in the story: every count times what it is worth, then the total
     const chk = byName('check');
     if (chk) {
