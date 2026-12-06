@@ -508,7 +508,7 @@ for (const fam of Object.keys(Stories.FAMILY)) {
       const bigs = [];
       for (const st of steps) {
         const texts = [st.prompt, st.why, st.because, st.context, ...(st.ladder || []), ...st.options.filter((o) => o.ok).map((o) => (o.html || '') + ' ' + (o.why || '') + ' ' + (o.because || ''))];   // wrong options may show a slip's big result
-        for (const t of texts) for (const m of strip(String(t || '').replace(/<\/span><span class="den">/g, '/')).match(/\d+(?:\.\d+)?/g) || []) if (Number(m) > 100) bigs.push(m);
+        for (const t of texts) for (const m of strip(String(t || '').replace(/<\/span><span class="den">/g, '/')).match(/\d+(?:\.\d+)?/g) || []) if (Number(m) > 100 && !(s.angle && (Number(m) === 360 || (Number(m) <= 180 && Number(m) % 10 === 0)))) bigs.push(m);   // angle sums: 180, 360 and round tens up to 180
       }
       ok(!bigs.length, where + ':head-size', 'no number above 100 in any step text', bigs.join(',') + ' | ' + s.text.replace(/<[^>]+>/g, ''));
       // every value step answers the story's own solution
@@ -568,8 +568,41 @@ for (const [fam, must] of [['count-value', () => true], ['age', () => true], ['r
 }
 {
   let missing = 0, total = 0;
-  for (let i = 0; i < Math.min(N, 300); i++) { const s = Stories.make('number'); if (s.eqs.length !== 2) continue; total++; if (!Stories.microScript(s, 1)) missing++; }
+  for (let i = 0; i < Math.max(N, 600); i++) { const s = Stories.make("number"); if (s.eqs.length !== 2) continue; total++; if (!Stories.microScript(s, 1)) missing++; }
   ok(missing <= total * 0.15, 'story-micro:number', 'two-equation number stories are head-sized', missing + ' of ' + total);
+}
+// angle-sum shapes (triangle, isosceles): always a chain; 180 and 360 are the only big constants, everything else head-sized
+{
+  let seen = 0, tri = 0, iso = 0;
+  for (let i = 0; i < Math.max(N * 8, 600) && seen < Math.max(N, 150); i++) {
+    const s = Stories.make('shape');
+    if (!s.angle) continue;
+    seen++;
+    const isIso = /isosceles/i.test(s.text);
+    if (isIso) iso++; else tri++;
+    // the sum equation: its right side is read back from the printed correct option, not from the generator
+    const sumOpt = s.eqs[1].options.find((o) => o.ok);
+    ok(sumOpt.disp.R.length === 1 && f(sumOpt.disp.R[0].c) === 180, 'story-micro:angle', 'the sum line adds up to 180', JSON.stringify(sumOpt.disp.R));
+    for (const stage of [1, 2, 3]) {
+      const sc = Stories.microScript(s, stage);
+      ok(!!sc, 'story-micro:angle', 'every triangle and isosceles story has the step-by-step chain (built so, not filtered)', stage + ': ' + strip(s.text));
+      if (!sc) continue;
+      const steps = sc.steps.map(L.present);
+      // the first step names the fact, in the words a 13-year-old reads
+      if (stage < 3) ok(/angles in a triangle add to 180°/.test(strip(steps[0].why || '')), 'story-micro:angle', 'the first step says the triangle fact', strip(steps[0].why || ''));
+      const first = steps.find((x) => x.kind === 'show' || x.kind === 'pick');
+      ok(!!first, 'story-micro:angle', 'has a first decision', strip(s.text));
+    }
+    // her answers are round tens and fit a triangle
+    ok(['x', 'y'].every((v) => f(s.sol[v]) % 10 === 0 && f(s.sol[v]) > 0 && f(s.sol[v]) < 180), 'story-micro:angle', 'angles are round tens inside a triangle', JSON.stringify(s.sol));
+    const p3 = Stories.partials(s);
+    ok(!!p3 && p3.includes('= ' + f(s.sol.y)) && p3.includes('= ' + f(s.sol.x)), 'story-micro:angle', 'stage-3 partial results are in the last rung', String(p3));
+    if (!isIso) {
+      const nums = (strip(s.sentence).match(/\d+/g) || []).map(Number);
+      ok(nums.length === 3 && nums[0] + nums[1] + nums[2] === 180, 'story-micro:angle', 'the three angles add to 180', strip(s.sentence));
+    }
+  }
+  ok(tri >= 20 && iso >= 20, 'story-micro:angle', 'both angle shapes are generated', tri + ' triangle, ' + iso + ' isosceles');
 }
 for (const fam of ['relation', 'count-value', 'age', 'number']) ok((scriptedFams[fam] || 0) > N * 0.2, 'story-micro:' + fam, 'most rounds have the step-by-step chain', String(scriptedFams[fam] || 0));
 
