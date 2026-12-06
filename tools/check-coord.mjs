@@ -1705,19 +1705,19 @@ ok(rfWrongDrawn > 1000 && rfWrongDiffer / rfWrongDrawn > 0.9, 'rule-finder draws
 
 
 /* ---------------- mental load: no big square or root in her head, the shortcut, the pieces ----------------
-   Stages 1 and 2: every square she works out is 100 or less, every root she takes is of a perfect square of 100 or
-   less (a surd she only simplifies may go to 200). Stage 3 may use test-sized numbers, but then the last rung and
-   "How it works" show every piece. All of it is worked out here from the coordinates, not from the generators' fields. */
+   At EVERY stage: every square she works out is 100 or less (the number 10 or less), every sum is 100 or less, every root
+   she takes is of a number of 100 or less (a perfect square, or a small surd she only simplifies). The last rung and
+   "How it works" show every piece anyway. All of it is worked out here from the coordinates, not from the generators' fields. */
 const gcdN = (a, b) => (b ? gcdN(b, a % b) : Math.abs(a));
 const isSq = (v) => Number.isInteger(Math.sqrt(v));
 /** Is √N something she may have to take at stages 1 and 2? */
-const rootOk = (v) => (isSq(v) ? v <= 100 : v <= 200);
+const rootOk = (v) => v <= 100;
 /** The test's rule for a 3-4-5 or 5-12-13 multiple, from the sides alone. */
 const wantShortcut = (a, b) => { const g = gcdN(a, b); if (g < 2) return false; const [x, y] = [a / g, b / g].sort((u, v) => u - v); return (x === 3 && y === 4) || (x === 5 && y === 12); };
 /** Every piece of a Pythagoras sum, as a kid reads it. */
 const piecesOf = (a, b) => { const N2 = a * a + b * b, r = Math.sqrt(N2); return [`${a}² = ${a * a}`, `${b}² = ${b * b}`, `${a * a} + ${b * b} = ${N2}`, isSq(N2) ? `√${N2} = ${r}` : `√${N2} =`]; };
-const needsPieces = (a, b) => a * a > 100 || b * b > 100 || a * a + b * b > 100;
-const hasPieces = (text, a, b) => piecesOf(a, b).every((x) => rNorm(text).includes(x));
+const needsPieces = () => true;                      // kept even when every piece is small
+const hasPieces = (text, a, b, upTo = 4) => piecesOf(a, b).slice(0, upTo).every((x) => rNorm(text).includes(x));
 const shortcutSaid = (text) => /\d+ × \d+ and \d+ × \d+/.test(rNorm(text));
 
 // Point Lab: length of AB, the triangle's sides, the distance mistake
@@ -1729,14 +1729,14 @@ for (let i = 0; i < N * 3; i++) for (const stage of [1, 2, 3]) {
   const len = r.qs.find((q) => q.id === 'length');
   const rung2 = len.rungs[1].say, rung3 = len.rungs[2].say;
   if (dx && dy) ok(shortcutSaid(rung2) === wantShortcut(dx, dy), where + ' shortcut', `steps ${dx}, ${dy}: shortcut ${shortcutSaid(rung2) ? 'shown' : 'missing'}: "${rNorm(rung2)}"`);
-  if (needsPieces(dx, dy)) ok(hasPieces(rung3, dx, dy), where + ' pieces', `${dx}, ${dy}: last rung has no pieces: "${rNorm(rung3)}"`);
+  if (needsPieces(dx, dy)) ok(hasPieces(rung3, dx, dy, isSq(S) ? 4 : 3), where + ' pieces', `${dx}, ${dy}: last rung has no pieces: "${rNorm(rung3)}"`);
 }
 for (let i = 0; i < N * 3; i++) for (const stage of [1, 2, 3]) {
   const r = C.ROUNDS.triangle(stage);
   for (const [P, Q2] of [[r.A, r.B], [r.B, r.C], [r.C, r.A]]) {
     const dx = Math.abs(P.x - Q2.x), dy = Math.abs(P.y - Q2.y), S = dx * dx + dy * dy;
     ok(dx <= 10 && dy <= 10, `mental load triangle stage ${stage}`, `a side with steps ${dx}, ${dy}`);
-    ok(S <= 200, `mental load triangle stage ${stage}`, `a side squared is ${S}`);
+    ok(dx * dx <= 100 && dy * dy <= 100 && S <= 100, `mental load triangle stage ${stage}`, `a side squared is ${S} (steps ${dx}, ${dy})`);
   }
 }
 for (let i = 0; i < N * 3; i++) {
@@ -1750,6 +1750,7 @@ for (const stage of [1, 2]) {
   const where = `mental load rule-finder stage ${stage}`;
   ok(ph <= 10 && qh <= 10, where, `the steppers go to ${ph} and ${qh}`);
   for (let p = pl; p <= ph; p += ps) for (let q = ql; q <= qh; q += qs) {
+    if (!RF.inRange({ p, q }, 'half')) continue;                // the stepper refuses these
     const S = p * p + q * q;
     ok(p * p <= 100 && q * q <= 100, where, `p = ${p}, q = ${q}: a square above 100`);
     ok(rootOk(S), where, `p = ${p}, q = ${q}: √${S} has to be taken`);
@@ -1765,6 +1766,8 @@ for (const stage of [1, 2]) {
 for (let i = 0; i < N; i++) {
   const r = RF.explore('half', 3), v = r.verify, where = 'mental load rule-finder stage 3';
   const q = r.qs.find((x) => x.id === 'verify'), ans = q.opts.find((o) => o.ok).text;
+  for (const c of [v, ...r.rows]) ok(c.p <= 10 && c.q <= 10 && c.p * c.p + c.q * c.q <= 100, where, `the case p = ${c.p}, q = ${c.q} needs a square or sum above 100`);
+  ok(rootOk(v.p * v.p + v.q * v.q) && rootOk((v.p * v.p + v.q * v.q) / 4), where, `the check case ${v.p}, ${v.q}: a root above 100`);
   ok(wantShortcut(v.p, v.q) === shortcutSaid(q.rungs[1].say), where + ' shortcut', `${v.p}, ${v.q}: "${rNorm(q.rungs[1].say)}"`);
   if (shortcutSaid(q.rungs[1].say)) ok(!rSays(q.rungs[1], ans), where + ' shortcut', `${v.p}, ${v.q}: the shortcut rung gives ${ans}`);
   if (needsPieces(v.p, v.q)) {
@@ -1781,14 +1784,14 @@ for (let p = 2; p <= 30; p += 2) for (let q = 2; q <= 30; q += 2) {
 // the proof with numbers: small example before the test, pieces when it is big
 for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
   const w = RF.whyOAB(stage), g = w.lines.find((l) => l.id === 'given').ex.match(/\((\d+), 0\), B = \(0, (\d+)\)/), p = +g[1], q = +g[2];
-  if (stage < 3) ok(p <= 10 && q <= 10, `mental load why stage ${stage}`, `example ${p}, ${q}`);
+  ok(p <= 10 && q <= 10, `mental load why stage ${stage}`, `example ${p}, ${q}`);
   const ab = w.lines.find((l) => l.id === 'AB');
   if (ab.q && needsPieces(p, q)) ok(hasPieces(ab.q.rungs[2].say, p, q), `mental load why stage ${stage} pieces`, `${p}, ${q}`);
 }
 // Find the mistake in Rule Finder: the numbers she re-checks stay small
 for (let i = 0; i < N * 3; i++) {
   const r = RF.mistakeRound();
-  if (r.topic === 'om') { const [p, q] = r.lines[0].args; ok(p <= 10 && q <= 10, 'mental load rule-finder mistake', `A(${p}, 0), B(0, ${q})`); }
+  if (r.topic === 'om' || r.topic === 'grad') { const [p, q] = r.lines[0].args; ok(p <= 10 && q <= 10 && (r.topic === 'grad' || p * p + q * q <= 100), 'mental load rule-finder mistake', `A(${p}, 0), B(0, ${q})`); }
 }
 
 ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);

@@ -204,7 +204,7 @@ const Coord = (() => {
       T ? ['question', (stage === 1 ? tripleText(a, b, T) : 'x-step ' + a + ', y-step ' + b + '. They are ' + T.k + ' × ' + T.x + ' and ' + T.k + ' × ' + T.y + ', the ' + T.base.join('-') + ' triangle.') + ' What is ' + T.k + ' × ' + T.long + '?']
         : stage === 1 ? ['question', 'Use Pythagoras: AB² = x-step² + y-step². That is ' + a + '² + ' + b + '². Work out each square, then add.']
           : ['question', 'x-step: ' + n(B.x) + ' − ' + br(A.x) + '. y-step: ' + n(B.y) + ' − ' + br(A.y) + '. Square each step and add. That is AB².'],
-      ['options', 'Add the squares. AB² = ' + a + '² + ' + b + '² = ' + N + '. ' + (twoSteps && stage === 3 ? '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + ', so AB = <b>' + shownLen + '</b>.'
+      ['options', 'Add the squares: ' + a + '² = ' + a * a + ', ' + b + '² = ' + b * b + ', ' + a * a + ' + ' + b * b + ' = ' + N + '. ' + (twoSteps && stage === 3 ? '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + ', so AB = <b>' + shownLen + '</b>.'
         : len.r === 1 ? '√' + N + ' = <b>' + shownLen + '</b>.' : 'So AB = <b>' + shownLen + '</b>.')]);
     if (byId.simplify) byId.simplify.rungs = ladder(
       ['sq', 'Look at the big square. Its area is ' + N + '. √' + N + ' is the length of its side.'],
@@ -534,6 +534,7 @@ const Coord = (() => {
       if (!V.every((v) => inside(v))) continue;
       if ((V[1].x - V[0].x) * (V[2].y - V[0].y) === (V[2].x - V[0].x) * (V[1].y - V[0].y)) continue;   // a line, not a triangle
       t = triangle(V[0], V[1], V[2]);
+      if (Math.max(t.sides.AB, t.sides.BC, t.sides.CA) > 100) continue;   // every side squared stays in her head
       if (kindOf(t) === want) break;
     }
     const [A, B, C] = V;
