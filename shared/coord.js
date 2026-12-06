@@ -113,6 +113,28 @@ const Coord = (() => {
   const samePoint = (a, b) => L.eq(a.x, b.x) && L.eq(a.y, b.y);
   const sameTag = (a, b) => a === b;
 
+  /* ---------- mental load: the 3-4-5 shortcut and the pieces of a big Pythagoras sum ---------- */
+
+  const gcd2 = (a, b) => (b ? gcd2(b, a % b) : Math.abs(a));
+  const BASE_TRIPLES = [[3, 4, 5], [5, 12, 13]];
+  /** Two sides that are k × a base triple (k at least 2): { k, x, y, base: [s, t, c] }, x and y in the order given. */
+  function triple(a, b) {
+    const k = gcd2(a, b);
+    if (k < 2) return null;
+    const x = a / k, y = b / k;
+    const base = BASE_TRIPLES.find(([s, t]) => (x === s && y === t) || (x === t && y === s));
+    return base ? { k, x, y, base, long: base[2] } : null;
+  }
+  /** "6 and 8 are 2 × 3 and 2 × 4, the 3-4-5 triangle." (the first half of the shortcut) */
+  const tripleText = (a, b, T) => a + ' and ' + b + ' are ' + T.k + ' × ' + T.x + ' and ' + T.k + ' × ' + T.y + ', the ' + T.base.join('-') + ' triangle.';
+  /** The pieces of a Pythagoras sum, each one a small step: "16² = 256, 12² = 144, 256 + 144 = 400, √400 = 20." */
+  function pieces(a, b) {
+    const N = a * a + b * b, len = sqfree(N);
+    return a + '² = ' + a * a + ', ' + b + '² = ' + b * b + ', ' + a * a + ' + ' + b * b + ' = ' + N + ', √' + N + ' = ' + surdText(len) + '.';
+  }
+  /** Does this sum need a square or a root above 100 in her head? */
+  const bigSum = (a, b) => a * a > 100 || b * b > 100 || a * a + b * b > 100;
+
   /* ================= ① Length of AB ================= */
 
   const LEGS_WHOLE = [[3, 4], [4, 3], [6, 8], [8, 6], [0, 5], [4, 0]];
@@ -175,11 +197,13 @@ const Coord = (() => {
       ['question', 'Count the jumps from y = ' + n(A.y) + ' to y = ' + n(B.y) + '. Count the gaps between the lines, not the dots.'],
       ['question', b ? 'From y = ' + n(A.y) + ' to y = ' + n(B.y) + ' is <b>' + b + '</b> jumps ' + upDown(dy) + '. The y-step is ' + b + '.' : 'B is level with A, so you go <b>0</b> up or down.']);
     const shownLen = twoSteps && stage === 3 ? surdText(len) : shown;
+    const T = a && b ? triple(a, b) : null;
     byId.length.rungs = ladder(
       pic ? ['tri', 'Look at the triangle. AB is the long side. The x-step and the y-step are the two short sides.']
         : ['question', 'Look at A and B. The x-step and the y-step are the two short sides of a right-angled triangle. AB is the long side.'],
-      stage === 1 ? ['question', 'Use Pythagoras: AB² = x-step² + y-step². That is ' + a + '² + ' + b + '². Work out each square, then add.']
-        : ['question', 'x-step: ' + n(B.x) + ' − ' + br(A.x) + '. y-step: ' + n(B.y) + ' − ' + br(A.y) + '. Square each step and add. That is AB².'],
+      T ? ['question', (stage === 1 ? tripleText(a, b, T) : 'x-step ' + a + ', y-step ' + b + '. They are ' + T.k + ' × ' + T.x + ' and ' + T.k + ' × ' + T.y + ', the ' + T.base.join('-') + ' triangle.') + ' What is ' + T.k + ' × ' + T.long + '?']
+        : stage === 1 ? ['question', 'Use Pythagoras: AB² = x-step² + y-step². That is ' + a + '² + ' + b + '². Work out each square, then add.']
+          : ['question', 'x-step: ' + n(B.x) + ' − ' + br(A.x) + '. y-step: ' + n(B.y) + ' − ' + br(A.y) + '. Square each step and add. That is AB².'],
       ['options', 'Add the squares. AB² = ' + a + '² + ' + b + '² = ' + N + '. ' + (twoSteps && stage === 3 ? '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + ', so AB = <b>' + shownLen + '</b>.'
         : len.r === 1 ? '√' + N + ' = <b>' + shownLen + '</b>.' : 'So AB = <b>' + shownLen + '</b>.')]);
     if (byId.simplify) byId.simplify.rungs = ladder(
@@ -771,7 +795,7 @@ const Coord = (() => {
   };
 
   return {
-    sqfree, square, surdText, rootText, dist2, distance, midpoint, gradient, sameGradient, perpendicular,
+    sqfree, square, surdText, rootText, triple, tripleText, pieces, bigSum, dist2, distance, midpoint, gradient, sameGradient, perpendicular,
     gradientHTML, triangle, UNDEF, isUndef, KINDS,
     n, pt, br, pair, inside,
     ROUNDS, mistakeRound, lineRight, sameNum, samePoint, sameTag, options, rndNZ,

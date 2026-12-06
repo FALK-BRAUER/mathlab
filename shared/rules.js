@@ -236,9 +236,10 @@ const Rules = (() => {
   /* ================= the explore rounds ================= */
 
   const EVEN = [2, 16, 2];
+  const SMALL = [2, 8, 2];
   const KINDS = {
     half: {
-      inv: 1, vary: { p: EVEN, q: EVEN },
+      inv: 1, vary: { p: SMALL, q: SMALL },              // she predicts OM for her own cases: no square above 64
       cols: ['p', 'q', 'M', 'AB', 'OM'],
       cells: (c) => { const t = tri(c); return [n(c.p), n(c.q), pt(t.M), surd(t.AB2), lenText(t.OM2)]; },
       target: 'OM',
@@ -296,6 +297,17 @@ const Rules = (() => {
     return rows;
   }
 
+  /** AB for the sides p and q: short when the numbers are small, every piece when a square or the root is above 100. */
+  const abWork = (p, q) => {
+    const N = p * p + q * q;
+    return C.bigSum(p, q) ? 'AB: ' + C.pieces(p, q) : 'AB = √(' + n(p) + '² + ' + n(q) + '²) = √' + N + (surd(N) === '√' + N ? '' : ' = ' + surd(N)) + '.';
+  };
+  /** Rung 2 when p and q are k × 3-4-5 (or 5-12-13): the shortcut, and the last multiplication left to her. */
+  const shortcutRung = (p, q, T) => (T.k === 2
+    // for k = 2 the long side of the small triangle IS OM, so do not name it
+    ? p + ' and ' + q + ' are 2 × ' + T.x + ' and 2 × ' + T.y + '. AB is 2 times the long side of the ' + T.x + '-' + T.y + ' triangle. OM is half.'
+    : C.tripleText(p, q, T) + ' What is AB, ' + T.k + ' × ' + T.long + '? OM is half of AB.');
+
   /* ---------- the prediction for one case (and the check on a new case at stage 3) ---------- */
 
   const sq = (S) => S;                                   // a length is compared by its square
@@ -307,7 +319,7 @@ const Rules = (() => {
       const half = Q((c.p + c.q) * (c.p + c.q), 4);
       return {
         id: 'predict', kind: 'sq', title: say + '. Predict OM:', truth: t.OM2, opts: options([
-          { text: lenText(t.OM2), val: sq(t.OM2), ok: true, why: 'OM = ½ AB = ½ × ' + surd(t.AB2) + ' = ' + lenText(t.OM2) + '.' },
+          { text: lenText(t.OM2), val: sq(t.OM2), ok: true, why: abWork(c.p, c.q) + ' OM = ½ AB = ½ × ' + surd(t.AB2) + ' = ' + lenText(t.OM2) + '.' },
           { text: surd(t.AB2), val: Q(t.AB2), trap: 'not-halved', why: 'That is AB itself. M is half-way along AB.' },
           { text: L.qText(Q(c.p + c.q, 2)), val: half, trap: 'add-not-pythagoras', why: 'Lengths do not add like that. OM = √((p/2)² + (q/2)²).' },
           { text: lenText(Q(t.AB2, 16)), val: Q(t.AB2, 16), trap: 'quartered', why: 'Halve AB once, not twice.' },
@@ -553,11 +565,11 @@ const Rules = (() => {
   function predictRungs(kind, c, which) {
     const t = tri(c.p !== undefined ? c : { p: 1, q: 1 });
     if (kind === 'half') {
-      const ab = surd(t.AB2);
+      const T = C.triple(c.p, c.q);
       return rg(
         ['M is the middle of AB. OM is the dashed line from O to M. Look at how long AB is first.', PIC],
-        ['First find AB: the long side of a right-angled triangle with sides ' + n(c.p) + ' and ' + n(c.q) + '. Then ask: where on AB is M?'],
-        ['AB = √(' + n(c.p) + '² + ' + n(c.q) + '²) = √' + t.AB2 + (ab === '√' + t.AB2 ? '' : ' = ' + ab) + '. M is half-way, so OM = <b>' + lenText(t.OM2) + '</b>.']);
+        [T ? shortcutRung(c.p, c.q, T) : 'First find AB: the long side of a right-angled triangle with sides ' + n(c.p) + ' and ' + n(c.q) + '. Then ask: where on AB is M?'],
+        [abWork(c.p, c.q) + ' M is half-way, so OM = <b>' + lenText(t.OM2) + '</b>.']);
     }
     if (kind === 'grad') {
       const ab = which === 'mAB', right = t[which];
@@ -634,7 +646,7 @@ const Rules = (() => {
     if (kind === 'half') {
       return rg(
         ['OM is part of AB. AB is the long side of a right-angled triangle. Which two sides does Pythagoras use?', pic ? PIC : col(4, 5)],
-        ['Row p = ' + n(c.p) + ', q = ' + n(c.q) + ': ' + n(c.p) + '² + ' + n(c.q) + '² = ' + t.AB2 + ', and √' + t.AB2 + ' is AB. Do the same with the letters p and q.'],
+        ['Row p = ' + n(c.p) + ', q = ' + n(c.q) + ': ' + n(c.p) + '² + ' + n(c.q) + '² = ' + t.AB2 + ', and √' + t.AB2 + ' is AB' + '. Do the same with the letters p and q.'],
         ['AB = √(p² + q²). OM is half of AB. So OM = <b>½√(p² + q²)</b>.']);
     }
     if (kind === 'grad') {
@@ -797,6 +809,11 @@ const Rules = (() => {
     const shown = stage < 3 ? r.start : r.verify;
     for (const q of r.qs) if (q.id !== 'verify') withDraw(kind, q, shown);
     r.tryRungs = (c) => tryRungs(kind, c);
+    // "How it works" for the check case: the sum in pieces, so nothing has to be done in her head
+    if (stage === 3 && kind === 'half') {
+      const v = r.verify, t = tri(v);
+      r.explain = abWork(v.p, v.q) + ' M is half-way along AB, so OM = ½ AB = ½ × ' + surd(t.AB2) + ' = ' + lenText(t.OM2) + '.';
+    }
     // the setting in words, and its short form for the big line
     r.statement = K.inv === 1
       ? 'O is the origin, A(p, 0), B(0, q), M is the midpoint of AB.'
@@ -809,7 +826,9 @@ const Rules = (() => {
   /* ================= why: the faded worked proof ================= */
 
   function whyOAB(stage) {
-    const [p, q] = pick([[6, 8], [8, 6], [12, 16], [16, 12], [10, 24]]);   // whole lengths for the number example
+    // whole lengths for the number example: legs of 10 or less before the test stage, test-sized after it
+    const [p, q] = pick(stage < 3 ? [[6, 8], [8, 6]] : [[6, 8], [8, 6], [12, 16], [16, 12], [10, 24]]);
+    const big = C.bigSum(p, q);
     const N = p * p + q * q;
     const lines = [
       { id: 'given', text: 'A = (p, 0), B = (0, q)', ex: 'A = (' + p + ', 0), B = (0, ' + q + ')', because: 'Any triangle on the axes: p and q stand for any numbers.' },
@@ -845,10 +864,10 @@ const Rules = (() => {
         exprOpt('√(p² + q²)/4', { trap: 'root-of-4', why: 'Take the root of the 4 too: √4 = 2.' }),
         exprOpt('(p + q)/2', { trap: 'root-of-sum', why: '√(p² + q²) is not p + q. Try p = 6, q = 8: √100 = 10, not 14.' }),
       ] },
-      { id: 'AB', kind: 'expr', text: 'AB = √(p² + q²)', ex: 'AB = √' + N + ' = ' + Math.sqrt(N), because: 'Pythagoras on OAB: the legs are p and q.', rungs: rg(
+      { id: 'AB', kind: 'expr', text: 'AB = √(p² + q²)', ex: (big ? C.pieces(p, q).replace(/\.$/, '') + '. ' : '') + 'AB = √' + N + ' = ' + Math.sqrt(N), because: 'Pythagoras on OAB: the legs are p and q.', rungs: rg(
         ['AB is the long side of triangle OAB. Which sides are the two short ones?', GAP],
         ['The short sides are OA = p and OB = q, like ' + p + ' and ' + q + '. Square both, add them, then take the root.'],
-        ['AB² = p² + q². So AB = <b>√(p² + q²)</b>.']), opts: [
+        [big ? C.pieces(p, q) + ' In letters, AB = <b>√(p² + q²)</b>.' : 'AB² = p² + q². So AB = <b>√(p² + q²)</b>.']), opts: [
         exprOpt('√(p² + q²)', { ok: true, why: 'Legs p and q.' }),
         exprOpt('p + q', { trap: 'added-legs', why: 'Pythagoras: square, add, then the root.' }),
         exprOpt('p² + q²', { trap: 'forgot-root', why: 'That is AB². Take the root.' }),
@@ -940,13 +959,13 @@ const Rules = (() => {
   /* ================= always, sometimes, never ================= */
 
   const CARDS = [
-    { id: 'om-half', inv: 1, text: 'OM = ½ AB', verdict: 'always', why: 'M = (p/2, q/2) for every triangle, so OM = ½√(p² + q²) = ½ AB.', ladder: ["Try p = 6 and q = 8. Work out AB and OM.","AB = 10 and OM = 5. Now try p = 12 and q = 5. Does OM do the same thing?","M = (p/2, q/2) for every triangle, so OM is half of AB every time. <b>Always true</b>."] },
+    { id: 'om-half', inv: 1, text: 'OM = ½ AB', verdict: 'always', why: 'M = (p/2, q/2) for every triangle, so OM = ½√(p² + q²) = ½ AB.', ladder: ["Try p = 6 and q = 8. Work out AB and OM.","AB = 10 and OM = 5. Now try p = 3 and q = 4. Does OM do the same thing?","M = (p/2, q/2) for every triangle, so OM is half of AB every time. <b>Always true</b>."] },
     { id: 'product-minus-one', inv: 1, text: 'm(AB) × m(OM) = −1', verdict: 'sometimes', why: 'The product is −q²/p². It is −1 only when p = q.', ladder: ["Try p = 8 and q = 6. Work out m(AB) and m(OM), then multiply them.","−6/8 × 6/8 = −36/64 = −9/16. That is not −1. Now try p = 5 and q = 5.","p = q = 5 gives −25/25 = −1. The product is −q²/p², so it is −1 only when p = q. <b>Sometimes true</b>."] },
     { id: 'om-perpendicular', inv: 1, text: 'OM is perpendicular to AB', verdict: 'sometimes', why: 'Perpendicular needs a product of −1. −q²/p² = −1 only when p = q.', ladder: ["Perpendicular lines have gradients that multiply to −1. Find m(AB) × m(OM) for p = 8 and q = 6.","It is −9/16, not −1. Now try p = 7 and q = 7. Is the product −1?","−q²/p² is −1 only when p = q. So OM is perpendicular to AB only then. <b>Sometimes true</b>."] },
     { id: 'gradients-opposite', inv: 1, text: 'm(OM) = −m(AB)', verdict: 'always', why: 'm(AB) = −q/p and m(OM) = q/p for every p and q.', ladder: ["Work out m(AB) and m(OM) for p = 8 and q = 6.","m(AB) = −3/4 and m(OM) = 3/4. Now try p = 10 and q = 4. Compare them again.","m(AB) = −q/p and m(OM) = q/p for every p and q, so they are opposites. <b>Always true</b>."] },
     { id: 'om-equals-ab', inv: 1, text: 'OM = AB', verdict: 'never', why: 'OM is always half of AB, so it is never all of it.', ladder: ["Try p = 6 and q = 8. Where is M on AB?","AB is 10. M is half-way along it. Could OM ever be as long as AB?","OM is always half of AB, so it is never all of it. <b>Never true</b>."] },
     { id: 'oab-isosceles', inv: 1, text: 'Triangle OAB is isosceles (two sides equal)', verdict: 'sometimes', why: 'OA = p and OB = q. AB is longer than both. Two sides are equal only when p = q.', ladder: ["Isosceles means two sides are the same. For p = 6 and q = 8, find OA, OB and AB.","OA = 6, OB = 8, AB = 10. No two match. Now try p = 5 and q = 5.","AB is always longer than OA and OB. So two sides match only when p = q. <b>Sometimes true</b>."] },
-    { id: 'oma-isosceles', inv: 1, text: 'Triangle OMA is isosceles (two sides equal)', verdict: 'always', why: 'MO = ½ AB and MA = ½ AB, so MO = MA for every triangle.', ladder: ["For p = 6 and q = 8, find MO and MA. M is the midpoint of AB.","AB = 10, so MA = 5 and OM = 5. Try p = 12 and q = 5. Do MA and MO match?","M is half-way along AB, so MA = ½AB. Also MO = ½AB. They match for every triangle. <b>Always true</b>."] },
+    { id: 'oma-isosceles', inv: 1, text: 'Triangle OMA is isosceles (two sides equal)', verdict: 'always', why: 'MO = ½ AB and MA = ½ AB, so MO = MA for every triangle.', ladder: ["For p = 6 and q = 8, find MO and MA. M is the midpoint of AB.","AB = 10, so MA = 5 and OM = 5. Try p = 3 and q = 4. Do MA and MO match?","M is half-way along AB, so MA = ½AB. Also MO = ½AB. They match for every triangle. <b>Always true</b>."] },
     { id: 'oab-equilateral', inv: 1, text: 'Triangle OAB is equilateral (all sides equal)', verdict: 'never', why: 'AB² = p² + q² is more than p², so AB is always longer than OA.', ladder: ["Equilateral means all three sides are the same. For p = 6 and q = 8, find OA, OB and AB.","OA = 6, OB = 8, AB = 10. Now try p = 5 and q = 5. Which side is different?","AB = √(p² + q²) is bigger than OA = p every time. All three never match. <b>Never true</b>."] },
     { id: 'product-negative', inv: 1, text: 'm(AB) × m(OM) is negative', verdict: 'always', why: '−q²/p²: q² and p² are positive, so with the minus it is negative for every p and q.', ladder: ["Work out m(AB) × m(OM) for p = 8 and q = 6. Then for p = 3 and q = 9.","You get −9/16 and −9. Both are negative. In −q²/p², can q² or p² ever be negative?","q² and p² are always positive. With the minus in front, −q²/p² is always negative. <b>Always true</b>."] },
     { id: 'swap-perpendicular', inv: 2, text: 'bx + ay = d is perpendicular to ax + by = d', verdict: 'never', why: 'The gradients are −b/a and −a/b. They multiply to +1, not −1.', ladder: ["Try a = 2 and b = 3. Write both lines, then find each gradient.","3x + 2y = d has gradient −3/2. 2x + 3y = d has gradient −2/3. Multiply them.","−3/2 × −2/3 = +1, not −1. With letters, (−b/a) × (−a/b) = +1 every time. <b>Never true</b>."] },
@@ -1027,7 +1046,7 @@ const Rules = (() => {
       ['The ' + ORDINAL[j] + ' line down is wrong: <b>' + r.lines[j].text + '</b>. ' + MISTAKE_WHY[r.err]]);
   }
 
-  const TRIPLES = [[6, 8], [8, 6], [12, 16], [16, 12], [10, 24], [24, 10], [18, 24], [24, 18], [16, 30], [30, 16]];
+  const TRIPLES = [[6, 8], [8, 6]];                      // no square above 100 to check in her head
   const mk = (op, args, claim, text) => ({ op, args, claim, text });
 
   function mistakeRound() {
