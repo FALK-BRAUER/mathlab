@@ -88,6 +88,8 @@ const Coord = (() => {
      round's own numbers, so tools/check-coord.mjs can read them and test them against its own maths. */
   const ladder = (a, b, c) => [a, b, c].map(([look, say]) => ({ look, say }));
   const upDown = (v) => (v > 0 ? 'up' : 'down');
+  /** Why first, then the question (WRITING.md, Explain rule 1). The why is plain text; the question stays bold. */
+  const lead = (why, ask) => '<span style="font-weight:400">' + why + '</span> ' + ask;
 
   /** Two points with B − A = (dx, dy), both inside the grid. */
   function pair(dx, dy, r = 5) {
@@ -153,13 +155,13 @@ const Coord = (() => {
     const qs = [];
 
     if (stage === 1) {
-      qs.push({ id: 'xstep', kind: 'num', title: 'x-step: how far across?', truth: a, opts: options([
+      qs.push({ id: 'xstep', kind: 'num', title: lead('AB is the long side of a right-angled triangle. Find the two short sides first.', 'x-step: how far across from A to B?'), truth: a, opts: options([
         { text: '' + a, val: a, ok: true, why: 'Yes. From x = ' + n(A.x) + ' to x = ' + n(B.x) + ' is ' + a + ' across.' },
         { text: '' + b, val: b, trap: 'across-up-swapped', why: 'That is how far up or down. Across goes along the x-axis.' },
         { text: '' + Math.abs(A.x + B.x), val: Math.abs(A.x + B.x), trap: 'added-coords', why: 'You added the x values. Take one away from the other.' },
         { text: '' + (a + 1), val: a + 1, trap: 'counted-dots', why: 'You counted the grid lines, not the gaps. Count the jumps.' },
       ], sameNum) });
-      qs.push({ id: 'ystep', kind: 'num', title: 'y-step: how far up or down?', truth: b, opts: options([
+      qs.push({ id: 'ystep', kind: 'num', title: lead('Now the other short side.', 'y-step: how far up or down from A to B?'), truth: b, opts: options([
         { text: '' + b, val: b, ok: true, why: 'Yes. ' + b + ' up or down. Now you have a right-angled triangle.' },
         { text: '' + a, val: a, trap: 'across-up-swapped', why: 'That is across. Up and down goes along the y-axis.' },
         { text: '' + Math.abs(A.y + B.y), val: Math.abs(A.y + B.y), trap: 'added-coords', why: 'You added the y values. Take one away from the other.' },
@@ -175,7 +177,7 @@ const Coord = (() => {
     ];
     if (a !== b && a && b) lenOpts.push({ text: rootText(Math.abs(a * a - b * b)), val: Math.abs(a * a - b * b), trap: 'subtracted-squares', why: 'Add the squares, do not take them away: ' + a + '² + ' + b + '².' });
     if (stage === 3 && twoSteps) lenOpts.push({ text: len.k * len.k + '√' + len.r, val: len.k ** 4 * len.r, trap: 'surd-square-out', why: '√' + N + ' = √' + (len.k * len.k) + ' × √' + len.r + '. √' + (len.k * len.k) + ' is ' + len.k + ', not ' + (len.k * len.k) + '.' });
-    qs.push({ id: 'length', kind: 'surd', title: stage === 1 ? 'So the length of AB is…' : 'Length of AB?', truth: N, opts: options(lenOpts, sameNum) });
+    qs.push({ id: 'length', kind: 'surd', title: stage === 1 ? lead('Pythagoras: the long side squared is the two short sides squared, added.', 'So the length of AB is…') : 'Length of AB?', truth: N, opts: options(lenOpts, sameNum) });
 
     if (stage < 3 && twoSteps) {
       const k2 = len.k * len.k;
@@ -227,13 +229,13 @@ const Coord = (() => {
     const qs = [];
     const plus = (u, v) => n(u) + ' + ' + br(v);
     if (stage === 1) {
-      qs.push({ id: 'midx', kind: 'num', title: 'Halfway between x = ' + n(A.x) + ' and x = ' + n(B.x) + '?', truth: M.x, opts: options([
-        { text: n(M.x), val: M.x, ok: true, why: '(' + plus(A.x, B.x) + ') ÷ 2 = ' + n(M.x) + '.' },
+      qs.push({ id: 'midx', kind: 'num', title: lead('The midpoint M is halfway between A and B. Do x first, then y.', 'Halfway between x = ' + n(A.x) + ' and x = ' + n(B.x) + '?'), truth: M.x, opts: options([
+        { text: n(M.x), val: M.x, ok: true, why: 'Add the two, then halve: (' + plus(A.x, B.x) + ') ÷ 2 = ' + n(M.x) + '. M is at x = ' + n(M.x) + '.' },
         { text: n(s.x), val: s.x, trap: 'half-difference', why: 'That is half the gap. It says how far to go, not where you land. Add, then halve.' },
         { text: n(A.x + B.x), val: A.x + B.x, trap: 'no-halve', why: 'You added. Now halve it.' },
       ], sameNum) });
-      qs.push({ id: 'midy', kind: 'num', title: 'Halfway between y = ' + n(A.y) + ' and y = ' + n(B.y) + '?', truth: M.y, opts: options([
-        { text: n(M.y), val: M.y, ok: true, why: '(' + plus(A.y, B.y) + ') ÷ 2 = ' + n(M.y) + '.' },
+      qs.push({ id: 'midy', kind: 'num', title: lead('Now the same for y.', 'Halfway between y = ' + n(A.y) + ' and y = ' + n(B.y) + '?'), truth: M.y, opts: options([
+        { text: n(M.y), val: M.y, ok: true, why: 'Add the two, then halve: (' + plus(A.y, B.y) + ') ÷ 2 = ' + n(M.y) + '. M is at y = ' + n(M.y) + '.' },
         { text: n(s.y), val: s.y, trap: 'half-difference', why: 'That is half the gap. Add the two y values, then halve.' },
         { text: n(A.y + B.y), val: A.y + B.y, trap: 'no-halve', why: 'You added. Now halve it.' },
       ], sameNum) });
@@ -332,13 +334,13 @@ const Coord = (() => {
     const g = gradient(A, B);
     const qs = [];
     if (stage === 1) {
-      qs.push({ id: 'xstep', kind: 'num', title: 'x-step from A to B? (x of B − x of A)', truth: dx, opts: options([
-        { text: n(dx), val: dx, ok: true, why: n(B.x) + ' − ' + br(A.x) + ' = ' + n(dx) + '.' + (dx < 0 ? ' Going left is negative.' : '') },
+      qs.push({ id: 'xstep', kind: 'num', title: lead('The gradient says how steep. For that you need two steps first.', 'x-step from A to B? (x of B − x of A)'), truth: dx, opts: options([
+        { text: n(dx), val: dx, ok: true, why: n(B.x) + ' − ' + br(A.x) + ' = ' + n(dx) + '. ' + (dx < 0 ? 'B is ' + -dx + ' to the left of A. Going left is negative.' : dx > 0 ? 'B is ' + dx + ' to the right of A.' : 'B is straight above or below A.') },
         { text: n(-dx), val: -dx, trap: 'step-sign', why: 'Check the sign. ' + (dx < 0 ? 'B is to the LEFT of A, so the x-step is negative.' : 'B is to the right of A, so the x-step is positive.') },
         { text: n(dy), val: dy, trap: 'across-up-swapped', why: 'That is the y-step. The x-step goes across.' },
       ], sameNum) });
       qs.push({ id: 'ystep', kind: 'num', title: 'y-step from A to B? (y of B − y of A)', truth: dy, opts: options([
-        { text: n(dy), val: dy, ok: true, why: n(B.y) + ' − ' + br(A.y) + ' = ' + n(dy) + '.' + (dy < 0 ? ' Going down is negative.' : '') },
+        { text: n(dy), val: dy, ok: true, why: n(B.y) + ' − ' + br(A.y) + ' = ' + n(dy) + '. ' + (dy < 0 ? 'B is ' + -dy + ' below A. Going down is negative.' : dy > 0 ? 'B is ' + dy + ' above A.' : 'B is level with A.') },
         { text: n(-dy), val: -dy, trap: 'step-sign', why: 'Check the sign. ' + (dy < 0 ? 'B is LOWER than A, so the y-step is negative.' : 'B is higher than A, so the y-step is positive.') },
         { text: n(dx), val: dx, trap: 'across-up-swapped', why: 'That is the x-step. The y-step goes up or down.' },
       ], sameNum) });
@@ -364,7 +366,7 @@ const Coord = (() => {
         { text: 'undefined', val: UNDEF, trap: 'undefined-guess', why: 'Undefined is only for a straight-up line. This one slopes.' },
       ];
     }
-    qs.push({ id: 'gradient', kind: 'gradient', title: stage === 1 ? 'So the gradient is…' : 'Gradient of AB?', truth: g, opts: options(opts, sameGradient) });
+    qs.push({ id: 'gradient', kind: 'gradient', title: stage === 1 ? lead('The gradient is the y-step divided by the x-step.', 'So the gradient is…') : 'Gradient of AB?', truth: g, opts: options(opts, sameGradient) });
     const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
     const pic = stage < 3;
     if (byId.xstep) byId.xstep.rungs = ladder(
@@ -440,9 +442,10 @@ const Coord = (() => {
       qs.push({ id: 'direction', kind: 'tag', title: unknown === 'x2' ? 'Guess first: is ' + who + ' to the right or left of ' + other + '?' : 'Guess first: is ' + who + ' higher or lower than ' + other + '?', truth: dirTruth, opts: options(dirOpts.map((d) => (d === dirTruth
         ? { text: d, val: d, ok: true, why: 'Yes. The gradient is ' + (L.sign(m) > 0 ? 'positive: the line goes up to the right.' : 'negative: the line goes down to the right.') }
         : { text: d, val: d, trap: 'direction-guess', why: 'Look at the sign of the gradient. ' + (L.sign(m) > 0 ? 'Positive: up to the right.' : 'Negative: down to the right.') })), sameTag) });
-      const stepTitle = unknown === 'x2' ? 'x-step = y-step ÷ gradient = ' + n(dy) + ' ÷ ' + br(m) + ' = ?' : 'y-step = gradient × x-step = ' + mText + ' × ' + br(dx) + ' = ?';
+      const origin = unknown === 'x2' ? 'The y-step is ' + n(B.y) + ' − ' + br(A.y) + ' = ' + n(dy) + '.' : 'The x-step is ' + n(B.x) + ' − ' + br(A.x) + ' = ' + n(dx) + '.';
+      const stepTitle = lead(origin + ' The gradient joins the two steps.', unknown === 'x2' ? 'x-step = y-step ÷ gradient = ' + n(dy) + ' ÷ ' + br(m) + ' = ?' : 'y-step = gradient × x-step = ' + mText + ' × ' + br(dx) + ' = ?');
       qs.push({ id: 'step', kind: 'num', title: stepTitle, truth: step, opts: options([
-        { text: n(step), val: step, ok: true, why: (unknown === 'x2' ? 'x-step = ' : 'y-step = ') + n(step) + '.' },
+        { text: n(step), val: step, ok: true, why: (unknown === 'x2' ? 'x-step = ' : 'y-step = ') + n(step) + '. ' + (unknown === 'x2' ? (step > 0 ? 'B is ' + step + ' to the right of A.' : 'B is ' + -step + ' to the left of A.') : (step > 0 ? 'B is ' + step + ' above A.' : 'B is ' + -step + ' below A.')) },
         { text: n(-step), val: -step, trap: 'step-sign', why: 'Check the sign. A negative times a positive is negative.' },
         { text: n(flipped), val: flipped, trap: 'gradient-flipped', why: unknown === 'x2' ? 'Gradient = y-step ÷ x-step. So x-step = y-step ÷ gradient.' : 'Gradient = y-step ÷ x-step. So y-step = gradient × x-step.' },
         { text: n(knownStep), val: knownStep, trap: 'forgot-gradient', why: 'Use the gradient. ' + (unknown === 'x2' ? 'Divide the y-step by it.' : 'Multiply the x-step by it.') },
@@ -508,9 +511,9 @@ const Coord = (() => {
   /* ================= ⑥ Classify the triangle ================= */
 
   const KINDS = {
-    'right-iso': 'Right-angled and isosceles',
+    'right-iso': 'Right-angled and isosceles (two equal sides)',
     right: 'Right-angled (no equal sides)',
-    iso: 'Isosceles (no right angle)',
+    iso: 'Isosceles: two equal sides, no right angle',
     scalene: 'Scalene: no equal sides, no right angle',
   };
   /** The kinds in a few words, for a tag on the picture. */
@@ -543,17 +546,18 @@ const Coord = (() => {
     const sq = 'AB² = ' + s.AB + ', BC² = ' + s.BC + ', CA² = ' + s.CA + '.';
     const big = Math.max(s.AB, s.BC, s.CA);
     const rest = [s.AB, s.BC, s.CA].sort((x, y) => y - x).slice(1);
-    const pyth = big + (big === rest[0] + rest[1] ? ' = ' : ' ≠ ') + rest[0] + ' + ' + rest[1];
+    const isR = big === rest[0] + rest[1];
+    const pyth = 'The biggest square is ' + big + '. The other two add to ' + (rest[0] + rest[1]) + (isR ? '. The same, so it is a right angle.' : '. Not the same, so it is not a right angle.');
     const eqSides = s.AB === s.BC ? 'AB = BC' : s.BC === s.CA ? 'BC = CA' : s.CA === s.AB ? 'CA = AB' : '';
     const whyFor = (k) => {
-      if (k === truth) return sq + (eqSides ? ' ' + eqSides + '.' : '') + ' Biggest square: ' + pyth + (t.right ? '. Right angle!' : '. No right angle.');
-      if (truth === 'iso' && k === 'right-iso') return 'Two equal sides do not make a right angle. Check: ' + pyth + '.';
-      if ((k === 'right' || k === 'right-iso') && !t.right) return 'Check the biggest square: ' + pyth + '. So no right angle.';
-      if ((k === 'iso' || k === 'scalene') && t.right) return 'Look at the biggest square: ' + pyth + '. That is a right angle.';
+      if (k === truth) return sq + (eqSides ? ' ' + eqSides + '.' : '') + ' ' + pyth;
+      if (truth === 'iso' && k === 'right-iso') return 'Two equal sides do not make a right angle. ' + pyth;
+      if ((k === 'right' || k === 'right-iso') && !t.right) return pyth;
+      if ((k === 'iso' || k === 'scalene') && t.right) return pyth;
       if ((k === 'iso' || k === 'right-iso') && !t.isosceles) return 'No two sides are equal: ' + sq;
       return 'Two sides are equal: ' + eqSides + '.';
     };
-    const qs = [{ id: 'kind', kind: 'tag', title: 'Classify triangle ABC.', truth, opts: options(Object.keys(KINDS).map((k) => ({
+    const qs = [{ id: 'kind', kind: 'tag', title: lead('Square each side: AB², BC², CA². Equal squares mean equal sides. If the two small squares add up to the biggest, there is a right angle.', 'What kind of triangle is ABC?'), truth, opts: options(Object.keys(KINDS).map((k) => ({
       text: KINDS[k], val: k, ok: k === truth, trap: k === truth ? undefined : truth === 'iso' && k === 'right-iso' ? 'isosceles-means-right' : 'triangle-kind', why: whyFor(k),
     })), sameTag) }];
     // keep the order of the four kinds fixed: it reads like a table, not a lottery

@@ -1498,7 +1498,7 @@ for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
    a picture. */
 const PL_LOOKS = new Set(['question', 'options', 'grid', 'AB', 'tri', 'tracks', 'sq', 'guide', 'work']);
 const PL_PICTURE = new Set(['grid', 'AB', 'tri', 'tracks', 'sq', 'guide']);
-const KIND_TEXT = { 'right-iso': 'Right-angled and isosceles', right: 'Right-angled (no equal sides)', iso: 'Isosceles (no right angle)', scalene: 'Scalene: no equal sides, no right angle' };
+const KIND_TEXT = { 'right-iso': 'Right-angled and isosceles (two equal sides)', right: 'Right-angled (no equal sides)', iso: 'Isosceles: two equal sides, no right angle', scalene: 'Scalene: no equal sides, no right angle' };
 const surdOf = (M) => {                                              // brute force: biggest square factor
   let k = 1;
   for (let j = 1; j * j <= M; j++) if (M % (j * j) === 0) k = j;
@@ -1805,6 +1805,36 @@ for (let i = 0; i < N * 3; i++) {
 
 ok(ladderChecks > 1000, 'rule-finder ladders', `only ${ladderChecks} ladders were checked`);
 ok(ladderSkips < ladderChecks * 0.1, 'rule-finder ladders', `${ladderSkips} of ${ladderChecks} ladders skipped the leak check`);
+
+/* ---- Explain, don't just state (WRITING.md, second section) ----
+   The mechanical half of the ten rules, over every round of Point Lab, Turn It and Line Writer at all three stages:
+   - a right answer says what it means: at least 6 words, not a bare "Yes."
+   - no sentence of a title, a right-answer line or a wrong-answer line runs past 20 words
+   - the first question of a stage-1 round says why before it asks (a lead sentence)
+   - Point Lab Find k: the step question shows where its known step comes from
+   - Turn It Find k: the question says the number belongs to the other line */
+const EX_SETS = [['point', C.ROUNDS], ['turn', T.ROUNDS], ['writer', W.ROUNDS]];
+const plain = (h) => String(h ?? '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+const longest = (t) => Math.max(0, ...plain(t).split(/(?<=[.?!])\s+(?=[A-Z√(−0-9])/).map((x) => x.split(' ').filter(Boolean).length));
+const LEAD_IDS = new Set(['xstep', 'midx', 'length', 'gradient', 'need', 'product', 'g1', 'grad', 'm', 'c', 'kind']);
+for (let i = 0; i < Math.min(N, 120); i++) for (const [app, R] of EX_SETS) for (const [name, fn] of Object.entries(R)) for (const stage of [1, 2, 3]) {
+  const r = fn(stage);
+  for (const q of r.qs || []) {
+    const w = `explain ${app}/${name}/${q.id}`;
+    ok(longest(q.title) <= 20, w + ' title', 'sentence over 20 words: ' + plain(q.title));
+    for (const o of q.opts || []) {
+      if (o.ok) ok(plain(o.why).split(' ').length >= 6, w + ' right-why', `"${plain(o.why)}" does not say what it means`);
+      ok(longest(o.why) <= 20, w + ' why', 'sentence over 20 words: ' + plain(o.why));
+    }
+    if (stage === 1 && ['distance', 'middle', 'steep', 'triangle', 'findk', 'check', 'two', 'read', 'point'].includes(name) && q === r.qs[0] && LEAD_IDS.has(q.id))
+      ok(/font-weight:400/.test(q.title), w + ' lead', 'the first question has no why before it: ' + plain(q.title));
+  }
+  if (name === 'findk') ok(/other line/.test(plain(r.qs[0].title)), 'explain turn/findk need', 'the title does not say the number belongs to the other line: ' + plain(r.qs[0].title));
+  if (app === 'point' && name === 'find' && stage === 1) {
+    const st = r.qs.find((x) => x.id === 'step');
+    ok(/The [xy]-step is .* = /.test(plain(st.title)), 'explain point/find step', 'the step title does not show where its known step comes from: ' + plain(st.title));
+  }
+}
 
 if (failures.length) {
   console.log(failures.join('\n'));
