@@ -58,17 +58,16 @@ const Stories = (() => {
 
   const COUNT_SKINS = [
     () => {
-      const adult = step(12, 36, 2), child = step(6, adult - 4, 2);
+      const adult = pick([8, 9, 10, 12]), child = pick([4, 5, 6]);
       return { A: ['a', 'adult tickets', adult, '$'], B: ['c', 'child tickets', child, '$'], money: true,
         text: (n, v, who) => `${who} buys <b>${n}</b> tickets for the school musical. An adult ticket costs <b>$${adult}</b>. A child ticket costs <b>$${child}</b>. The total is <b>$${v}</b>.`,
         ask: 'How many adult tickets and how many child tickets?' };
     },
     () => {
-      const [lo, hi] = pick([[10, 50], [20, 50], [5, 20], [50, 100], [10, 20], [20, 100]]);
-      const nm = (c) => (c === 100 ? '$1' : c + '-cent');
-      return { A: ['t', nm(lo) + ' coins', lo, 'c'], B: ['f', nm(hi) + ' coins', hi, 'c'], coins: true,
-        text: (n, v, who) => `${who} has <b>${n}</b> coins in a money tin. They are all ${nm(lo)} or ${nm(hi)} coins. Together they are worth <b>${cents(v)}</b>.`,
-        ask: 'How many of each coin are there?' };
+      const [lo, hi] = pick([[2, 5], [2, 10], [5, 10], [1, 5]]);
+      return { A: ['t', '$' + lo + ' notes', lo, '$'], B: ['f', '$' + hi + ' notes', hi, '$'], money: true,
+        text: (n, v, who) => `${who} has <b>${n}</b> notes in a wallet. They are all $${lo} or $${hi} notes. Together they are worth <b>$${v}</b>.`,
+        ask: 'How many of each note are there?' };
     },
     () => {
       const [a, b] = pick([['chickens', 'goats'], ['ducks', 'cows'], ['chickens', 'rabbits'], ['geese', 'sheep']]);
@@ -95,9 +94,9 @@ const Stories = (() => {
       text: (n, v, who) => `${who} scored <b>${n}</b> baskets in a basketball game. Each basket was a two-pointer or a three-pointer. They made <b>${v}</b> points in total.`,
       ask: 'How many two-pointers and how many three-pointers?' }),
     () => {
-      const small = pick([280, 320, 350, 390]), large = small + pick([80, 100, 120, 150]);
-      return { A: ['r', 'regular cups', small, '$c'], B: ['l', 'large cups', large, '$c'], moneyCents: true,
-        text: (n, v) => `A bubble tea stall sold <b>${n}</b> drinks before lunch. A regular cup costs <b>${cents(small)}</b>. A large cup costs <b>${cents(large)}</b>. The stall made <b>${cents(v)}</b> in total.`,
+      const small = pick([3, 4, 5]), large = small + pick([1, 2, 3]);
+      return { A: ['r', 'regular cups', small, '$'], B: ['l', 'large cups', large, '$'], money: true,
+        text: (n, v) => `A bubble tea stall sold <b>${n}</b> drinks before lunch. A regular cup costs <b>$${small}</b>. A large cup costs <b>$${large}</b>. The stall made <b>$${v}</b> in total.`,
         ask: 'How many regular cups and how many large cups did it sell?' };
     },
     () => {
@@ -118,9 +117,11 @@ const Stories = (() => {
     const skin = pick(COUNT_SKINS)();
     const [la, na, pa] = skin.A;
     const [lb, nb, pb] = skin.B;
-    const a = rnd(3, 24);
-    const b = pick([...Array(22).keys()].map((i) => i + 3).filter((n) => n !== a));   // a ≠ b: else swapping prices changes nothing
-    const N = a + b;
+    // head-sized, built backwards: the count N first, small enough that N times the dearer price is 100 or less
+    const dear = Math.max(pa, pb);
+    const N = rnd(6, Math.min(20, Math.floor(100 / dear)));
+    const a = pick([...Array(N - 3).keys()].map((i) => i + 2).filter((n) => 2 * n !== N));   // a != b: else swapping prices changes nothing
+    const b = N - a;
     const V = pa * a + pb * b;
     const who = pick(NAMES);
     const text = skin.text(N, V, who);
@@ -225,12 +226,13 @@ const Stories = (() => {
     if (variant === 'more-value') {
       const skin = pick([
         { A: ['s', 'sundaes', 2], B: ['b', 'banana splits', 3], unit: '$', place: 'An ice-cream shop sells sundaes for $2 each. Banana splits cost $3 each. One hot day, it sold' },
-        { A: ['t', '10-cent coins', 10], B: ['w', '20-cent coins', 20], unit: 'c', place: `${who}'s jar holds only 10-cent and 20-cent coins. It has` },
         { A: ['m', 'muffins', 3], B: ['c', 'cookies', 2], unit: '$', place: 'At the bake sale, muffins cost $3 each. Cookies cost $2 each. The class sold' },
-        { A: ['g', 'green stickers', 5], B: ['r', 'red stickers', 8], unit: 'pts', place: 'In a sticker game, a green sticker is worth 5 points. A red sticker is worth 8 points. Kim has' },
+        { A: ['g', 'green stickers', 5], B: ['r', 'red stickers', 6], unit: 'pts', place: 'In a sticker game, a green sticker is worth 5 points. A red sticker is worth 6 points. Kim has' },
       ]);
       const [la, na, pa] = skin.A, [lb, nb, pb] = skin.B;
-      const b = rnd(4, 30), k = rnd(3, 12), a = b + k;
+      // head-sized, built backwards: the gap k first, then as many of the smaller group as keeps the total at 100 or less
+      const k = rnd(2, 9), bMax = Math.min(12, Math.floor((100 - pa * k) / (pa + pb)));
+      const b = rnd(2, Math.max(2, bMax)), a = b + k;
       const V = pa * a + pb * b;
       const total = skin.unit === '$' ? '$' + V : skin.unit === 'c' ? cents(V) : V + ' points';
       const text = `${skin.place} <b>${k} more</b> ${na} than ${nb}. The total is <b>${total}</b>. How many of each are there?`;
@@ -257,6 +259,8 @@ const Stories = (() => {
         sol: { [la]: Q(a), [lb]: Q(b) },
         whole: [la, lb],
         sentence: `${a} ${na} and ${b} ${nb}.`,
+        // the story in numbers, for the step-by-step explanations and the pairing picture
+        story: { kind: 'more-value', la, lb, na, nb, pa, pb, k, a, b, V, unit: unitsLabel },
       };
     }
 
@@ -267,7 +271,7 @@ const Stories = (() => {
         { A: ['f', 'fiction books'], B: ['n', 'non-fiction books'], text: (k, n) => `A shelf holds <b>${n}</b> books. Each one is fiction or non-fiction. There are <b>${times(k)} as many fiction books as non-fiction</b>.` },
       ]);
       const [la, na] = skin.A, [lb, nb] = skin.B;
-      const k = rnd(2, 5), b = rnd(3, 25), a = k * b, n = a + b;
+      const k = rnd(2, 5), b = rnd(3, Math.floor(90 / (k + 1))), a = k * b, n = a + b;   // (k + 1)b = n stays 100 or less
       const rel = E({ [la]: 1, [lb]: -k }, 0);
       const tot = E({ [la]: 1, [lb]: 1 }, n);
       return {
@@ -295,14 +299,15 @@ const Stories = (() => {
 
     // chain: three unknowns, described from one of them, collapse to a single equation
     const skin = pick([
-      { kinds: [['$2 notes', 2], ['$5 notes', 5], ['$10 notes', 10]], intro: 'A cashier puts', end: 'in notes into the drawer', money: true },
-      { kinds: [['10-cent coins', 10], ['20-cent coins', 20], ['50-cent coins', 50]], intro: `${who}'s piggy bank holds`, end: 'in coins', cents: true },
-      { kinds: [['$8 tickets', 8], ['$15 tickets', 15], ['$20 tickets', 20]], intro: 'A football club sold tickets worth', end: 'in total', money: true },
+      { kinds: [['$1 notes', 1], ['$2 notes', 2], ['$5 notes', 5]], intro: 'A cashier puts', end: 'in notes into the drawer', money: true },
+      { kinds: [['$3 tickets', 3], ['$4 tickets', 4], ['$6 tickets', 6]], intro: 'A football club sold tickets worth', end: 'in total', money: true },
     ]);
     const [[nA, vA], [nB, vB], [nC, vC]] = skin.kinds;
     const k = pick([2, 3]);
-    const d = rnd(1, 6);
-    const n = rnd(d + 2, 14);
+    const per = vA * k + vB + vC;                       // what one set of counts is worth: k n + n + n
+    const nMax = Math.min(14, Math.floor(100 / per) - 0);
+    const d = rnd(1, Math.max(1, Math.min(6, nMax - 2)));
+    const n = rnd(d + 2, Math.max(d + 2, nMax));
     const cA = k * n, cB = n, cC = n - d;            // A: k times B, C: d fewer than B
     const V = vA * cA + vB * cB + vC * cC;
     const total = skin.cents ? cents(V) : '$' + V;
@@ -435,7 +440,7 @@ const Stories = (() => {
     const v = pick(['rect-perimeter', 'rect-sides', 'rect-sides', 'triangle-angles', 'isosceles', 'equilateral', 'scaled-rect']);
 
     if (v === 'rect-perimeter') {
-      const W = rnd(2, 20), k = rnd(2, 15), Lg = W + k, P = 2 * (Lg + W);
+      const W = rnd(2, 15), k = rnd(2, 9), Lg = W + k, P = 2 * (Lg + W);   // P = 2(l + w) stays 100 or less
       const askArea = Math.random() < 0.5;
       const rel = E({ l: 1, w: -1 }, k), per = E({ l: 2, w: 2 }, P);
       return {
@@ -755,7 +760,7 @@ const Stories = (() => {
     const v = pick(['sum-diff', 'times-sum', 'average', 'consecutive', 'greater', 'mixed']);
 
     if (v === 'sum-diff' || v === 'greater') {
-      const y = rnd(4, 120), d = rnd(3, 60), x = y + d, S = x + y;
+      const y = rnd(4, 30), d = rnd(3, 14), x = y + d, S = x + y;   // 2x = S + d stays 100 or less
       const text = v === 'sum-diff'
         ? `Two numbers add up to <b>${S}</b>. Their difference is <b>${d}</b>. What are the two numbers?`
         : `Two numbers add up to <b>${S}</b>. The first is <b>${d} more</b> than the second. What are the two numbers?`;
@@ -776,7 +781,7 @@ const Stories = (() => {
     }
 
     if (v === 'times-sum') {
-      const k = rnd(2, 6), y = rnd(3, 30), x = k * y, S = x + y;
+      const k = rnd(2, 6), y = rnd(3, Math.floor(90 / (k + 1))), x = k * y, S = x + y;   // (k + 1)y = S stays 100 or less
       const e1 = E({ x: 1, y: -k }, 0), e2 = E({ x: 1, y: 1 }, S);
       return {
         family: 'number',
@@ -794,7 +799,7 @@ const Stories = (() => {
     }
 
     if (v === 'average') {
-      const y = rnd(2, 40), d = 2 * rnd(1, 10), x = y + d, A = (x + y) / 2;
+      const y = rnd(2, 30), d = 2 * rnd(1, 8), x = y + d, A = (x + y) / 2;
       const e1 = E({ x: 1, y: -1 }, d), e2 = E({ x: 1, y: 1 }, 2 * A);
       return {
         family: 'number',
@@ -951,6 +956,171 @@ const Stories = (() => {
     };
   }
 
+  /* ================= the step-by-step solve, in the story's words =================
+     The same step scripts as Two Equations (Linear.substitutionScript / eliminationScript), run on the
+     story's own letters. "k more than" stories have a letter on its own, so they take the substitution
+     chain; every other pair of whole-number equations takes the elimination chain. Each step's reason is
+     then said in the story: what the number means, not just what the algebra does. A pair whose numbers
+     are not head-sized (or are fractions) gets no script, and the app asks for the two values directly. */
+
+  const noun = (l) => String(l.means).replace(/^the number of /, '');
+
+  /** Head-sized elimination: every factor 12 or less, every total or step result 100 or less, every division exact. */
+  function headOk(script, e1, e2, order) {
+    const f = (q) => Linear.num(q);
+    const [u, v] = order;
+    const t = script.target, o = t === u ? v : u;
+    const co = (e, l) => f(Linear.coef(e, l));
+    const a1 = Math.abs(co(e1, t)), a2 = Math.abs(co(e2, t));
+    if (!a1 || !a2 || !co(e1, o) || !co(e2, o)) return false;
+    let Lc = Math.max(a1, a2);
+    while (Lc % a1 || Lc % a2) Lc++;
+    const g1 = Lc / a1, g2 = Lc / a2;
+    const factors = [co(e1, u), co(e1, v), co(e2, u), co(e2, v), g1, g2];
+    const s1 = [co(e1, u), co(e1, v), f(e1.k)].map((q) => q * g1);
+    const s2 = [co(e2, u), co(e2, v), f(e2.k)].map((q) => q * g2);
+    const same = Math.sign(co(e1, t)) === Math.sign(co(e2, t));
+    const comb = (i) => (same ? s1[i] - s2[i] : s1[i] + s2[i]);
+    const iO = o === u ? 0 : 1;
+    if (!comb(iO) || !Number.isInteger(comb(2) / comb(iO))) return false;
+    const wVal = comb(2) / comb(iO);
+    const back = Math.abs(co(e1, t)) <= Math.abs(co(e2, t)) ? e1 : e2;
+    factors.push(comb(iO));
+    const nums = [...s1, ...s2, f(e1.k), f(e2.k), comb(iO), comb(2), co(back, o) * wVal];
+    return factors.every((n) => Math.abs(n) <= 12) && nums.every((n) => Math.abs(n) <= 100);
+  }
+
+  function headOkSub(eS, eO, solved, free, sol) {
+    const f = (q) => Linear.num(q);
+    const m = -f(Linear.coef(eS, free)), c = f(eS.k), a = f(Linear.coef(eO, free)), b = f(Linear.coef(eO, solved)), k = f(eO.k);
+    const tot = a + b * m;
+    if (!tot || !Number.isInteger((k - b * c) / tot)) return false;
+    const fV = f(sol[free]);
+    return [m, c, a, b, tot].every((n) => Math.abs(n) <= 12) && [b * m, b * c, k, k - b * c, m * fV].every((n) => Math.abs(n) <= 100);
+  }
+
+  /** The step script for a story, with the story's words in it. Null when the numbers are not head-sized. */
+  function microScript(s, stage) {
+    if (!s.eqs || s.eqs.length !== 2 || !s.order || s.order.length !== 2) return null;
+    const [e1, e2] = s.eqs.map((e) => e.eq);
+    const [u, v] = s.order;
+    const wholeNums = [e1, e2].every((e) => [u, v].every((l) => isInt(Linear.coef(e, l))) && isInt(e.k));
+    if (!wholeNums) return null;
+    let script;
+    if (s.story && s.story.kind === 'more-value') {
+      const st = s.story;
+      if (!headOkSub(e1, e2, st.la, st.lb, s.sol)) return null;
+      script = Linear.substitutionScript(e1, e2, st.la, st.lb, stage, s.order);
+    } else {
+      if ([e1, e2].some((e) => [u, v].some((l) => Linear.isZero(Linear.coef(e, l))))) return null;
+      script = Linear.eliminationScript(e1, e2, u, stage, s.order);
+      if (!headOk(script, e1, e2, s.order)) return null;
+    }
+    // the check puts the answers back: every number in front times its value stays at 100 or less
+    for (const e of [e1, e2]) for (const l of [u, v]) if (Math.abs(Linear.num(Linear.coef(e, l)) * Linear.num(s.sol[l])) > 100) return null;
+    narrate(script, s);
+    return script;
+  }
+
+  /** Put the story into the reasons: every right answer says what the numbers are, not only what the algebra does. */
+  function narrate(script, s) {
+    const L = Linear;
+    const q = (x) => L.qText(x);
+    const word = {};
+    s.letters.forEach((l) => { word[l.v] = l; });
+    const st0 = s.story;
+    const byName = (n) => script.steps.find((x) => x.name === n);
+    if (st0 && st0.kind === 'more-value') {
+      const { la, lb, na, nb, pa, pb, k, a, b, V, unit } = st0;
+      const S = (n, patch) => { const st = byName(n); if (st) Object.assign(st, patch(st)); };
+      const rightOf = (st, text) => { st.options.forEach((o) => { if (o.ok) o.because = text; }); return {}; };
+      S('which-line', (st) => rightOf(st, 'Yes. ① says ' + na + ' = ' + nb + ' + ' + k + '. There are ' + k + ' more ' + na + ' than ' + nb + '.'));
+      S('what-is-letter', (st) => rightOf(st, 'Yes. ' + la + ' is the number of ' + na + '. It is ' + lb + ' + ' + k + ': the number of ' + nb + ', plus ' + k + ' more.'));
+      S('put-in', () => ({ because: la + ' is ' + lb + ' + ' + k + ', so write ' + lb + ' + ' + k + ' instead of ' + la + '. Keep it in a bracket: every one of them is worth ' + pa + '.' }));
+      S('open', () => ({ because: pa + '(' + lb + ' + ' + k + ') = ' + pa + lb + ' + ' + (pa * k) + '. The ' + (pa * k) + ' is the ' + k + ' extra ' + na + ': ' + k + ' × ' + pa + ' = ' + (pa * k) + ' ' + unit + '.' }));
+      S('collect', () => ({ because: pa + lb + ' + ' + pb + lb + ' = ' + (pa + pb) + lb + '. Pair each of the ' + nb + ' with one of the ' + na + '. One pair is worth ' + pa + ' + ' + pb + ' = ' + (pa + pb) + ' ' + unit + '.' }));
+      S('move', () => ({ because: 'Take the ' + k + ' extra ' + na + ' out first: ' + V + ' − ' + (pa * k) + ' = ' + (V - pa * k) + ' ' + unit + ' are left for the pairs.' }));
+      S('value-free', () => ({ because: (V - pa * k) + ' ÷ ' + (pa + pb) + ' = ' + b + '. That is ' + b + ' pairs, so ' + lb + ' = ' + b + ' ' + nb + '.' }));
+      S('solve-free', () => ({ because: 'Take out the ' + k + ' extra ' + na + ' (' + k + ' × ' + pa + ' = ' + (pa * k) + '): ' + V + ' − ' + (pa * k) + ' = ' + (V - pa * k) + '. A pair is worth ' + (pa + pb) + ': ' + (V - pa * k) + ' ÷ ' + (pa + pb) + ' = ' + b + ' ' + nb + '.' }));
+      S('value-solved', () => ({ because: la + ' = ' + lb + ' + ' + k + ' = ' + b + ' + ' + k + ' = ' + a + '. So ' + a + ' ' + na + '.' }));
+      const WHYS = {
+        'which-line': 'One line says how the ' + na + ' compare with the ' + nb + '. Start with that one.',
+        'what-is-letter': 'There are ' + k + ' more ' + na + '. So the number of ' + na + ' is the number of ' + nb + ', plus ' + k + '.',
+        'put-in': 'Each of the ' + na + ' is worth ' + pa + '. So the ' + unit + ' from the ' + na + ' are ' + pa + ' times (' + lb + ' + ' + k + ').',
+        'open': 'The ' + pa + ' multiplies both parts of the bracket.',
+        'collect': 'Now both groups are counted with ' + lb + '. Add them: ' + pa + lb + ' + ' + pb + lb + '.',
+        'move': 'The ' + (pa * k) + ' ' + unit + ' come from the ' + k + ' extra ' + na + '. Take them off the total.',
+        'value-free': 'Now one number is left in front of ' + lb + '. Divide to find how many ' + nb + '.',
+        'solve-free': 'Take off the extra ' + na + ', then divide by what one pair is worth.',
+        'value-solved': 'You know how many ' + nb + '. There are ' + k + ' more ' + na + '. Add ' + k + '.',
+        'check': 'Check it in the story: every count times what it is worth, then add.',
+      };
+      for (const n of Object.keys(WHYS)) { const st = byName(n); if (st) st.why = WHYS[n]; }
+    } else {
+      // every other pair: a value step says what the number is, in the story's words
+      for (const st of script.steps) {
+        if (st.kind !== 'value' || !word[st.v]) continue;
+        const val = q(st.answer);
+        const what = /^the number of /.test(word[st.v].means) ? val + ' ' + noun(word[st.v]) : word[st.v].means + ' is ' + val;
+        st.because = (st.because || '') + ' So ' + st.v + ' = ' + val + ': ' + what + '.';
+      }
+    }
+    // the check, read in the story: every count times what it is worth, then the total
+    const chk = byName('check');
+    if (chk) {
+      const e = chk.eq;
+      const vs = s.order.filter((l) => !L.isZero(L.coef(e, l)));
+      const allPos = vs.every((l) => L.sign(L.coef(e, l)) > 0) && vs.every((l) => /^the number of /.test(word[l].means));
+      if (allPos) {
+        const times = vs.some((l) => !L.eq(L.coef(e, l), 1));
+        const part = (l) => q(s.sol[l]) + ' ' + noun(word[l]) + (L.eq(L.coef(e, l), 1) ? '' : ' × ' + q(L.coef(e, l)));
+        const prods = vs.map((l) => L.mul(L.coef(e, l), s.sol[l]));
+        const tot = prods.reduce((x, y) => L.add(x, y), L.Q(0));
+        const lines = vs.map((l, i) => part(l) + (times ? ' = ' + q(prods[i]) : ''));
+        chk.context = '<div class="ok">' + chk.tag + ' &nbsp;' + lines.join(', ') + ', ' + prods.map(q).join(' + ') + ' = ' + q(tot) + (st0 && st0.unit ? ' ' + st0.unit : '') + ' ✓</div>';
+        chk.storyCheck = true;
+      }
+    }
+  }
+
+  /** "How it works" for the solve: the pairing picture for "k more than", else the script's lines. */
+  function how(s) {
+    const L = Linear, M = MathLab.mathHTML;
+    const st = s.story;
+    if (st && st.kind === 'more-value') {
+      const { la, lb, na, nb, pa, pb, k, a, b, V, unit } = st;
+      const row = (alg, words) => '<tr><td>' + M(alg) + '</td><td>' + words + '</td></tr>';
+      return '<p>Pair each of the ' + nb + ' with one of the ' + na + '. One pair is worth ' + pa + ' + ' + pb + ' = ' + (pa + pb) + ' ' + unit + '.</p>' +
+        '<p>' + k + ' of the ' + na + ' have no partner. They are worth ' + k + ' × ' + pa + ' = ' + (pa * k) + ' ' + unit + '. Take them away: ' + V + ' − ' + (pa * k) + ' = ' + (V - pa * k) + '.</p>' +
+        '<p>' + (V - pa * k) + ' ÷ ' + (pa + pb) + ' = ' + b + ' pairs. So ' + b + ' ' + nb + ' and ' + b + ' + ' + k + ' = ' + a + ' ' + na + '.</p>' +
+        '<table class="side"><tr><th>The algebra</th><th>In the story</th></tr>' +
+        row(pa + la + ' + ' + pb + lb + ' = ' + V, 'all the ' + unit + ' added up') +
+        row(pa + '(' + lb + ' + ' + k + ') + ' + pb + lb + ' = ' + V, 'each of the ' + na + ' is one of the ' + nb + ' plus ' + k + ' extra') +
+        row(pa + lb + ' + ' + (pa * k) + ' + ' + pb + lb + ' = ' + V, 'the ' + (pa * k) + ' is the ' + k + ' extra ' + na + ' (' + k + ' × ' + pa + ')') +
+        row((pa + pb) + lb + ' = ' + (V - pa * k), 'a pair is worth ' + (pa + pb) + '. The extras are taken off: ' + V + ' − ' + (pa * k)) +
+        row(lb + ' = ' + b, b + ' pairs, so ' + b + ' ' + nb) +
+        row(la + ' = ' + lb + ' + ' + k + ' = ' + a, b + ' + ' + k + ' = ' + a + ' ' + na) + '</table>';
+    }
+    const script = microScript(s, 3);
+    if (!script) return null;
+    return '<ol>' + script.steps.map(L.present).map((p) => {
+      if (p.kind === 'pick') { const r = p.options.find((o) => o.ok); return '<li><b>' + r.html + '</b><br>' + (r.why || '') + '</li>'; }
+      return '<li><span class="m">' + p.writtenHTML + '</span><br>' + (p.because || '') + '</li>';
+    }).join('') + '</ol>';
+  }
+
+  /** What Stuck? shows last at the typed-answer step: every partial result, in order. Null when there is no script. */
+  function partials(s) {
+    const st = s.story;
+    if (st && st.kind === 'more-value') {
+      const { la, lb, pa, pb, k, a, b, V } = st;
+      return pa + ' × ' + k + ' = ' + (pa * k) + ', ' + V + ' − ' + (pa * k) + ' = ' + (V - pa * k) + ', ' + (V - pa * k) + ' ÷ ' + (pa + pb) + ' = ' + b + '. So ' + lb + ' = ' + b + ' and ' + la + ' = ' + b + ' + ' + k + ' = ' + a + '.';
+    }
+    const script = microScript(s, 3);
+    if (!script) return null;
+    return script.steps.filter((x) => x.kind === 'value' || x.kind === 'line').map((x) => (x.ladder ? x.ladder[2] : '')).filter(Boolean).join(' ');
+  }
+
   const FAMILY = {
     'count-value': countValue, 'two-baskets': twoBaskets, relation, 'break-even': breakEven,
     shape, age, number, mixture, fraction,
@@ -971,5 +1141,5 @@ const Stories = (() => {
   let pruned = 0;
   const prunedCount = () => pruned;
 
-  return { KINDS, FAMILY, make, NAMES, prunedCount };
+  return { KINDS, FAMILY, make, NAMES, prunedCount, microScript, how, partials };
 })();

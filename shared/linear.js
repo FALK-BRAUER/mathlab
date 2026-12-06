@@ -635,16 +635,17 @@ const Linear = (() => {
    * Returns { method, sol, steps } — each step is shown, chosen (or typed), then written
    * into the working.
    */
-  function eliminationScript(e1, e2, target, stage = 3) {
-    const plans = { x: planFor(num(coef(e1, 'x')), num(coef(e2, 'x'))), y: planFor(num(coef(e1, 'y')), num(coef(e2, 'y'))) };
-    const best = easier(plans.x, plans.y) ? 'x' : easier(plans.y, plans.x) ? 'y' : null;
+  function eliminationScript(e1, e2, target, stage = 3, letters = ['x', 'y']) {
+    const [LX, LY] = letters;
+    const plans = { [LX]: planFor(num(coef(e1, LX)), num(coef(e2, LX))), [LY]: planFor(num(coef(e1, LY)), num(coef(e2, LY))) };
+    const best = easier(plans[LX], plans[LY]) ? LX : easier(plans[LY], plans[LX]) ? LY : null;
     if (best) target = best;                                   // always teach the quicker way
-    const [u, w] = target === 'x' ? ['x', 'y'] : ['y', 'x'];   // u disappears, w is solved first
+    const [u, w] = target === LX ? [LX, LY] : [LY, LX];   // u disappears, w is solved first
     const s1 = coef(e1, u), s2 = coef(e2, u);
     const { L, f1: n1, f2: n2 } = plans[u];
     const f1 = Q(n1), f2 = Q(n2);
     const steps = [];
-    const order = ['x', 'y'];
+    const order = [LX, LY];
     const termsOf = (v) => MathLab.mathHTML(sideHTML([T(coef(e1, v), v)])) + ' and ' + MathLab.mathHTML(sideHTML([T(coef(e2, v), v)]));
     const mulLabel = (g1, g2) => [g1 !== 1 && '① × ' + g1, g2 !== 1 && '② × ' + g2].filter(Boolean).join(' and ');
     /** What a plan does, in words: "Multiply ① by 5 and ② by 3. Then both are 15y." */
@@ -658,7 +659,7 @@ const Linear = (() => {
     // 1. which letter to remove — the decision the worksheet never asks out loud
     const pairHTML = (v) => MathLab.mathHTML(sideHTML([T(coef(e1, v), v)])) + ' and ' + MathLab.mathHTML(sideHTML([T(coef(e2, v), v)]));
     if (stage < 3) {
-      const o = u === 'x' ? 'y' : 'x';
+      const o = u === LX ? LY : LX;
       const already = !plans[u].mults;
       const tie = !best;
       steps.push({
@@ -674,13 +675,13 @@ const Linear = (() => {
               : 'That works, but it is more work. ' + planText(o) + ' Look at the ' + u + ' terms: ' + pairHTML(u) + '.' },
         ],
         ladder: [
-          'Look at the number in front of x in each line. Then do the same for y.',
+          'Look at the number in front of ' + LX + ' in each line. Then do the same for ' + LY + '.',
           already ? 'You need two numbers that are the same, or the same size with opposite signs.' : 'The easier letter needs fewer lines multiplied, and smaller numbers.',
           'Look at the ' + u + ' terms: ' + pairHTML(u) + '.',
         ],
       });
     } else if (best) {
-      const o = u === 'x' ? 'y' : 'x';
+      const o = u === LX ? LY : LX;
       steps.push({
         kind: 'pick',
         name: 'which-letter',
@@ -693,7 +694,7 @@ const Linear = (() => {
             why: 'That works, but it is more work. ' + planText(o) + ' Quicker: get rid of ' + u + '. ' + planText(u) },
         ],
         ladder: [
-          'Compare the numbers in front of x in both lines. Then compare the numbers in front of y.',
+          'Compare the numbers in front of ' + LX + ' in both lines. Then compare the numbers in front of ' + LY + '.',
           'The quicker letter needs fewer lines multiplied, and smaller numbers.',
           'Look at the ' + u + '-terms: ' + termsOf(u) + '.',
         ],
@@ -833,19 +834,19 @@ const Linear = (() => {
     // back-substitute into whichever original equation is simpler
     const backEq = Math.abs(num(coef(e1, u))) <= Math.abs(num(coef(e2, u))) ? e1 : e2;
     const backTag = backEq === e1 ? '①' : '②';
-    const back = backSteps(backEq, backTag, w, wVal, u, stage);
+    const back = backSteps(backEq, backTag, w, wVal, u, stage, letters);
     steps.push(...back);
     const sol = { [w]: wVal, [u]: div(sub(backEq.k, mul(coef(backEq, w), wVal)), coef(backEq, u)) };
     if (stage < 3) {
       const other = backEq === e1 ? e2 : e1;
-      steps.push(checkStep(other, sol, backEq === e1 ? '②' : '①'));
+      steps.push(checkStep(other, sol, backEq === e1 ? '②' : '①', letters));
     }
 
     return { method: 'elimination', target: u, steps, sol };
   }
 
   /** Put a known value back into an equation, then solve for the other letter. */
-  function backSteps(e, tag, known, val, unknown, stage = 3) {
+  function backSteps(e, tag, known, val, unknown, stage = 3, letters = ['x', 'y']) {
     const cK = coef(e, known), cU = coef(e, unknown);
     const prod = mul(cK, val);
     const shown = (p) => [T(p), T(cU, unknown)];
@@ -894,7 +895,7 @@ const Linear = (() => {
         kind: 'value', v: unknown, name: 'back-value',
         prompt: 'Now ' + unknown + '. Put ' + known + ' = ' + qText(val) + ' into ' + tag + '. What is ' + unknown + '?',
         showContext: true,
-        context: dispHTML(layoutStd(e, ['x', 'y'])),
+        context: dispHTML(layoutStd(e, letters)),
         because: s1.because + ' ' + s2.because,
         answer: div(rest, cU),
         options: s2.options,
@@ -913,7 +914,7 @@ const Linear = (() => {
    * The steps are exactly where the worksheet errors live: the bracket, the sign in front
    * of it, and collecting like terms with different signs.
    */
-  function substitutionScript(eS, eO, solved, free, stage = 3) {
+  function substitutionScript(eS, eO, solved, free, stage = 3, letters = ['x', 'y']) {
     const m = neg(coef(eS, free));                        // solved = m·free + c
     const c = eS.k;
     const a = coef(eO, free), b = coef(eO, solved);       // a·free + b·solved = k
@@ -921,7 +922,7 @@ const Linear = (() => {
     const steps = [];
     const bracket = sideText([T(m, free), T(c)]);
     const bracketHTML = MathLab.mathHTML(sideHTML([T(m, free), T(c)]));
-    const order = ['x', 'y'];
+    const order = letters;
     const freeFirst = order.indexOf(free) < order.indexOf(solved);
 
     // 1. substitute — keep the bracket
@@ -959,11 +960,11 @@ const Linear = (() => {
           { value: 1, label: '① &nbsp;' + lineHTML(eS, 'own'), ok: true,
             because: 'Yes. In ① ' + solved + ' stands alone on the left of the = sign.' },
           { value: 2, label: '② &nbsp;' + lineHTML(eO, 'std'), ok: false, trap: 'which-line',
-            why: 'In ② the x and y sit together on the left. Look for the line where one letter stands alone.' },
+            why: 'In ② ' + letters[0] + ' and ' + letters[1] + ' sit together on the left. Look for the line where one letter stands alone.' },
         ],
         ladder: [
           'Look at both lines. In one of them, a letter stands alone on the left of the = sign.',
-          'In the other line, x and y are added or taken away together on the left.',
+          'In the other line, ' + letters[0] + ' and ' + letters[1] + ' are added or taken away together on the left.',
           'Line ① has ' + solved + ' on its own.',
         ],
       });
@@ -1146,13 +1147,13 @@ const Linear = (() => {
     });
 
     const sol = { [free]: fVal, [solved]: sVal };
-    if (stage < 3) steps.push(checkStep(eO, sol, '②'));
+    if (stage < 3) steps.push(checkStep(eO, sol, '②', letters));
     return { method: 'substitution', steps, sol };
   }
 
   /** "6(6) − 5(−1) = 36 + 5 = 41 ✓": each part worked out, then added up. Shown, then confirmed with one tap. */
-  function checkWorked(e, sol, tag) {
-    const vs = ['x', 'y'].filter((v) => !isZero(coef(e, v)));
+  function checkWorked(e, sol, tag, letters = ['x', 'y']) {
+    const vs = letters.filter((v) => !isZero(coef(e, v)));
     const body = vs.map((v, i) => {
       const c = coef(e, v);
       const val = qNice(sol[v]);
@@ -1164,21 +1165,22 @@ const Linear = (() => {
     const sums = parts.map((p, i) => (i ? (p.n < 0 ? ' ' + MINUS + ' ' + qNice(abs(p)) : ' + ' + qNice(p)) : qNice(p))).join('');
     const total = lhsAt(e, sol);
     const holds = eq(total, e.k);
-    return { html: '<div class="' + (holds ? 'ok' : 'no') + '">' + tag + ' &nbsp;' + body + ' = ' + sums + ' = ' + qNice(total) + (holds ? ' ✓' : ' ✗') + '</div>', total, parts };
+    const mid = body === sums ? '' : ' = ' + sums;     // all ones: the sum is the line itself, do not say it twice
+    return { html: '<div class="' + (holds ? 'ok' : 'no') + '">' + tag + ' &nbsp;' + body + mid + ' = ' + qNice(total) + (holds ? ' ✓' : ' ✗') + '</div>', total, parts };
   }
 
   /** The last micro step: look at the numbers in one original equation, confirm they come out right. */
-  function checkStep(e, sol, tag) {
-    const w = checkWorked(e, sol, tag);
+  function checkStep(e, sol, tag, letters = ['x', 'y']) {
+    const w = checkWorked(e, sol, tag, letters);
     return {
       kind: 'pick', confirm: true, name: 'check', eq: e, tag: tag,
       prompt: 'Check in ' + tag + '. Do the numbers work?',
       showContext: true,
       context: w.html,
       options: [{ value: 'yes', label: 'Yes, it works ✓', ok: true,
-        because: 'Both sides are ' + qNice(e.k) + '. Your x and y work in ' + tag + '.' }],
+        because: 'Both sides are ' + qNice(e.k) + '. Your ' + letters[0] + ' and ' + letters[1] + ' work in ' + tag + '.' }],
       ladder: [
-        'Put your x and y into ' + tag + ' in place of the letters.',
+        'Put your ' + letters[0] + ' and ' + letters[1] + ' into ' + tag + ' in place of the letters.',
         'Multiply each number in front by its value. Then add the results.',
         'Both sides should come to ' + qNice(e.k) + '.',
       ],
@@ -1189,7 +1191,30 @@ const Linear = (() => {
    * Give every option and every step its HTML, whatever kind it is, so an app renders one
    * shape: step.options[i].html, step.writtenHTML (what goes into the working once done).
    */
+  /** One plain sentence per step: why we do it, said before the question. A step can bring its own (the story's words). */
+  const WHY = {
+    'which-line': 'One line already tells you what one letter is. Start with that line.',
+    'what-is-letter': 'Say what that letter equals. Then you can swap it into the other line.',
+    'put-in': 'Now the other line gets only one letter. Swap in what you just found.',
+    'open': 'The number outside a bracket multiplies everything inside it. Open the bracket.',
+    'collect': 'Add the matching letters together, so only one is left.',
+    'move': 'Letters go on one side. Plain numbers go on the other.',
+    'value-free': 'One letter has a number in front of it. Divide to find the letter.',
+    'solve-free': 'Open the bracket, add the matching letters, then find the letter.',
+    'value-solved': 'You know one letter now. Use it to find the other one.',
+    'check': 'Always check. Put both answers into the other line. It must come out right.',
+    'which-letter': 'We make one letter vanish. Pick the letter that is quicker to get rid of.',
+    'multipliers': 'A letter can only vanish if its numbers match in both lines. Find what to multiply by.',
+    'scale': 'Multiply every part of the line. The number after the equals sign too.',
+    'add-or-take': 'Same signs: take the lines away. Different signs: add them.',
+    'combine': 'Now do it. One letter disappears.',
+    'value-first': 'Only one letter is left. Divide to find it.',
+    'back-line': 'Put that answer into one of the first lines. Then the other letter is easy to find.',
+    'back-value': 'Now find the other letter.',
+  };
+
   function present(step) {
+    step = step.why ? step : { ...step, why: WHY[step.name] };
     const opts = step.options.map((o) => {
       let html;
       if (step.kind === 'pick') html = o.label;

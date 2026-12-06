@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Two Equations · mathlab</title>
-<link rel="stylesheet" href="../shared/theme.css?v=7333753b">
+<link rel="stylesheet" href="../shared/theme.css?v=408f7452">
 </head>
 <body>
 <main class="wrap">
@@ -17,7 +17,7 @@
 </main>
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
-<script src="../shared/linear.js?v=ff650577"></script>
+<script src="../shared/linear.js?v=69124ba5"></script>
 <script>
 MathLab.app('two-equations', {
   emoji: '⚖️',
@@ -153,7 +153,7 @@ MathLab.app('two-equations', {
           if (i >= steps.length) return finish();
           const st = steps[i];
           help = { key: script.method + i, rungs: ladderFor(st) };
-          promptEl.innerHTML = st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
+          promptEl.innerHTML = (stg < 3 && st.why ? '<span class="step-why">' + st.why + '</span> ' : '') + st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
           const done = () => {
             if (st.kind === 'value') { write('', st.writtenHTML); goal(st.v, st.answer); }
             else if (st.kind !== 'pick') write(st.tag || '', st.writtenHTML);

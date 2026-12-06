@@ -409,7 +409,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
 
 // Levels with several steps per round: each step has its own ladder, and Stuck? must work again on step 2.
 // If no later step could be asked in these levels, the ladder is stuck on its first step.
-const MULTI_STEP = { crossing: ['① Step by step'], 'two-equations': ['① Substitution', '② Elimination'] };
+const MULTI_STEP = { crossing: ['① Step by step'], 'two-equations': ['① Substitution', '② Elimination'], 'story-solver': ['Count & value', 'Ages & numbers'] };
 
 const appsDir = join(root, 'apps');
 const files = readdirSync(appsDir).filter((f) => f.endsWith('.html'))
