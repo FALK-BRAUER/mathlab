@@ -19,8 +19,8 @@
 <script src="../shared/engine.js?v=b7b1743a"></script>
 <script src="../shared/linear.js?v=89008891"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
-<script src="../shared/coord.js?v=1d6fa278"></script>
-<script src="../shared/turn.js?v=50dbe0af"></script>
+<script src="../shared/coord.js?v=e535b0e7"></script>
+<script src="../shared/turn.js?v=b50d069c"></script>
 <script>
 /*
  * Turn It — chapter C, textbook 16D: parallel and perpendicular gradients. The maths and every
@@ -348,6 +348,21 @@ MathLab.app('turn-it', {
 
   /* ---------- ⑤ Find k ---------- */
 
+  /** The hidden point once it is found. Its name goes to the left when the point is one column left of the y-axis:
+      on the right it would sit among the tick numbers and the grid would push it away from its dot. */
+  const hotDot = (g, p, name) => {
+    const d = g.point(p.x, p.y, { cls: 'hot', label: name });
+    const t = d.querySelector('text.g-label'), c = d.querySelector('circle');
+    if (t && p.x === -1) {
+      t.setAttribute('x', Number(c.getAttribute('cx')) - 13);
+      t.setAttribute('text-anchor', 'end');
+      delete t.dataset.ox; delete t.dataset.oy;
+      g.settle();
+    }
+    return d;
+  };
+
+
   function findK(stg) {
     fresh();
     const r = T.ROUNDS.findk(stg);
@@ -374,11 +389,12 @@ MathLab.app('turn-it', {
         const finish = () => {
           if (stg === 3) return;
           Grid.stepTriangle(grid, A, B, stg === 1 ? {} : { colour: false, xText: null, yText: null });
-          grid.point(hidden.x, hidden.y, { cls: 'hot', label: name });
+          hotDot(grid, hidden, name);
         };
         const typeK = (m0) => {
           let misses = 0;
           help.on(q.a);
+          div(stage, '<b>' + q.a.ask + '</b>');
           if (!Grid.isCovered(grid)) Grid.clearMarks(grid);
           const entry = { q: q.a, tried: [] };
           ledger.push(entry);
@@ -401,8 +417,8 @@ MathLab.app('turn-it', {
             },
           });
         };
-        if (stg === 3) { typeK(0); return; }
-        const steps = stg === 1 ? [{ q: q.need }, { q: q.direction }, { q: q.step }] : [{ q: q.need }];
+        if (stg === 3) { chain(stage, [{ q: q.letter }], typeK, help); return; }
+        const steps = stg === 1 ? [{ q: q.need }, { q: q.letter }, { q: q.direction }, { q: q.step }] : [{ q: q.need }, { q: q.letter }];
         chain(stage, steps, typeK, help);
       },
     };

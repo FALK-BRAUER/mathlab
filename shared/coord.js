@@ -389,6 +389,21 @@ const Coord = (() => {
     const showB = unknown === 'y2' ? { x: n(B.x), y: 'k' } : unknown === 'x2' ? { x: 'k', y: n(B.y) } : { x: n(B.x), y: n(B.y) };
     const mText = L.qText(m);
     const qs = [];
+    // what k is, before any arithmetic: kids took k for the gradient m
+    const N = unknown === 'y1' ? 'A' : 'B', shN = unknown === 'y1' ? showA : showB;
+    const kIsY = unknown !== 'x2';
+    const howK = kIsY ? 'how high ' + N + ' is' : 'how far across ' + N + ' is';
+    const xyOf = (high) => (high ? 'y' : 'x');
+    const optHigh = 'how high ' + N + ' is (the y of ' + N + ')', optAcross = 'how far across ' + N + ' is (the x of ' + N + ')';
+    const wrongPlace = 'No. k is the ' + (kIsY ? 'second' : 'first') + ' number in ' + N + '(' + shN.x + ', ' + shN.y + '). That is the ' + xyOf(kIsY) + ' of ' + N + ': ' + howK + '.';
+    const gradWhy = fixed ? 'No. The gradient is not k. k is one of ' + N + "'s numbers: " + howK + '.'
+      : 'No. The gradient is given: ' + mText + '. k is one of ' + N + "'s numbers: " + howK + '.';
+    const letterTruth = kIsY ? 'high' : 'across';
+    qs.push({ id: 'letter', kind: 'tag', title: 'In ' + N + '(' + shN.x + ', ' + shN.y + '), what is k?', truth: letterTruth, opts: options([
+      { text: optHigh, val: 'high', ...(kIsY ? { ok: true, why: 'Yes. k is the y of ' + N + ': ' + howK + '.' } : { trap: 'k-wrong-coordinate', why: wrongPlace }) },
+      { text: optAcross, val: 'across', ...(kIsY ? { trap: 'k-wrong-coordinate', why: wrongPlace } : { ok: true, why: 'Yes. k is the x of ' + N + ': ' + howK + '.' }) },
+      { text: 'the gradient', val: 'gradient', trap: 'k-is-gradient', why: gradWhy },
+    ], sameTag) });
     const step = unknown === 'x2' ? dx : dy;           // the step she has to find
     const knownStep = unknown === 'x2' ? dy : dx;
     // the step with the gradient used upside down: x-step = y-step × m, or y-step = x-step ÷ m
@@ -422,11 +437,20 @@ const Coord = (() => {
       : unknown === 'y2'
         ? 'y-step = ' + mText + ' × ' + br(dx) + ' = ' + n(dy) + '. k = ' + n(A.y) + ' + ' + br(dy) + ' = ' + n(B.y) + '.'
         : 'y-step = ' + mText + ' × ' + br(dx) + ' = ' + n(dy) + '. k = ' + n(B.y) + ' − ' + br(dy) + ' = ' + n(A.y) + '.';
-    qs.push({ id: 'a', kind: 'typed', title: 'So k = ?', truth: Q(truth), typed, why: say });
+    // k in words: the point she knows, and (stage 1, once the step is worked out) how far the other one is from it
+    const knownN = unknown === 'y1' ? 'B' : 'A';
+    const kAsk = unknown === 'x2'
+      ? knownN + ' is ' + n(A.x) + ' across. ' + (stage === 1 ? N + ' is ' + Math.abs(dx) + ' to the ' + (dx > 0 ? 'right' : 'left') + '. ' : '') + 'How far across is ' + N + '? That is k.'
+      : knownN + ' is at height ' + n(unknown === 'y2' ? A.y : B.y) + '. ' + (stage === 1 ? N + ' is ' + Math.abs(dy) + ' ' + (unknown === 'y2' ? (dy > 0 ? 'higher' : 'lower') : (dy > 0 ? 'lower' : 'higher')) + '. ' : '') + 'How high is ' + N + '? That is k.';
+    qs.push({ id: 'a', kind: 'typed', title: 'So k = ?', ask: kAsk, truth: Q(truth), typed, why: say });
     const byId = Object.fromEntries(qs.map((q) => [q.id, q]));
     const posNeg = L.sign(m) > 0 ? 'positive' : 'negative';
     const coord = unknown === 'x2' ? 'x' : 'y', haveK = unknown === 'x2' ? A.x : unknown === 'y2' ? A.y : B.y;
     const hiddenName = unknown === 'y1' ? 'A' : 'B';
+    byId.letter.rungs = ladder(
+      ['question', 'Look at ' + N + '(' + shN.x + ', ' + shN.y + ') in the question. One number in the bracket is k. Is k the first number or the second?'],
+      ['question', 'In a bracket the first number is x: how far along. The second is y: how far up. Where is k in ' + N + '(' + shN.x + ', ' + shN.y + ')?'],
+      ['options', 'k is the ' + (kIsY ? 'second' : 'first') + ' number, so k is the ' + xyOf(kIsY) + ' of ' + N + ': <b>' + howK + '</b>.']);
     if (byId.direction) {
       const dirTrue = byId.direction.truth, ref = unknown === 'y1' ? 'B' : 'A';
       const goesUp = (L.sign(m) > 0) === (dx > 0);                   // the way the line goes when you move from A to B
@@ -449,7 +473,7 @@ const Coord = (() => {
         : ['question', 'Look at the question. Which point has k in it? Which coordinate of the other point do you know?'],
       stage === 1 ? ['question', 'The ' + coord + '-step is ' + n(step) + '. ' + (unknown === 'y1' ? 'Go from B back to A, so take the step away from ' : 'Add the step to ') + n(haveK) + '. What do you get?']
         : ['question', 'Find the step first: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(haveK) + '.'],
-      ['question', 'Work it out. ' + say.slice(0, say.lastIndexOf('= ') + 2) + '<b>' + n(truth) + '</b>.']);
+      ['question', 'k is ' + howK + '. ' + say.slice(0, say.lastIndexOf('= ') + 2) + '<b>' + n(truth) + '</b>.']);
     return { level: 'find', stage, A, B, m, dx, dy, unknown, showA, showB, qs, say,
       statement: 'A(' + showA.x + ', ' + showA.y + ') and B(' + showB.x + ', ' + showB.y + '). The gradient of AB is ' + mText + '. Find k.',
       answer: 'k = ' + n(truth) };
@@ -721,6 +745,10 @@ const Coord = (() => {
       if (q.direction) drawn(q.direction, (d) => unknown === 'x2'
         ? Dr.segment({ x: known.x, y: hidden.y }, { x: d === 'right' ? 5.8 : -5.8, y: hidden.y })
         : Dr.segment({ x: hidden.x, y: known.y }, { x: hidden.x, y: d === 'higher' ? 5.8 : -5.8 }));
+      // what k is: the row (across) or the column (high) the hidden point sits on; "the gradient" is a word on the picture
+      const colX = unknown === 'x2' ? known.x : hidden.x, rowY = unknown === 'x2' ? hidden.y : known.y;
+      drawn(q.letter, (v) => (v === 'gradient' ? Dr.tag({ x: 0, y: -4.5 }, 'the gradient is ' + L.qText(r.m) + ', not k')
+        : v === 'high' ? Dr.segment({ x: colX, y: -5.8 }, { x: colX, y: 5.8 }) : Dr.segment({ x: -5.8, y: rowY }, { x: 5.8, y: rowY })));
       if (q.step) drawn(q.step, (v) => {
         v = g2(v);
         if (unknown === 'x2') return Dr.segment(c, { x: c.x + v, y: c.y });
