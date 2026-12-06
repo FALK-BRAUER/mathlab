@@ -4,7 +4,7 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=d7daf74c (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=1d6fa278 (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -13,7 +13,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=d7daf74c.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=1d6fa278.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
