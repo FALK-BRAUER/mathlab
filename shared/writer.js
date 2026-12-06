@@ -160,8 +160,8 @@ const Writer = (() => {
   /* ================= ② General form ↔ y = mx + c ================= */
 
   function formRound(stage = 1) {
-    const dir = pick(['toGeneral', 'toGeneral', 'toMC']);
-    let text, html, work, truth, opts, formA = 0, formB = 0, formQ = 0;
+    const dir = pick(['toGeneral', 'toMC']);
+    let text, html, work, truth, opts, formA = 0, formB = 0, formD = 0, formQ = 0;
     if (dir === 'toGeneral') {
       let p, q;
       do { p = rndNZ(5); q = rnd(2, 4); } while (gcd(p, q) !== 1);
@@ -184,11 +184,12 @@ const Writer = (() => {
         s < 0 ? genText(right.a, right.b, right.d) + '   {×(−1): a positive}' : null].filter(Boolean);
     } else {
       let a, b;
-      do { a = rnd(1, 5); b = rndNZ(5); } while (gcd(a, Math.abs(b)) !== 1 || Math.abs(b) === 1 && a === 1);
+      // b = −1 is left out: there −a/b = a, so the "gradient is a" trap of the gradient question would be right
+      do { a = rnd(1, 5); b = rndNZ(5); } while (gcd(a, Math.abs(b)) !== 1 || Math.abs(b) === 1 && a === 1 || b === -1);
       const d = rndNZ(9);
       text = genText(a, b, d); html = text;
       const m = Q(-a, b), c = Q(d, b);
-      truth = { shape: 'mc', m, c }; formA = a; formB = b;
+      truth = { shape: 'mc', m, c }; formA = a; formB = b; formD = d;
       Object.defineProperty(truth, 'shown', { value: mcText(m, c), enumerable: false });
       const fopt = (mm, cc, more) => ({ text: mcHTML(mm, cc), val: { shape: 'mc', m: mm, c: cc }, ...more });
       opts = options([
@@ -201,7 +202,7 @@ const Writer = (() => {
       work = [text, term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + '   {' + MINUS + term(a, 'x') + ' both sides}',
         Math.abs(b) !== 1 || b === -1 ? mcText(m, c) + '   {÷ ' + br(b) + ' every term}' : null].filter(Boolean);
     }
-    const mc = dir === 'toMC' ? { a: formA, b: formB } : null;
+    const mc = dir === 'toMC' ? { a: formA, b: formB, d: formD } : null;
     const rungs = dir === 'toGeneral'
       ? ladder(['question', 'There is a fraction. Look at the number on its bottom. Clear it first.'],
         ['question', 'Multiply every term by ' + formQ + ', the number on its own too. Then move the x-term across.'],
@@ -209,8 +210,25 @@ const Writer = (() => {
       : ladder(['question', 'Get y on its own. Move the x-term to the other side first.'],
         ['question', 'A term that moves across changes its sign. Then what must you divide every term by?'],
         ['question', 'Move ' + term(mc.a, 'x') + ' across: it changes sign. Divide every term by ' + br(mc.b) + '. Write it as: ' + truth.shown + '.']);
-    const qs = [{ id: dir, kind: 'form', rungs, title: dir === 'toGeneral' ? 'In general form? (ax + by = d, whole numbers, a positive)' : 'In gradient-intercept form? (y = mx + c)', truth, opts }];
-    return { level: 'form', stage, dir, text, html, work, qs, answer: work[work.length - 1].replace(/\s+\{.*\}$/, '') };
+    const qs = [];
+    if (dir === 'toMC') {
+      // the gradient of ax + by = d, asked first: she reads "the number in front of x" whatever the form, so a is offered
+      const { a, b, d } = mc, m = truth.m, c = truth.c;
+      const steps = (b === 1 ? '' : term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + ', so ') + mcText(m, c);
+      const gopt = (v, more) => ({ text: L.qHTML(qn(v)), val: qn(v), ...more });
+      qs.push({ id: 'grad', kind: 'num', title: 'What is the gradient? (How steep the line is.)', truth: m,
+        rungs: ladder(['question', 'Is y on its own yet? Find the gradient only when y is alone.'],
+          ['question', 'Get y alone first. Then the number in front of x is the gradient.'],
+          ['question', 'Move ' + term(a, 'x') + ' across: ' + (b === 1 ? '' : term(b, 'y') + ' = ' + term(-a, 'x') + thenNum(d) + '. Divide by ' + br(b) + ': ') + mcText(m, c) + '. The gradient is ' + L.qText(m) + '.']),
+        opts: options([
+          gopt(m, { ok: true, why: 'm = ' + L.qText(m) + '. Get y alone first: ' + steps + '.' }),
+          gopt(a, { trap: 'gradient-is-a', why: 'That is the number in front of x, but y is not alone yet. Get y alone first: ' + steps + '. The gradient is ' + L.qText(m) + '.' }),
+          gopt(Q(a, b), { trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' to the other side makes it ' + MINUS + term(a, 'x') + '. The gradient is ' + L.qText(m) + '.' }),
+          gopt(Q(-b, a), { trap: 'b-over-a', why: 'Upside down. Divide the x-number by the y-number, and change the sign: ' + L.qText(m) + '.' }),
+        ], sameNum) });
+    }
+    qs.push({ id: dir, kind: 'form', rungs, title: dir === 'toGeneral' ? 'In general form? (ax + by = d, whole numbers, a positive)' : 'In gradient-intercept form? (y = mx + c)', truth, opts });
+    return { level: 'form', stage, dir, text, html, work, gen: mc, qs, answer: work[work.length - 1].replace(/\s+\{.*\}$/, '') };
   }
 
   /* ================= ③ Intercepts ================= */
@@ -239,6 +257,7 @@ const Writer = (() => {
       ['question', 'What is left? ' + term(b, 'y') + ' = ' + n(d) + '. What must y be?'],
       ['question', (b === 1 ? '' : term(b, 'y') + ' = ' + n(d) + ', ') + 'so y = ' + n(Y) + '. The point is (0, ' + n(Y) + ').']), title: 'y-intercept? (Where it crosses the y-axis: x = 0.)', truth: { x: Q(0), y: Q(Y) }, opts: options([
       popt({ x: 0, y: Y }, { ok: true, why: 'Cover the x-term: ' + term(b, 'y') + ' = ' + n(d) + ', so y = ' + n(Y) + '.' }),
+      popt({ x: 0, y: d }, { trap: 'c-is-d', why: 'In ax + by = c, c is not where the line crosses. Put x = 0: ' + term(b, 'y') + ' = ' + n(d) + ', y = ' + n(Y) + '.' }),
       popt({ x: Y, y: 0 }, { trap: 'coords-swapped', why: 'On the y-axis x is 0, so the point is (0, ' + n(Y) + ').' }),
       popt({ x: 0, y: X }, { trap: 'intercepts-swapped', why: 'For the y-intercept cover the x-term, not the y-term.' }),
       popt({ x: 0, y: -Y }, { trap: 'intercept-sign', why: 'Keep the sign of ' + term(b, 'y') + ': ' + n(d) + ' ÷ ' + br(b) + ' = ' + n(Y) + '.' }),
@@ -683,7 +702,12 @@ const Writer = (() => {
         break;
       }
       case 'form': {
-        const only = r.qs[0];
+        const only = r.qs[r.qs.length - 1];
+        if (q.grad) {
+          // her gradient is hung on a dot of the given line; the right one is the given line itself
+          const on = insidePoint(r.gen.a, r.gen.b, r.gen.d, (P) => P.x !== 0);
+          drawn(q.grad, (v) => Dw.slope(on, v));
+        }
         drawn(only, (v) => (v.shape === 'general' ? Dw.gen(v.a, v.b, v.d) : Dw.mc(v.m, v.c)));
         // the right line in the wrong form (x-term negative) is the same line: it is drawn as words, not as a second line
         for (const o of only.opts) if (!o.ok && sameLineDraw(o.draw, only.draw)) o.draw = Dw.tag({ x: -3, y: -4.5 }, 'same line, wrong form');
