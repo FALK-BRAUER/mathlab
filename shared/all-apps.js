@@ -367,7 +367,7 @@ MathLab.app('point-lab', {
     const q = Object.fromEntries(r.qs.map((x) => [x.id, x]));
     const { A, B, unknown } = r;
     return {
-      prompt: 'k is the missing number. Use the gradient to find it.',
+      prompt: 'k stands for a number we do not know yet, like x. ' + (unknown === 'x2' ? 'Here k is the x of B: how far across B is.' : unknown === 'y2' ? 'Here k is the y of B: how high B is.' : 'Here k is the y of A: how high A is.') + ' Use the gradient to find it.',
       question: r.statement,
       solution: r.answer,
       explain: r.say,
@@ -867,7 +867,7 @@ MathLab.app('turn-it', {
     const help = helper();
     const { A, B, unknown } = r;
     return {
-      prompt: 'k is the missing number. First work out the gradient AB must have.',
+      prompt: 'k stands for a number we do not know yet, like x. ' + (unknown === 'x2' ? 'Here k is the x of B: how far across B is.' : unknown === 'y2' ? 'Here k is the y of B: how high B is.' : 'Here k is the y of A: how high A is.') + ' First work out the gradient AB must have.',
       question: r.statement,
       solution: r.answer,
       stuck: help.stuck,
