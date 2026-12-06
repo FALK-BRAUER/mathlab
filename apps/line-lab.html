@@ -17,7 +17,7 @@
 </main>
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
-<script src="../shared/linear.js?v=f5fd35e2"></script>
+<script src="../shared/linear.js?v=89008891"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
 <script>
 MathLab.app('line-lab', {
@@ -51,6 +51,20 @@ MathLab.app('line-lab', {
   const termText = (q, v) => (eq(q, 1) ? '' : eq(q, -1) ? '−' : qText(q)) + v;
   const goText = (m) => 'go ' + m.d + ' across' + (m.n === 0 ? ' and stay level' : ' and ' + (m.n < 0 ? -m.n + ' down' : m.n + ' up'));
   const ON_GRID = '.grid-svg', EQN = '.question', BOXES = '[data-stage] input', BTN = '[data-stage] .answer-row button';
+
+  /** The picture after a typed answer: the right line, and hers dashed beside it when it was wrong. */
+  function linePicture(stage, right, yours) {
+    const grid = Grid.create(stage, {});
+    Grid.compare(grid, { yours, right });
+    return grid;
+  }
+  /** After typed m and c: her line y = (her m)x + (her c) next to the right one, and one sentence on how they differ. */
+  function readPicture(stage, m, c, gm, gc) {
+    const pic = L.readPicture(m, c, gm, gc);
+    const wrong = !(eq(gm, m) && eq(gc, c));
+    linePicture(stage, pic.right, wrong ? pic.yours : null);
+    return wrong && pic.see ? ' ' + pic.see : '';
+  }
 
   /** The gradient a slip produces, named — so feedback can say WHICH mistake it was. */
   function diagnoseGradient(got, m, c, written) {
@@ -197,11 +211,11 @@ MathLab.app('line-lab', {
             }
             if (!gm || !gc) return { ok: false, why: 'I can\'t read that. Type a number like −2, 3/4 or 1.5.', wrong: [!gm ? 'm' : 'c'] };
             const okM = eq(gm, m), okC = eq(gc, c);
-            if (okM && okC) { submit(true); return { ok: true, right: ['m', 'c'] }; }
+            if (okM && okC) { readPicture(stage, m, c, gm, gc); submit(true); return { ok: true, right: ['m', 'c'] }; }
             const why = [];
             if (!okM) { const d = diagnoseGradient(gm, m, c); note('trap', { trap: d.trap }); why.push(d.why); }
             if (!okC) { const d = diagnoseIntercept(gc, m, c); note('trap', { trap: d.trap }); why.push(d.why); }
-            submit(false, 0, why.join(' '));
+            submit(false, 0, why.join(' ') + readPicture(stage, m, c, gm, gc));
             return { ok: false, lock: true, why: '', wrong: [!okM && 'm', !okC && 'c'].filter(Boolean), right: [okM && 'm', okC && 'c'].filter(Boolean) };
           },
         });
@@ -252,7 +266,7 @@ MathLab.app('line-lab', {
             const gm = L.parseNumber(v.m), gc = L.parseNumber(v.c);
             if (!gm || !gc) return { ok: false, why: 'Type a number like −2, 3/4 or 1.5.', wrong: [!gm ? 'm' : 'c'] };
             const okM = eq(gm, m), okC = eq(gc, c);
-            if (okM && okC) { submit(true); return { ok: true, right: ['m', 'c'] }; }
+            if (okM && okC) { readPicture(stage, m, c, gm, gc); submit(true); return { ok: true, right: ['m', 'c'] }; }
             const why = [];
             if (!okM) {
               let d;
@@ -266,7 +280,7 @@ MathLab.app('line-lab', {
               else d = diagnoseIntercept(gc, m, c);
               note('trap', { trap: d.trap }); why.push(d.why);
             }
-            submit(false, 0, why.join(' '));
+            submit(false, 0, why.join(' ') + readPicture(stage, m, c, gm, gc));
             return { ok: false, lock: true, wrong: [!okM && 'm', !okC && 'c'].filter(Boolean), right: [okM && 'm', okC && 'c'].filter(Boolean) };
           },
         });
@@ -348,19 +362,23 @@ MathLab.app('line-lab', {
           const pts = pick2.points();
           if (pts.length < 2) {
             note('unfinished', { what: 'one point' });
-            why.className = 'why-line bad';
+            why.className = 'why-line';
             why.innerHTML = 'You need two points for a line. Tap one more.';
             return;
           }
           pick2.stop();
           btn.disabled = true;
           const user = lineThrough(pts[0], pts[1]);
+          const rightDraw = L.Pic.line(e), yoursDraw = L.Pic.twoDots(pts[0], pts[1]);
           if (L.sameLine(user, e)) {
-            grid.line(e, { cls: 'good' });
+            Grid.compare(grid, { right: rightDraw });
             submit(true);
             return;
           }
-          grid.line(e, { cls: 'ghost', dashed: true, label: 'the line' });
+          // her line (dashed) beside the right one; her two dots stay where she tapped them
+          pick2.clear();
+          pts.forEach((p) => grid.point(p.x, p.y, { cls: 'yours', label: '(' + Grid.fmtNum(p.x) + ', ' + Grid.fmtNum(p.y) + ')', layer: 'points' }));
+          Grid.compare(grid, { yours: yoursDraw, right: rightDraw });
           let d;
           const um = L.gradient(user), uc = L.yIntercept(user);
           const onXAxisC = c && !isZero(c) && pts.some((p) => p.y === 0 && eq(Q(p.x), c));
@@ -370,7 +388,7 @@ MathLab.app('line-lab', {
           else if (um && eq(um, neg(m)) && !isZero(m)) d = { trap: 'gradient-sign', why: 'Your line slopes the wrong way. Gradient ' + qText(m) + (m.n < 0 ? ' goes DOWN' : ' goes UP') + ' from left to right.' };
           else if (um && eq(um, m)) d = { trap: 'intercept-wrong', why: 'You got the steepness right. Now make it cross the y-axis at (0, ' + qText(c) + ').' };
           else if (uc && eq(uc, c)) d = { trap: 'gradient-wrong', why: 'You started in the right place, (0, ' + qText(c) + '). Then for every ' + m.d + ' across, go ' + Math.abs(m.n) + (m.n < 0 ? ' down.' : ' up.') };
-          else d = { trap: 'line-other', why: 'Start at (0, ' + qText(c) + ') on the y-axis. Then use the gradient to find the next point.' };
+          else d = { trap: 'line-other', why: 'Start at (0, ' + qText(c) + ') on the y-axis. Then use the gradient to find the next point. ' + L.see(yoursDraw, rightDraw) };
           note('trap', { trap: d.trap });
           submit(false, 0, d.why);
         });
@@ -469,7 +487,7 @@ MathLab.app('line-lab', {
           const pts = pick2.points();
           if (pts.length < 2) {
             note('unfinished', { what: 'one intercept' });
-            why.className = 'why-line bad';
+            why.className = 'why-line';
             why.innerHTML = 'This line crosses BOTH axes. Find the other point too.';
             return;
           }
@@ -477,14 +495,21 @@ MathLab.app('line-lab', {
           btn.disabled = true;
           const want = [{ x: L.num(xInt), y: 0 }, { x: 0, y: L.num(yInt) }];
           const has = (w) => pts.some((p) => p.x === w.x && p.y === w.y);
-          if (has(want[0]) && has(want[1])) {
-            grid.line(e, { cls: 'good' });
-            want.forEach((w) => grid.point(w.x, w.y, { cls: 'good' }));
+          const has2 = (p) => want.some((w) => w.x === p.x && w.y === p.y);
+          pick2.clear();
+          const both = has(want[0]) && has(want[1]);
+          grid.line(e, both ? { cls: 'good' } : { cls: 'ghost', dashed: true });
+          const rightPts = [['x-intercept', want[0]], ['y-intercept', want[1]]];
+          const showRight = () => rightPts.forEach(([t, w]) => Grid.mark(grid, L.Pic.point(w), { as: 'right', label: t }));
+          if (both) {
+            showRight();
             submit(true, undefined, working);
             return;
           }
-          grid.line(e, { cls: 'ghost', dashed: true });
-          want.forEach((w) => grid.point(w.x, w.y, { cls: 'good' }));
+          // her wrong dots, numbered, beside the two right ones
+          const wrongPts = pts.filter((p) => !has2(p));
+          wrongPts.forEach((p, i) => Grid.mark(grid, L.Pic.point(p), { as: 'yours', label: wrongPts.length > 1 ? 'yours ' + (i + 1) : 'yours' }));
+          showRight();
           let d;
           if (pts.some((p) => p.x === want[0].x && p.y === want[1].y && p.x !== 0 && p.y !== 0)) {
             d = { trap: 'intercepts-merged', why: 'You joined the two answers into one point, ' + pt(xInt, yInt) + '. An intercept sits ON an axis, so one of its numbers is always 0. The answers are ' + pt(xInt, 0) + ' and ' + pt(0, yInt) + '.' };
@@ -515,6 +540,7 @@ MathLab.app('line-lab', {
     stage.appendChild(why);
     row.querySelector('button').addEventListener('click', () => {
       const pts = pick2.points();
+      if (!pts.length) { why.className = 'why-line'; why.innerHTML = 'Tap the origin and one more point on the line first.'; note('unfinished', { what: 'no points' }); return; }
       const onLine = pts.filter((p) => L.satisfies(e, { x: Q(p.x), y: Q(p.y) }));
       const hasO = pts.some((p) => p.x === 0 && p.y === 0);
       if (pts.length === 1 && hasO) {
@@ -523,12 +549,16 @@ MathLab.app('line-lab', {
         return;
       }
       pick2.stop();
+      pick2.clear();
       row.querySelector('button').disabled = true;
-      if (hasO && onLine.length === 2) {
-        grid.line(e, { cls: 'good' });
+      const origin = hasO && onLine.length === 2;
+      grid.line(e, origin ? { cls: 'good' } : { cls: 'ghost', dashed: true });
+      Grid.mark(grid, L.Pic.point({ x: 0, y: 0 }), { as: 'right', label: 'both intercepts' });
+      if (origin) {
         submit(true, undefined, 'Both intercepts are (0, 0). So you need a second point to draw the line.');
       } else {
-        grid.line(e, { cls: 'ghost', dashed: true });
+        const wrongPts = pts.filter((p) => !(p.x === 0 && p.y === 0));
+        wrongPts.forEach((p, i) => Grid.mark(grid, L.Pic.point(p), { as: 'yours', label: wrongPts.length > 1 ? 'yours ' + (i + 1) : 'yours' }));
         note('trap', { trap: hasO ? 'origin-second-point' : 'intercept-other' });
         submit(false, 0, hasO ? 'You got the origin right. Your second point is not on the line. Try x = 1.' : 'Put y = 0 and x comes out 0 too. So the line goes through the origin (0, 0).');
       }
@@ -540,12 +570,7 @@ MathLab.app('line-lab', {
   function specialRound() {
     if (Math.random() < 0.5) return drawRound(specialTarget(), 'Tap two points on this line.');
     const k = rndNonZero(-6, 6);
-    const kinds = [
-      { key: 'v', label: 'Vertical (straight up and down)', e: L.vertical(k) },
-      { key: 'h', label: 'Horizontal (flat)', e: L.horizontal(k) },
-      { key: 'o', label: 'Slanted, through the origin', e: L.lineMC(pick(SLOPES.whole), 0) },
-      { key: 's', label: 'Slanted, not through the origin', e: L.lineMC(pick(SLOPES.whole), k) },
-    ];
+    const kinds = L.specialKinds(k);
     const target = pick(kinds);
     const why = {
       v: 'x = ' + qText(k) + ' means every point has x = ' + qText(k) + ', whatever y is. That is a vertical line. You can\'t write it as y = mx + c.',
@@ -581,12 +606,16 @@ MathLab.app('line-lab', {
           ok: kd.key === target.key,
           trap: target.key === 'v' && kd.key === 'h' ? 'x-equals-horizontal' : 'line-kind',
           why: kd.key === target.key ? why[kd.key] : why[target.key],
+          draw: kd.draw,
         })));
+        const tried = [];
         MathLab.choice(stage, {
           options: opts,
+          onMiss: (opt) => { if (!tried.some((d) => Grid.sameDraw(d, opt.draw))) tried.push(opt.draw); },
           onDone(misses) {
+            // the picture comes after the answer (it would give the kind away): every kind she tried, dashed, beside the right line
             const grid = Grid.create(stage, {});
-            grid.line(target.e, { cls: 'good' });
+            Grid.compare(grid, { yours: tried, right: L.Pic.line(target.e) });
             submit(misses === 0, undefined, why[target.key]);
           },
         });

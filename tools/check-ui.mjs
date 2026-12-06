@@ -204,7 +204,9 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     // a typed field marked wrong), never from the marks, so a picture that forgets to draw her answer shows up here.
     const stageEl = () => document.querySelector('[data-stage]');
     // apps that draw her answer on the picture (Grid.mark). An app joins this list when it is wired; the others are not asked yet.
-    const DRAWS = ['point-lab', 'turn-it', 'rule-finder', 'line-writer'].some((a) => location.pathname.endsWith('/' + a + '.html'));
+    const DRAWS = ['point-lab', 'turn-it', 'rule-finder', 'line-writer', 'line-lab', 'crossing'].some((a) => location.pathname.endsWith('/' + a + '.html'));
+    // Line Lab and Crossing: every miss in a round must show as a "yours" mark at some point, even when the picture only comes after the answer
+    const MINE = ['line-lab', 'crossing'].some((a) => location.pathname.endsWith('/' + a + '.html'));
     const typedDrawable = (v) => /^-?\d+(\/\d+)?$/.test(v) && Math.abs(eval(v)) <= 6;
     const missSig = () => {
       const st = stageEl();
@@ -212,7 +214,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
       return { sig: st.querySelectorAll('.option.miss').length + '|' + [...st.querySelectorAll(':scope > .why-line.bad')].map((e) => e.textContent).join('~') + '|' + typed.map((i) => i.value).join(','),
         any: !!(st.querySelector('.option.miss') || st.querySelector(':scope > .why-line.bad') || typed.length), typed: typed.map((i) => i.value) };
     };
-    let lastSig = '', sawCovered = false, undrawn = false;
+    let lastSig = '', sawCovered = false, undrawn = false, sawMiss = false, sawYours = false, lastBad = '';
     // Rules for a ladder that declares its answers (round.stuck → { ans }): a rung is at most 25 words,
     // and rungs 1 and 2 do not say the answer. Written apart from the apps' own `leaks` on purpose:
     // two derivations that disagree are the point.
@@ -240,7 +242,7 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
     };
     for (let r = 0; r < rounds; r++) {
       let finished = false;
-      lastSig = ''; sawCovered = false; undrawn = false;
+      lastSig = ''; sawCovered = false; undrawn = false; sawMiss = false; sawYours = false; lastBad = '';
       // before any answer, "Next" must not be on screen — or she can skip the question
       const nx = document.querySelector('[data-next]');
       if (nx && nx.hidden && nx.getBoundingClientRect().height > 0) out.early++;
@@ -263,6 +265,14 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         const svgNow = stageEl().querySelector('svg.grid-svg, .story-pic');   // Line Writer's story levels draw bars, not a grid
         if (svgNow && svgNow.closest('.g-covered')) sawCovered = true;
         const ms = missSig();
+        // Line Lab / Crossing: each new red line under a tapped answer comes with a "yours" mark on the picture at that moment
+        if (MINE) {
+          const bad = [...stageEl().querySelectorAll('.why-line.bad')].map((e) => e.textContent.trim()).join('~');
+          if (bad && bad !== lastBad && svgNow && !svgNow.closest('.g-covered') && !svgNow.querySelector('[data-mark="yours"]')) out.marks.push('a wrong tap left no "yours" mark on the picture: ' + bad.slice(0, 60));
+          lastBad = bad;
+        }
+        if (ms.any || (MINE && stageEl().querySelector('.why-line.bad, .option.miss'))) sawMiss = true;
+        if (stageEl().querySelector('svg.grid-svg [data-mark="yours"]')) sawYours = true;
         if (ms.sig !== lastSig) {
           lastSig = ms.sig;
           // a new miss: her answer must be on the picture now (unless it is a typed number the grid cannot show)
@@ -273,6 +283,12 @@ function playLevel(levelIndex, rounds, keepLast, repeats) {
         const next = document.querySelector('[data-next]');
         if (next && !next.hidden) {
           finished = true;
+          // Line Lab / Crossing: a round that ended wrong still shows her answer on the picture as it ends (not only an earlier step's)
+          if (MINE && !undrawn && !stageEl().querySelector('.worked') && document.querySelector('[data-feedback].bad') && !stageEl().querySelector('svg.grid-svg [data-mark="yours"]') && !stageEl().querySelector('.story-pic'))
+            out.marks.push('the round ended wrong with no "yours" mark on the picture');
+          // every stage: a miss at any point in the round was drawn on the picture at some point (a picture that only comes
+          // after the answer must show it now)
+          if (MINE && !stageEl().querySelector('.worked') && (sawMiss || document.querySelector('[data-feedback].bad')) && !undrawn && !sawYours && !stageEl().querySelector('.story-pic') && !document.querySelector('.chain, .compare')) out.marks.push('a wrong answer in this round was never drawn on the picture');
           // stage 3: the picture was hidden while she thought; it must be there now, with the answer on it
           if (sawCovered && DRAWS) {
             const shown = stageEl().querySelector('svg.grid-svg, .story-pic');

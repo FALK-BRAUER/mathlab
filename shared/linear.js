@@ -989,7 +989,123 @@ const Linear = (() => {
 
   const sumC = (terms) => terms.reduce((acc, t) => add(acc, t.c), Q(0));
 
+  /* ================= pictures of an answer (Line Lab, Crossing) =================
+     Every wrong option, and every typed or tapped answer, can be drawn: a spec Grid.mark draws (see shared/README.md).
+     Built here from the answer's own numbers and words, so tools/check-linear.mjs can read them. Plain floats. */
+
+  const fl = (v) => (v === undefined || v === null ? 0 : typeof v === 'number' ? v : num(v));
+  const Pic = {
+    point: (p) => ({ kind: 'point', at: { x: fl(p.x), y: fl(p.y) } }),
+    tag: (at, text) => ({ kind: 'tag', at, text }),
+    /** The whole line through P that goes dx across for dy up (dx 0: straight up). */
+    through: (P, dx, dy) => ({ kind: 'line', through: { x: fl(P.x), y: fl(P.y) }, dx, dy }),
+    /** a·x + b·y = k, or null when it has no x and no y */
+    line(e) {
+      const a = fl(coef(e, 'x')), b = fl(coef(e, 'y')), k = fl(e.k);
+      if (a === 0 && b === 0) return null;
+      return b === 0 ? Pic.through({ x: k / a, y: 0 }, 0, 1) : Pic.through({ x: 0, y: k / b }, b, -a);
+    },
+    /** y = mx + c */
+    mc: (m, c) => (fl(m) === 0 ? Pic.through({ x: 0, y: fl(c) }, 1, 0) : Pic.through({ x: 0, y: fl(c) }, R(m).d, R(m).n)),
+    /** the line she drew through two dots */
+    twoDots: (p, q) => Pic.through(p, q.x - p.x, q.y - p.y),
+  };
+
+  /** Which of two lines is the point on? 'both' | 'A' | 'B' | 'none' (exact, so a fraction is no problem). */
+  function onWhich(e1, e2, p) {
+    const P = { x: R(p.x), y: R(p.y) };
+    const a = satisfies(e1, P), b = satisfies(e2, P);
+    return a && b ? 'both' : a ? 'A' : b ? 'B' : 'none';
+  }
+  /** "Your point is on line A, but not on line B." (the lines are named by `names`), '' when it is on both. */
+  function missSentence(e1, e2, p, names = ['A', 'B']) {
+    const w = onWhich(e1, e2, p);
+    if (w === 'both') return '';
+    if (w === 'none') return 'Your point is on neither line.';
+    return 'Your point is on line ' + (w === 'A' ? names[0] + ', but not on line ' + names[1] : names[1] + ', but not on line ' + names[0]) + '.';
+  }
+
+  /** One short sentence on what her drawing does differently from the right one (WRITING.md). '' when it is the same, or words. */
+  function see(yours, right) {
+    if (!yours || !right || yours.kind !== right.kind) return '';
+    const e = 1e-9;
+    if (yours.kind === 'line') {
+      const slope = (d) => (d.dx === 0 ? Infinity : d.dy / d.dx);
+      const a = slope(yours), b = slope(right);
+      const way = (v) => (v === Infinity ? 'goes straight up' : Math.abs(v) < e ? 'is flat' : v > 0 ? 'goes up' : 'goes down');
+      if (a === b || Math.abs(a - b) < e) {
+        const cut = (d, v) => (v === Infinity ? d.through.x : d.through.y - d.through.x * v);
+        const ca = cut(yours, a), cb = cut(right, b);
+        if (Math.abs(ca - cb) < e) return '';
+        return 'Your line runs the same way, but it sits ' + (a === Infinity ? (ca > cb ? 'further right' : 'further left') : ca > cb ? 'higher up' : 'lower down') + '.';
+      }
+      if (way(a) !== way(b)) return 'Your line ' + way(a) + '. The right one ' + way(b) + '.';
+      return 'Your line is ' + (Math.abs(a) > Math.abs(b) ? 'steeper' : 'flatter') + ' than the right one.';
+    }
+    if (yours.kind === 'point') {
+      const dx = yours.at.x - right.at.x, dy = yours.at.y - right.at.y;
+      const bits = [];
+      if (Math.abs(dx) > e) bits.push(Math.abs(dx) + (dx > 0 ? ' right' : ' left'));
+      if (Math.abs(dy) > e) bits.push(Math.abs(dy) + (dy > 0 ? ' up' : ' down'));
+      return bits.length ? 'Your dot is ' + bits.join(' and ') + ' from the right one.' : '';
+    }
+    return '';
+  }
+
+  /** Typed gradient and y-intercept (Line Lab ① ②): her line y = gm·x + gc beside the right one y = m·x + c. */
+  function readPicture(m, c, gm, gc) {
+    const yours = Pic.mc(gm, gc), right = Pic.mc(m, c);
+    return { yours, right, see: see(yours, right) };
+  }
+
+  /** The four kinds of line in Line Lab ⑤. Each kind carries its own line, built from its words. k ≠ 0. */
+  const SPECIAL_LABELS = {
+    v: 'Vertical (straight up and down)',
+    h: 'Horizontal (flat)',
+    o: 'Slanted, through the origin',
+    s: 'Slanted, not through the origin',
+  };
+  function specialKinds(k) {
+    const line = {
+      v: vertical(k), h: horizontal(k),
+      o: lineMC(pick(SLOPES.whole), 0), s: lineMC(pick(SLOPES.whole), k),
+    };
+    return Object.keys(SPECIAL_LABELS).map((key) => ({ key, label: SPECIAL_LABELS[key], e: line[key], draw: Pic.line(line[key]) }));
+  }
+
+  /** Crossing ③: the five things the orange point can be. */
+  const CROSS_LABELS = ['where the two lines cross', 'where line A crosses the x-axis', 'where line A crosses the y-axis',
+    'where line B crosses the x-axis', 'where line B crosses the y-axis'];
+  /** Where that thing is, drawn: a dot. A line that never meets the axis says so in words. */
+  function crossDraw(label, e1, e2, sol) {
+    if (label === CROSS_LABELS[0]) return Pic.point(sol);
+    const e = /line A/.test(label) ? e1 : e2;
+    const v = /x-axis/.test(label) ? xIntercept(e) : yIntercept(e);
+    if (!v) return Pic.tag({ x: 0, y: -5 }, 'never meets it');
+    return /x-axis/.test(label) ? Pic.point({ x: v, y: 0 }) : Pic.point({ x: 0, y: v });
+  }
+
+  /** Crossing ④: how many solutions. A claim is a name, so it is drawn as the words she picked. */
+  const COUNT_LABELS = { one: 'Exactly one', none: 'None', infinite: 'Infinitely many' };
+  const COUNT_AT = { one: -3.6, none: -4.4, infinite: -5.2 };   // one row each, so a claim and the right answer never sit on top of each other
+  const countDraw = (key) => Pic.tag({ x: 0, y: COUNT_AT[key] }, COUNT_LABELS[key]);
+
+  /**
+   * Crossing ⑤: is the point `cand` the solution of the pair? "Yes" draws the point she called the solution; "No" is a word.
+   * `right` is what the picture should show: the point itself when it works, the true crossing when it does not.
+   */
+  function checkPicture(e1, e2, sol, cand) {
+    const works = satisfies(e1, cand) && satisfies(e2, cand);
+    return {
+      works,
+      yes: Pic.point(cand),
+      no: Pic.tag({ x: 0, y: -5 }, 'No'),
+      right: Pic.point(works ? cand : sol),
+    };
+  }
+
   return {
+    Pic, onWhich, missSentence, see, readPicture, SPECIAL_LABELS, specialKinds, CROSS_LABELS, crossDraw, COUNT_LABELS, countDraw, checkPicture,
     gcd, lcm, Q, add, sub, mul, div, neg, eq, isZero, isInt, num, abs, sign,
     parseNumber, qText, qHTML, qNice, money, fracHTML, MINUS,
     E, std, coef, scale, addEq, subEq, tidy, satisfies, lhsAt, equivalent, identical, solve2, varsOf,

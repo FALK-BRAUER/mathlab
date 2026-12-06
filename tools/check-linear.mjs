@@ -335,6 +335,165 @@ for (const fam of Object.keys(Stories.FAMILY)) {
 const made = Object.keys(Stories.FAMILY).length * N;
 ok(Stories.prunedCount() <= made * 0.01, 'story', 'generators rarely produce a true "trap"', Stories.prunedCount() + ' pruned in ' + made + ' stories');
 
+/* ---------------- Line Lab and Crossing: her answer drawn ----------------
+   Every drawing is rebuilt here from the numbers and the words of the button, with plain floats and no Linear.Pic:
+   the right drawing is the truth, a wrong one is not, and each one matches what its own words say. */
+
+const fz = (q) => (q ? f(q) : 0);
+/** An equation as a float line: { vert, x } or { m, c }. Independent of Pic.line. */
+const eqF = (e) => {
+  const a = fz(e.co.x), b = fz(e.co.y), k = f(e.k);
+  return Math.abs(b) < 1e-12 ? { vert: true, x: k / a } : { m: -a / b, c: k / b };
+};
+/** A drawing spec as a float line. */
+const specF = (s) => (s.dx === 0 ? { vert: true, x: s.through.x } : { m: s.dy / s.dx, c: s.through.y - (s.through.x * s.dy) / s.dx });
+const sameF = (u, v) => (u.vert ? !!v.vert && close(u.x, v.x) : !v.vert && close(u.m, v.m) && close(u.c, v.c));
+const onF = (ln, p) => (ln.vert ? close(p.x, ln.x) : close(p.y, ln.m * p.x + ln.c));
+const mcF = (m, c) => ({ m: f(m), c: f(c) });
+const samePt = (s, p) => !!s && s.kind === 'point' && close(s.at.x, p.x) && close(s.at.y, p.y);
+
+// typed m and c (Line Lab ① ②): her line is y = (her m)x + (her c), the right one y = mx + c
+for (let i = 0; i < N; i++) {
+  const { m, c } = L.mcLine({ frac: i % 2 === 0, cRange: 6 });
+  const slips = [[L.neg(m), c], [m, L.neg(c)], [c, m], [L.Q(0), c], [m, L.Q(MathLab.rnd(-6, 6))], [L.Q(MathLab.rnd(-4, 4)), L.Q(MathLab.rnd(-6, 6))], [m, c]];
+  if (!L.isZero(m)) slips.push([m, L.div(L.neg(c), m)]);
+  for (const [gm, gc] of slips) {
+    const p = L.readPicture(m, c, gm, gc);
+    const same = L.eq(gm, m) && L.eq(gc, c);
+    ok(sameF(specF(p.right), mcF(m, c)), 'draw-read', 'the right drawing is y = mx + c', L.qText(m) + ', ' + L.qText(c));
+    ok(sameF(specF(p.yours), mcF(gm, gc)), 'draw-read', 'her drawing is y = (her m)x + (her c)', L.qText(gm) + ', ' + L.qText(gc));
+    ok(same === sameF(specF(p.yours), specF(p.right)), 'draw-read', 'her line differs from the right one exactly when her answer does', L.qText(gm) + ', ' + L.qText(gc) + ' vs ' + L.qText(m) + ', ' + L.qText(c));
+    if (!same) ok(p.see.length > 0, 'draw-read', 'a wrong line gets a sentence on what differs', L.qText(gm) + ', ' + L.qText(gc));
+    // the sentence says the true thing: opposite directions are named, a shifted line is higher or lower
+    if (!same && p.see) {
+      const a = f(gm), b = f(m);
+      if (a > 0 && b < 0) ok(/Your line goes up\. The right one goes down/.test(p.see), 'draw-read', 'sentence names the direction', p.see);
+      if (a < 0 && b > 0) ok(/Your line goes down\. The right one goes up/.test(p.see), 'draw-read', 'sentence names the direction', p.see);
+      if (close(a, b)) ok(f(gc) > f(c) ? /higher up/.test(p.see) : /lower down/.test(p.see), 'draw-read', 'sentence says which side it sits', p.see);
+    }
+  }
+}
+
+// the line the equation makes (Pic.line) and the line through two dots (Pic.twoDots)
+for (let i = 0; i < N; i++) {
+  const { eq: e, m, c } = L.mcLine({ frac: i % 3 === 0, cRange: 6 });
+  ok(sameF(specF(L.Pic.line(e)), mcF(m, c)), 'draw-line', 'Pic.line of y = mx + c');
+  const k = MathLab.rndNonZero(-6, 6);
+  ok(sameF(specF(L.Pic.line(L.vertical(k))), { vert: true, x: k }), 'draw-line', 'x = k is straight up');
+  ok(sameF(specF(L.Pic.line(L.horizontal(k))), { m: 0, c: k }), 'draw-line', 'y = k is flat');
+  const P = { x: MathLab.rnd(-6, 6), y: MathLab.rnd(-6, 6) }, Qp = { x: MathLab.rnd(-6, 6), y: MathLab.rnd(-6, 6) };
+  if (P.x === Qp.x && P.y === Qp.y) continue;
+  const d = L.Pic.twoDots(P, Qp), ln = specF(d);
+  ok(onF(ln, P) && onF(ln, Qp), 'draw-twodots', 'her line goes through both dots she tapped', JSON.stringify([P, Qp]));
+  // wrong ≠ truth: her line is the right line exactly when both dots are on the right line
+  const rl = specF(L.Pic.line(e));
+  ok(sameF(ln, rl) === (onF(rl, P) && onF(rl, Qp)), 'draw-twodots', 'her line is the right line exactly when both dots are on the right line');
+}
+
+// Line Lab ⑤ special lines: each kind's drawing says what its label says; the right one is the line asked about
+for (let i = 0; i < N; i++) {
+  const k = MathLab.rndNonZero(-6, 6);
+  const kinds = L.specialKinds(k);
+  ok(kinds.length === 4 && new Set(kinds.map((x) => x.label)).size === 4, 'draw-kinds', 'four different kinds');
+  for (const kd of kinds) {
+    const ln = specF(kd.draw);
+    const w = kd.label;
+    if (/^Vertical/.test(w)) ok(ln.vert && close(ln.x, k), 'draw-kinds', 'vertical is straight up at x = k', JSON.stringify(ln));
+    if (/^Horizontal/.test(w)) ok(!ln.vert && close(ln.m, 0) && close(ln.c, k), 'draw-kinds', 'horizontal is flat at y = k', JSON.stringify(ln));
+    if (/^Slanted, through/.test(w)) ok(!ln.vert && !close(ln.m, 0) && close(ln.c, 0), 'draw-kinds', 'slanted through the origin', JSON.stringify(ln));
+    if (/^Slanted, not/.test(w)) ok(!ln.vert && !close(ln.m, 0) && close(ln.c, k) && !onF(ln, { x: 0, y: 0 }), 'draw-kinds', 'slanted, misses the origin', JSON.stringify(ln));
+    ok(sameF(specF(L.Pic.line(kd.e)), ln), 'draw-kinds', 'the kind draws its own line');
+  }
+  // wrong ≠ truth: no two kinds are the same line, so a wrong pick never hides behind the right one
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) ok(!sameF(specF(kinds[a].draw), specF(kinds[b].draw)), 'draw-kinds', 'two kinds draw one line', kinds[a].label + ' / ' + kinds[b].label);
+}
+
+// Crossing ③ intercept or crossing: each label's dot is where its words say, solved here by hand
+for (let i = 0; i < N; i++) {
+  const { e1, e2 } = L.graphPair({ frac: i % 4 === 0 });
+  const fs = floatSolve(e1, e2, ['x', 'y']);
+  const S = { x: L.Q(Math.round(fs.x)), y: L.Q(Math.round(fs.y)) };
+  const A = [fz(e1.co.x), fz(e1.co.y), f(e1.k)], B = [fz(e2.co.x), fz(e2.co.y), f(e2.k)];
+  ok(L.CROSS_LABELS.length === 5, 'draw-cross', 'five things the orange point can be');
+  const cr = L.crossDraw(L.CROSS_LABELS[0], e1, e2, S);
+  for (const lab of L.CROSS_LABELS) {
+    const d = L.crossDraw(lab, e1, e2, S);
+    let want;
+    if (/two lines cross/.test(lab)) want = { x: fs.x, y: fs.y };
+    else {
+      const [a, b, k] = /line A/.test(lab) ? A : B;
+      want = /x-axis/.test(lab) ? (Math.abs(a) < 1e-12 ? null : { x: k / a, y: 0 }) : (Math.abs(b) < 1e-12 ? null : { x: 0, y: k / b });
+    }
+    if (want) ok(samePt(d, want), 'draw-cross', 'the dot is where "' + lab + '" is', JSON.stringify(d) + ' vs ' + JSON.stringify(want));
+    else ok(d && d.kind === 'tag', 'draw-cross', 'a line that never meets the axis says so');
+    // the dot is on the line(s) its words name, and on the axis its words name
+    if (want && /line A/.test(lab)) ok(close(A[0] * want.x + A[1] * want.y, A[2]), 'draw-cross', 'dot is on line A');
+    if (want && /line B/.test(lab)) ok(close(B[0] * want.x + B[1] * want.y, B[2]), 'draw-cross', 'dot is on line B');
+    if (want && /x-axis/.test(lab)) ok(want.y === 0, 'draw-cross', 'dot is on the x-axis');
+    if (want && /y-axis/.test(lab)) ok(want.x === 0, 'draw-cross', 'dot is on the y-axis');
+    // wrong ≠ truth: an intercept dot is the crossing dot only when the crossing really is on that axis
+    if (lab !== L.CROSS_LABELS[0] && d.kind === 'point' && samePt(d, cr.at)) ok(cr.at.x === 0 || cr.at.y === 0, 'draw-cross', 'an intercept sits on the crossing only when the crossing is on an axis');
+  }
+}
+
+// Crossing ④ how many: the claim is drawn as the words on its button, one row each
+{
+  const words = { one: 'Exactly one', none: 'None', infinite: 'Infinitely many' };
+  const ds = Object.keys(words).map((k) => [k, L.countDraw(k)]);
+  for (const [k, d] of ds) ok(d.kind === 'tag' && d.text === words[k], 'draw-count', 'the claim is its own words', JSON.stringify(d));
+  for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) ok(ds[a][1].text !== ds[b][1].text && ds[a][1].at.y !== ds[b][1].at.y, 'draw-count', 'two claims share a row or words');
+  for (let i = 0; i < N; i++) {
+    const kind = i % 2 ? 'none' : 'infinite';
+    const { e1, e2 } = L.specialPair(kind);
+    const A = eqF(e1), B = eqF(e2);
+    const parallel = A.vert ? !!B.vert : !B.vert && close(A.m, B.m);
+    const same = parallel && (A.vert ? close(A.x, B.x) : close(A.c, B.c));
+    const truth = !parallel ? 'one' : same ? 'infinite' : 'none';
+    ok(truth === kind, 'draw-count', 'the pair is what the generator said', truth + ' vs ' + kind);
+    for (const k of Object.keys(words)) if (k !== truth) ok(L.countDraw(k).text !== L.countDraw(truth).text, 'draw-count', 'a wrong claim differs from the truth');
+  }
+}
+
+// Crossing ⑤ does it work: yes is the point she called the solution, no is a word; the right picture is the true solution
+for (let i = 0; i < N; i++) {
+  const { e1, e2, sol } = L.elimPair({ range: 6, maxCo: 5 });
+  const fs = floatSolve(e1, e2, ['x', 'y']);
+  const kind = ['right', 'one', 'swap', 'sign'][i % 4];
+  let cand = sol;
+  if (kind === 'one') cand = { x: L.add(sol.x, e1.co.y), y: L.sub(sol.y, e1.co.x) };
+  else if (kind === 'swap') cand = { x: sol.y, y: sol.x };
+  else if (kind === 'sign') cand = { x: L.neg(sol.x), y: sol.y };
+  const cf = { x: f(cand.x), y: f(cand.y) };
+  const A = [fz(e1.co.x), fz(e1.co.y), f(e1.k)], B = [fz(e2.co.x), fz(e2.co.y), f(e2.k)];
+  const onA = close(A[0] * cf.x + A[1] * cf.y, A[2]), onB = close(B[0] * cf.x + B[1] * cf.y, B[2]);
+  const pic = L.checkPicture(e1, e2, sol, cand);
+  ok(pic.works === (onA && onB), 'draw-check', 'works means on both lines');
+  ok(samePt(pic.yes, cf), 'draw-check', '"Yes" draws the point she called the solution');
+  ok(pic.no.kind === 'tag' && pic.no.text === 'No', 'draw-check', '"No" is its own word');
+  ok(samePt(pic.right, pic.works ? cf : { x: fs.x, y: fs.y }), 'draw-check', 'the right picture is the true solution', JSON.stringify(pic.right));
+  // wrong ≠ truth: whichever answer is wrong draws something other than the right picture
+  const wrong = pic.works ? pic.no : pic.yes;
+  ok(wrong.kind !== 'point' || !samePt(pic.right, wrong.at), 'draw-check', 'the wrong answer draws the right picture');
+  const sentence = L.missSentence(e1, e2, cand, ['①', '②']);
+  if (onA && onB) ok(sentence === '', 'draw-check', 'a point on both lines has nothing to say');
+  else if (onA) ok(/on line ①, but not on line ②/.test(sentence), 'draw-check', 'names the line it misses', sentence);
+  else if (onB) ok(/on line ②, but not on line ①/.test(sentence), 'draw-check', 'names the line it misses', sentence);
+  else ok(/neither/.test(sentence), 'draw-check', 'neither line', sentence);
+}
+
+// a tapped crossing (Crossing ①, ②, Mixed): the sentence names the line the point misses
+for (let i = 0; i < N; i++) {
+  const { e1, e2 } = L.graphPair({});
+  const fs = floatSolve(e1, e2, ['x', 'y']);
+  const p = { x: MathLab.rnd(-6, 6), y: MathLab.rnd(-6, 6) };
+  const onA = onF(eqF(e1), p), onB = onF(eqF(e2), p);
+  const s = L.missSentence(e1, e2, p);
+  if (onA && onB) ok(s === '' && close(p.x, fs.x) && close(p.y, fs.y), 'draw-tap', 'both lines means it is the crossing');
+  else if (onA) ok(/line A, but not on line B/.test(s), 'draw-tap', 'on A only', s);
+  else if (onB) ok(/line B, but not on line A/.test(s), 'draw-tap', 'on B only', s);
+  else ok(/neither/.test(s), 'draw-tap', 'on neither', s);
+}
+
 /* ---------------- report ---------------- */
 
 if (failures.length) {
