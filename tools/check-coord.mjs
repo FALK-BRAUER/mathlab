@@ -373,6 +373,15 @@ for (const [rounds, seen] of [[C.ROUNDS, trapsSeen], [T.ROUNDS, turnTrapsSeen], 
           // the gradient AB must have: from the round's own m in Point Lab, from the statement in Turn It
           const m = level === 'findk' ? turnTruth(r, { id: 'need' }) : f(r.m);
           ok(close(gradientWith(r, f(q.truth)), m), w, `a = ${f(q.truth)} does not give gradient ${m}: ${r.statement}`);
+          if (level === 'findk') {
+            // the question's gradient belongs to the other line: every explanation must say how AB's gradient follows from it
+            const gq = r.g.n / r.g.d, gWord = /with gradient ([^.]*)\./.exec(r.statement)[1];
+            for (const [what, txt] of [['explanation', r.say], ['last rung', q.rungs[q.rungs.length - 1].say], ['miss', r.miss]])
+              ok(txt && txt.includes(gWord) && txt.toLowerCase().includes(r.want), w, `${what} does not say AB is ${r.want} to the ${gWord} line: ${txt}`);
+            const other = q.typed.find((t) => t.trap === 'used-other-gradient');
+            if (other) ok(close(gradientWith(r, f(other.val)), gq), w, `used-other-gradient = ${f(other.val)} does not use ${gq}`);
+            if (r.want === 'perpendicular' && !close(gq, m)) ok(other || q.typed.some((t) => close(gradientWith(r, f(t.val)), gq)) || close(gradientWith(r, f(q.truth)), gq), w, 'no typed trap for using the question gradient');
+          }
           for (const t of q.typed) {
             seen.add('typed:' + t.trap);
             ok(!close(gradientWith(r, f(t.val)), m), w, `typed trap ${t.trap} = ${f(t.val)} is right after all: ${r.statement}`);
@@ -579,7 +588,7 @@ const EXPECTED_TURN = ['leans-one', 'leans-minus-one', 'flat-or-up', 'divided-gr
   'rearrange-sign', 'b-over-a', 'intercept-not-gradient', 'first-number',
   'product-sign', 'added-gradients', 'said-perpendicular', 'said-parallel', 'said-neither',
   // ⑤ Find k reuses Point Lab's find round
-  'direction-guess', 'k-wrong-coordinate', 'k-is-gradient', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped'];
+  'direction-guess', 'k-wrong-coordinate', 'k-is-gradient', 'step-sign', 'gradient-flipped', 'forgot-gradient', 'typed:step-sign', 'typed:stopped-at-step', 'typed:gradient-flipped', 'typed:used-other-gradient'];
 for (const t of EXPECTED_TURN) ok(turnTrapsSeen.has(t), 'turn traps', `trap "${t}" never offered`);
 for (const t of turnTrapsSeen) ok(EXPECTED_TURN.includes(t), 'turn traps', `trap "${t}" offered but not on the list here`);
 

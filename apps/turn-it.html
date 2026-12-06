@@ -20,7 +20,7 @@
 <script src="../shared/linear.js?v=89008891"></script>
 <script src="../shared/grid.js?v=17bcd0e7"></script>
 <script src="../shared/coord.js?v=e4ba2cd2"></script>
-<script src="../shared/turn.js?v=b50d069c"></script>
+<script src="../shared/turn.js?v=6b841813"></script>
 <script>
 /*
  * Turn It — chapter C, textbook 16D: parallel and perpendicular gradients. The maths and every
@@ -413,7 +413,7 @@ MathLab.app('turn-it', {
                 setTimeout(() => submit(false, undefined, r.answer + '. ' + r.say), 0);
                 return { ok: false, lock: true, why: (t ? t.why + ' ' : '') + r.answer + '. ' + r.say, wrong: ['k'] };
               }
-              return { ok: false, why: t ? t.why : 'Not quite. Use the gradient to find the missing step first.', wrong: ['k'] };
+              return { ok: false, why: t ? t.why : r.miss, wrong: ['k'] };
             },
           });
         };
