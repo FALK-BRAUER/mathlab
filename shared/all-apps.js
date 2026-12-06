@@ -3433,7 +3433,7 @@ MathLab.app('two-equations', {
           if (i >= steps.length) return finish();
           const st = steps[i];
           help = { key: script.method + i, rungs: ladderFor(st) };
-          promptEl.innerHTML = st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
+          promptEl.innerHTML = (stg < 3 && st.why ? '<span class="step-why">' + st.why + '</span> ' : '') + st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
           const done = () => {
             if (st.kind === 'value') { write('', st.writtenHTML); goal(st.v, st.answer); }
             else if (st.kind !== 'pick') write(st.tag || '', st.writtenHTML);
@@ -3599,6 +3599,8 @@ MathLab.app('story-solver', {
 
   build() {
   const { pick, shuffle, mathHTML, note } = MathLab;
+  // Stages (MathLab.stages): 1 asks every small step, 2 merges the algebra, 3 is like the test (typed values)
+  const S = MathLab.stages('story-solver');
   const L = Linear;
   const { qNice, qHTML } = L;
 
@@ -3686,13 +3688,22 @@ MathLab.app('story-solver', {
       : 'Make the numbers in front of ' + u + ' (or ' + v + ') the same. Then add or take away the equations, so that letter disappears.');
   }
 
+  /** The way in for Stuck?, in the story's words. */
+  function storyTip(s) {
+    const st = s.story;
+    if (st && st.kind === 'more-value') {
+      return 'Pair each of the ' + st.nb + ' with one of the ' + st.na + '. ' + st.k + ' of the ' + st.na + ' have no partner. Take their value off the total first.';
+    }
+    return solveTip(s).replace(/^<br>/, '');
+  }
+
   /** The whole story, worked: kind, letters, each equation with its reason, solving, answer. */
   function explainStory(s) {
     const items = [
       '<b>Kind:</b> ' + Stories.KINDS[s.family].label + ' — ' + Stories.KINDS[s.family].blurb.toLowerCase(),
       '<b>Letters:</b> ' + s.letters.map((l) => mathHTML(l.v) + ' = ' + l.means).join(', '),
       ...s.eqs.map((e, i) => '<span class="m">' + rightHTML(s, e) + '</span><br>' + e.because),
-      '<b>Solve:</b> ' + s.letters.map((l) => mathHTML(l.v) + ' = ' + valFmt(s, l.v)(s.sol[l.v])).join(', ') + solveTip(s) + '<div class="checks">' + checksFor(s) + '</div>',
+      '<b>Solve:</b> ' + s.letters.map((l) => mathHTML(l.v) + ' = ' + valFmt(s, l.v)(s.sol[l.v])).join(', ') + (Stories.how(s) || solveTip(s)) + '<div class="checks">' + checksFor(s) + '</div>',
     ];
     if (s.derived) items.push(s.derived.map((d) => d.label + ' = ' + d.html + ' = ' + qNice(d.value(s.sol))).join(', '));
     if (s.final && s.final.value) items.push(s.final.prompt.replace(/<[^>]+>/g, '') + ' ' + qNice(s.final.value) + ' ' + s.final.unit + (s.final.because ? ' — ' + s.final.because : ''));
@@ -3870,12 +3881,44 @@ MathLab.app('story-solver', {
         }
 
         /* --- solve: values for the letters, with sense checks built into the box --- */
+        /* --- stages 1 and 2: the same small steps as Two Equations, in the story's words --- */
+        function chain(script) {
+          const sts = script.steps.map(L.present);
+          let i = 0;
+          const go = () => {
+            area.innerHTML = '';
+            if (i >= sts.length) {
+              write('', s.letters.map((l) => mathHTML(l.v) + ' = ' + valFmt(s, l.v)(s.sol[l.v])).join(', '));
+              return next();
+            }
+            const st = sts[i];
+            help = { key: 'chain' + i, rungs: st.ladder.map((say, k) => (k === 0 ? { say, pulse: '.working li' } : { say })) };
+            promptEl.innerHTML = (st.why ? '<span class="step-why">' + st.why + '</span> ' : '') + st.prompt + (st.showContext ? '<div class="eqn">' + st.context + '</div>' : '');
+            cur = MathLab.choice(area, {
+              options: shuffle(st.options.map((o) => ({ html: o.html, ok: o.ok, why: o.why, trap: o.trap }))),
+              onMiss: () => misses++,
+              cont: !st.confirm,
+              onDone: () => {
+                if (st.kind === 'value') write('', st.writtenHTML);
+                else if (st.kind !== 'pick') write(st.tag || '', st.writtenHTML);
+                i++;
+                go();
+              },
+            });
+          };
+          go();
+        }
+
+        /* --- solve: values for the letters, with sense checks built into the box --- */
         function solveStep() {
-          promptEl.innerHTML = (s.solvePrompt || 'Now solve the pair.') + ' <span class="kind-blurb">Solve on paper, by substitution or elimination. Then type your answers.</span>';
+          const script = (opts.stage || 3) < 3 ? Stories.microScript(s, opts.stage) : null;
+          if (script) return chain(script);
           const letters = s.letters.map((l) => l.v);
+          promptEl.innerHTML = s.solvePrompt || ('Now find ' + letters.map((v) => mathHTML(v)).join(' and ') + '.');
+          const part = Stories.partials(s);
           ask('solve', 'Look at your equations in the working.',
-            solveTip(s).replace(/^<br>/, ''),
-            'The solution is ' + letters.map((k) => mathHTML(k) + ' = ' + qNice(s.sol[k])).join(', ') + '.');
+            storyTip(s),
+            (part ? part + '<br>' : '') + 'So ' + letters.map((k) => mathHTML(k) + ' = ' + qNice(s.sol[k])).join(', ') + '. In the story: ' + s.sentence);
           help.rungs[0].pulse = '.working li';
           let tries = 0;
           cur = MathLab.fields(area, {
@@ -4043,16 +4086,17 @@ MathLab.app('story-solver', {
     };
   }
 
+  const lv = (name, o) => S.level(name, (stg, opts) => makeRound({ ...o, stage: opts && opts.plain ? 3 : stg }));
   return [
     { name: '📖 Worked example', make: workedRound },
-    { name: 'Mixed', make: () => makeRound({ kind: true }) },
+    lv('Mixed', { kind: true }),
     { name: 'Which kind?', make: () => makeRound({ kind: true, kindOnly: true }) },
-    { name: 'Count & value', make: () => makeRound({ family: ['count-value', 'relation'] }) },
-    { name: 'Shopping lists', make: () => makeRound({ family: 'two-baskets' }) },
-    { name: 'Which deal?', make: () => makeRound({ family: 'break-even' }) },
-    { name: 'Shapes', make: () => makeRound({ family: 'shape' }) },
-    { name: 'Ages & numbers', make: () => makeRound({ family: ['age', 'number'] }) },
-    { name: 'Mixtures & fractions', make: () => makeRound({ family: ['mixture', 'fraction'] }) },
+    lv('Count & value', { family: ['count-value', 'relation'] }),
+    lv('Shopping lists', { family: 'two-baskets' }),
+    lv('Which deal?', { family: 'break-even' }),
+    lv('Shapes', { family: 'shape' }),
+    lv('Ages & numbers', { family: ['age', 'number'] }),
+    lv('Mixtures & fractions', { family: ['mixture', 'fraction'] }),
     { name: '✍️ Write it yourself', make: () => makeRound({ typed: true }) },
     { name: 'Match the story', make: matchRound },
   ];

@@ -236,6 +236,8 @@ function checkMicro(name, script, stage, pair, kind) {
       'add-or-take combine value-first ' + (stage === 2 ? 'back-value' : 'back-line back-value') + (stage < 3 ? ' check' : '');
   }
   ok(names === want, where, 'the chain is complete and in order', names + '  <>  ' + want);
+  // stages 1 and 2 say why before every question: one plain sentence, 30 words at most
+  if (stage < 3) for (const st of steps) ok(!!st.why && wordsOf(st.why) <= 30, where + ':why', 'every step says why in 30 words or fewer', st.name + ': ' + st.why);
 
   for (const st of steps) {
     const at = where + ':' + st.name;
@@ -281,7 +283,8 @@ function checkMicro(name, script, stage, pair, kind) {
       const text = strip(chk.context).replace(/^[①②]\s*/, '');
       ok(text.endsWith('✓'), where + ':check', 'the check comes out true', text);
       const parts = text.replace(/\s*✓$/, '').split('=').map((x) => x.trim());
-      ok(parts.length === 3, where + ':check', 'shows the sum then the total', text);
+      ok(parts.length === 3 || parts.length === 2, where + ':check', 'shows the sum then the total', text);
+      if (parts.length === 2) ok(close(evalPlain(parts[0]), evalPlain(parts[1])) && close(evalPlain(parts[1]), f(chk.eq.k)), where + ':check', 'the plain sum equals the right-hand side', text);
       if (parts.length === 3) {
         const [a1, a2, a3] = parts.map(evalPlain);
         ok(close(a1, a2) && close(a2, a3) && close(a3, f(chk.eq.k)), where + ':check', 'both ways of working it out agree with the right-hand side', text);
@@ -477,6 +480,81 @@ for (const fam of Object.keys(Stories.FAMILY)) {
 // make() quietly drops a trap that happens to be true; the generators should rarely need it
 const made = Object.keys(Stories.FAMILY).length * N;
 ok(Stories.prunedCount() <= made * 0.01, 'story', 'generators rarely produce a true "trap"', Stories.prunedCount() + ' pruned in ' + made + ' stories');
+
+/* ---------------- Story Solver: the step-by-step solve, in the story's words ----------------
+   Independent of the generators' own head-size test: every number printed in any prompt, reason or
+   rung is read back from the text; every coefficient is read from the equations. */
+
+const storyApp = readFileSync(join(here, '..', 'apps', 'story-solver.html'), 'utf8');
+ok(!/Solve on paper/i.test(storyApp), 'story-micro:app', 'no "Solve on paper" in the app');
+ok(!/by substitution or elimination/i.test(storyApp.replace(/\/\*[\s\S]*?\*\//g, '')), 'story-micro:app', 'no method names in the prompts');
+
+const scriptedFams = {};
+for (const fam of Object.keys(Stories.FAMILY)) {
+  for (let i = 0; i < Math.min(N, 120); i++) {
+    const s = Stories.make(fam);
+    for (const stage of [1, 2, 3]) {
+      const sc = Stories.microScript(s, stage);
+      if (!sc) continue;
+      scriptedFams[fam] = (scriptedFams[fam] || 0) + 1;
+      const where = 'story-micro/' + fam + '/' + stage;
+      const steps = sc.steps.map(L.present);
+      const [e1, e2] = s.eqs.map((e) => e.eq);
+      // numbers in front of the letters: times-table size
+      for (const e of [e1, e2]) for (const v of s.order) ok(Math.abs(f(L.coef(e, v))) <= 12, where + ':coef', 'every number in front of a letter is 12 or less', JSON.stringify(e));
+      // every number printed anywhere in the steps: 100 or less
+      const bigs = [];
+      for (const st of steps) {
+        const texts = [st.prompt, st.why, st.because, st.context, ...(st.ladder || []), ...st.options.filter((o) => o.ok).map((o) => (o.html || '') + ' ' + (o.why || '') + ' ' + (o.because || ''))];   // wrong options may show a slip's big result
+        for (const t of texts) for (const m of strip(String(t || '').replace(/<\/span><span class="den">/g, '/')).match(/\d+(?:\.\d+)?/g) || []) if (Number(m) > 100) bigs.push(m);
+      }
+      ok(!bigs.length, where + ':head-size', 'no number above 100 in any step text', bigs.join(',') + ' | ' + s.text.replace(/<[^>]+>/g, ''));
+      // every value step answers the story's own solution
+      for (const st of steps.filter((x) => x.kind === 'value')) ok(L.eq(st.answer, s.sol[st.v]), where + ':value', 'a value step gives the story solution', st.v);
+      // every step says why, once, short; rungs short
+      if (stage < 3) {
+        for (const st of steps) {
+          ok(!!st.why && wordsOf(st.why) <= 30, where + ':why', 'each step says why, in 30 words or fewer', st.name + ': ' + st.why);
+          ok(!METHOD.test(strip(st.prompt)), where + ':prompt', 'no method word in a prompt', strip(st.prompt));
+          ok(!/solve on paper/i.test(strip(st.prompt) + strip(st.why || '')), where + ':prompt', 'no "solve on paper"', st.name);
+        }
+      }
+      // the check reads in the story: nouns, then the total
+      const chk = steps.find((x) => x.name === 'check');
+      if (chk && stage < 3 && chk.storyCheck) {
+        const txt = strip(chk.context);
+        ok(s.letters.every((l) => txt.includes(String(l.means).replace(/^the number of /, ''))) && txt.endsWith('✓'), where + ':check', 'the check names what is counted', txt);
+      }
+      // stage 3: the typed boxes' last rung shows every partial result
+      if (stage === 3 && s.story && s.story.kind === 'more-value') {
+        const { pa, k, V, pb, b } = s.story;
+        const p = Stories.partials(s);
+        ok(p.includes(pa + ' × ' + k + ' = ' + pa * k) && p.includes(V + ' − ' + pa * k + ' = ' + (V - pa * k)) && p.includes('÷ ' + (pa + pb) + ' = ' + b), where + ':partials', 'partial results are in the last rung', p);
+      }
+      if (stage === 1 && s.story && s.story.kind === 'more-value') {
+        const names = steps.map((x) => x.name);
+        const want = ['which-line', 'what-is-letter', 'put-in', 'open', 'collect'].concat(names.includes('move') ? ['move'] : [], ['value-free', 'value-solved', 'check']);
+        ok(names.join() === want.join(), where + ':chain', 'relation chain in order', names.join());
+        const op = steps.find((x) => x.name === 'open');
+        ok(strip(op.because).includes(s.story.k + ' extra ' + s.story.na), where + ':feedback', 'opening the bracket names the extra ones in the story', op.because);
+        const right = steps[0].options.find((o) => o.ok);
+        ok(strip(right.because || right.why).includes('more ' + s.story.na.split(' ')[0]) || strip(right.because || right.why).includes(s.story.na), where + ':feedback', 'the right answer says it in the story', right.because);
+      }
+    }
+  }
+}
+// the generators build head-sized numbers themselves: a story that must have a script always has one
+for (const [fam, must] of [['count-value', () => true], ['age', () => true], ['relation', (s) => s.story && s.story.kind === 'more-value']]) {
+  let missing = 0, total = 0;
+  for (let i = 0; i < Math.min(N, 200); i++) { const s = Stories.make(fam); if (!must(s)) continue; total++; if (!Stories.microScript(s, 1)) missing++; }
+  ok(missing === 0, 'story-micro:' + fam, 'every story is head-sized (built so, not filtered)', missing + ' of ' + total + ' have no step-by-step script');
+}
+{
+  let missing = 0, total = 0;
+  for (let i = 0; i < Math.min(N, 300); i++) { const s = Stories.make('number'); if (s.eqs.length !== 2) continue; total++; if (!Stories.microScript(s, 1)) missing++; }
+  ok(missing <= total * 0.15, 'story-micro:number', 'two-equation number stories are head-sized', missing + ' of ' + total);
+}
+for (const fam of ['relation', 'count-value', 'age', 'number']) ok((scriptedFams[fam] || 0) > N * 0.2, 'story-micro:' + fam, 'most rounds have the step-by-step chain', String(scriptedFams[fam] || 0));
 
 /* ---------------- Line Lab and Crossing: her answer drawn ----------------
    Every drawing is rebuilt here from the numbers and the words of the button, with plain floats and no Linear.Pic:
