@@ -1222,7 +1222,8 @@ function wReadEq(text, xv = 'x', yv = 'y') {
 const wLine = (P, slope) => (slope === 'undef' ? { kind: 'line', through: P, dx: 0, dy: 1 } : { kind: 'line', through: P, dx: 1, dy: slope });
 const wEq = ({ a, b, d }) => (a === 0 && b === 0 ? null : b === 0 ? wLine({ x: d / a, y: 0 }, 'undef') : wLine({ x: 0, y: d / b }, -a / b));
 const wBar = (start, rate) => ({ kind: 'bar', start, rate });
-const wSame = (u, v) => (u && v && u.kind === 'bar' ? v.kind === 'bar' && close(u.start, v.start) && close(u.rate, v.rate) : G.sameDraw(u, v));
+// a gradient drawn without its place: any line with that slope (Line Writer ① draws m before c is answered)
+const wSame = (u, v) => (v && v.kind === 'slope' ? !!u && u.kind === 'line' && u.dx !== 0 && close(u.dy / u.dx, v.slope) : u && v && u.kind === 'bar' ? v.kind === 'bar' && close(u.start, v.start) && close(u.rate, v.rate) : G.sameDraw(u, v));
 const wSameEq = (e1, e2) => wSame(wEq(e1), wEq(e2));
 
 /** What reading `v` of question `q` of round `r` should look like. null: nothing (a typed non-line). `extra` carries the truth of other questions. */
@@ -1249,6 +1250,13 @@ function wExpected(r, q, v, where) {
   }
   throw new Error('no expected Line Writer drawing for ' + r.level + ':' + q.id + ' ' + where);
 }
+/**
+ * Questions whose drawing is held back: asked before the question whose answer the full drawing would give away.
+ * Early form: m is a line of that slope anywhere (the leak check below says where it may not be); a start is a flat bar.
+ * `late` (the full form, for after the next question is answered) is the old expectation.
+ */
+const wEarly = (r, q) => (r.level === 'read' && q.id === 'm') || (r.level === 'story' && q.id === 'start');
+const wExpectedEarly = (r, q, v) => (r.level === 'read' ? { kind: 'slope', slope: v } : wBar(v, 0));
 /** The truth as a reading, from writerTruth. */
 function wTruthReading(r, q) {
   if (r.level === 'graph' && q.id === 'on') return r.A;                // she may read any corner the line passes through; the one offered is A
@@ -1280,7 +1288,7 @@ function checkWriterDraws(r, w) {
     ok(!!q.draw && typeof q.drawOf === 'function', where, 'the question has no draw / drawOf');
     if (!q.draw) continue;
     const truthR = wTruthReading(r, q);
-    const wantTruth = wExpected(r, q, truthR, where);
+    let wantTruth = wEarly(r, q) ? wExpectedEarly(r, q, truthR) : wExpected(r, q, truthR, where);
     // the changed line: slides keeps the gradient and moves c up by 2; turns keeps c and changes the gradient. Judged on the line itself.
     const changeOk = (d, slides) => {
       const m0 = writerTruth(r, { ...q, id: 'm' }), c0 = writerTruth(r, { ...q, id: 'c' });
@@ -1289,7 +1297,10 @@ function checkWriterDraws(r, w) {
       return slides ? close(m1, m0) && close(c1, c0 + 2) : !close(m1, m0) && close(c1, c0);
     };
     if (r.level === 'read' && q.id === 'change') ok(changeOk(q.draw, truthR === 'slides'), where, 'the right guess is not drawn as the line it describes');
-    else ok(wSame(q.draw, wantTruth), where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(wantTruth)}`);
+    else if (wEarly(r, q)) {
+      ok(wSame(q.draw, wExpectedEarly(r, q, truthR)), where, `truth drawn as ${JSON.stringify(q.draw)}, should be only the gradient / the start`);
+      { const full = wExpected(r, q, truthR, where); ok(!!q.draw.late && wSame(q.draw.late, full) && wSame(q.drawLate, full), where, 'the held-back drawing has no full form (late / drawLate) that is the truth'); }
+    } else ok(wSame(q.draw, wantTruth), where, `truth drawn as ${JSON.stringify(q.draw)}, worked out here as ${JSON.stringify(wantTruth)}`);
     for (const o of q.opts || []) {
       ok(!!o.draw, where, `option "${wPlain(o.text)}" has no drawing`);
       if (!o.draw) continue;
@@ -1298,14 +1309,20 @@ function checkWriterDraws(r, w) {
       if (r.level === 'read' && q.id === 'change') { ok(changeOk(o.draw, reading === 'slides'), where, `the guess "${wPlain(o.text)}" is not drawn as what it says`); want = o.draw; }
       else if (r.level === 'through' && q.id === 'gradL') {
         // L (or AB) with the button's gradient, hung on a point that really lies on L (or on A)
-        const on = r.kind === 'bisector' ? r.A : o.draw.through;
+        const on = o.draw.through;
+        if (r.kind === 'bisector') ok(close(on.x, r.A.x) && close(on.y, r.A.y) || close(on.x, r.B.x) && close(on.y, r.B.y), where, `option "${wPlain(o.text)}" hangs on ${JSON.stringify(on)}, which is neither A nor B`);
         if (r.kind !== 'bisector') { const l = fromText(r.text); ok(close(l.a * on.x + l.b * on.y, l.d), where, `option "${wPlain(o.text)}" hangs on ${JSON.stringify(on)}, which is not on L`); }
         want = wLine(on, reading);
+      } else if (wEarly(r, q)) {
+        want = wExpectedEarly(r, q, reading);
+        const full = wExpected(r, q, reading, where);
+        ok(!!o.draw.late && wSame(o.draw.late, full), where, `option "${wPlain(o.text)}" has no full form in late, or it is not ${JSON.stringify(full)}`);
       } else {
         want = wExpected(r, q, reading, where);
         if (q.kind === 'form' && !o.ok && wSameEq(reading, truthR)) want = { kind: 'tag', at: o.draw.at, text: 'same line, wrong form' };   // same line: words
       }
       ok(wSame(o.draw, want), where, `option "${wPlain(o.text)}" is drawn as ${JSON.stringify(o.draw)}, the button says ${JSON.stringify(want)}`);
+      if (want.kind === 'slope') want = { kind: 'line', through: o.draw.through, dx: o.draw.dx, dy: o.draw.dy };   // judged on the line as drawn: its slope is the button's
       if (o.ok) ok(wSame(o.draw, q.draw), where, 'the right option is not drawn as the truth');
       else ok(!wSame(o.draw, q.draw), where, `wrong option "${wPlain(o.text)}" (${o.trap}) is drawn exactly like the truth`);
       // the sentence under a wrong answer ("Your line goes down. The right one goes up.") says what the drawing shows: judged on the geometry the button gives
@@ -1313,6 +1330,7 @@ function checkWriterDraws(r, w) {
         const said = W.see(o.draw, q.draw), sl = (d) => (d.dx === 0 ? Infinity : d.dy / d.dx);
         const way = (v) => (v === Infinity ? 'goes straight up' : close(v, 0) ? 'is flat' : v > 0 ? 'goes up' : 'goes down');
         ok(said !== '' && said.split(/(?<=\.)\s/).every((x) => x.split(' ').length <= 14), where + ' says', `no short sentence for a wrong option (${o.trap}): "${said}"`);
+        if (wantTruth.kind === 'slope') wantTruth = { kind: 'line', through: q.draw.through, dx: q.draw.dx, dy: q.draw.dy };
         if (want.kind === 'line' && wantTruth.kind === 'line') {
           const a = sl(want), b = sl(wantTruth), m = said.match(/^Your line (goes up|goes down|is flat|goes straight up)\. The right one (goes up|goes down|is flat|goes straight up)\.$/);
           if (m) ok(m[1] === way(a) && m[2] === way(b) && m[1] !== m[2], where + ' says', `"${said}" but yours is ${way(a)} and the right one ${way(b)}`);
@@ -1354,9 +1372,40 @@ function checkWriterDraws(r, w) {
     }
   }
 }
-for (const [level, make] of Object.entries(W.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) checkWriterDraws(make(stage), `${level} stage ${stage}`);
+/**
+ * No drawing shown before question k is answered gives away the answer to k. Judged on the geometry, with k's answer from writerTruth:
+ * a question for c must not have had a line drawn across the y-axis at c; a question for the rate must not have had a bar with that rate.
+ * Drawings before k = every option of every earlier question (her wrong picks, and the right one that joins them) and the question's own.
+ * The right gradient through a GIVEN point (two:grad, graph:grad, through:want) is the line itself, by definition: not judged, listed in the report.
+ */
+const wLeakExempt = new Set(['two:grad', 'graph:grad', 'through:want']);
+const wLeakChecked = new Set();
+function checkWriterLeaks(r, w) {
+  r.qs.forEach((qk, k) => {
+    if (!(qk.id === 'c' || (r.level === 'story' && qk.id === 'rate'))) return;
+    const secret = writerTruth(r, qk), rate = r.level === 'story';
+    // a crossing at c that is only a GIVEN point sitting on the y-axis at c (A = (0, c), or the question's own line L crossing there) is not a leak
+    const givenAt = [r.A, r.B, r.P].filter(Boolean).map((p) => ({ x: p.x, y: p.y }));
+    if (r.level === 'through' && r.kind !== 'bisector') { const l = fromText(r.text); if (l.b !== 0) givenAt.push({ x: 0, y: l.d / l.b }); }
+    if (r.level === 'through' && r.kind === 'bisector' && r.A.x !== r.B.x) givenAt.push({ x: 0, y: r.A.y - r.A.x * (r.B.y - r.A.y) / (r.B.x - r.A.x) });   // the given line AB
+    const onGiven = givenAt.some((p) => p.x === 0 && close(p.y, secret));
+    const gives = (d) => !!d && !(onGiven && !rate) && (rate ? d.kind === 'bar' && close(d.rate, secret)
+      : d.kind === 'line' && d.dx !== 0 && close(d.through.y - d.through.x * (d.dy / d.dx), secret));
+    for (const qj of r.qs.slice(0, k)) {
+      wLeakChecked.add(r.level + ':' + qk.id);
+      const shown = [...(qj.opts || []).map((o) => [o.draw, 'option "' + wPlain(o.text) + '"']), [qj.draw, 'the right drawing']];
+      for (const [d, what] of shown) {
+        if (wLeakExempt.has(r.level + ':' + qj.id) && what === 'the right drawing') continue;
+        if (wLeakExempt.has(r.level + ':' + qj.id) && qj.opts && qj.opts.some((o) => o.draw === d && o.ok)) continue;
+        ok(!gives(d), `writer leak ${w} ${qj.id} -> ${qk.id}`, `[${r.kind} text=${r.text}] ${what} of ${qj.id} is drawn ${JSON.stringify(d)} before ${qk.id} = ${secret} is answered: it shows the answer`);
+      }
+    }
+  });
+}
+for (const [level, make] of Object.entries(W.ROUNDS)) for (const stage of [1, 2, 3]) for (let i = 0; i < N; i++) { const r = make(stage); checkWriterDraws(r, `${level} stage ${stage}`); checkWriterLeaks(r, `${level} stage ${stage}`); }
 for (const need of ['read:m', 'read:c', 'read:change', 'form:toGeneral', 'form:toMC', 'intercepts:xint', 'intercepts:yint', 'point:c', 'point:line', 'two:grad', 'two:c', 'two:line',
   'graph:on', 'graph:grad', 'graph:c', 'graph:line', 'through:mid', 'through:gradL', 'through:want', 'through:c', 'through:line', 'story:start', 'story:rate', 'story:line']) ok(wSeen.has(need), 'writer draws', `no drawing was checked for ${need}`);
+for (const need of ['read:c', 'two:c', 'graph:c', 'through:c', 'story:rate']) ok(wLeakChecked.has(need), 'writer leak', `no earlier drawing was checked against ${need}`);
 // the given line of a form round is the line in its text
 for (let i = 0; i < N; i++) for (const stage of [1, 2, 3]) {
   const r = W.ROUNDS.form(stage), l = fromText(r.text);

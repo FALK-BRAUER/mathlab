@@ -640,12 +640,27 @@ const Writer = (() => {
     q.drawOf = f;
     q.draw = f(q.truth);
   }
+  /** A drawing with its later form attached: what to show once the question after it has been answered. */
+  const later = (spec, late) => ({ ...spec, late });
+  /**
+   * A dot to hang a gradient on while c is still unanswered. Off the y-axis, and chosen so that the line through it with ANY of
+   * these gradients crosses the y-axis at least 1.5 away from c (a line through (0, c) would read c off the picture). On the x-axis
+   * where it can be: a gradient reads best from a dot on an axis the kid already knows.
+   */
+  function neutralDot(m, c, vals) {
+    const cn = L.num(c), ms = [L.num(m), ...vals.map((v) => L.num(qn(v)))];
+    const spots = [[2, 0], [-2, 0], [3, 0], [-3, 0], [2, 1], [-2, -1], [3, -1], [-3, 1], [1, 2], [-1, -2]];
+    const good = spots.find(([x, y]) => ms.every((g) => Math.abs(y - g * x - cn) >= 1.5));
+    const [x, y] = good || spots[0];
+    return { x, y };
+  }
   /** A point on line ax + by = d that lies well inside the grid (so a gradient can be drawn through it). */
-  function insidePoint(a, b, d) {
+  function insidePoint(a, b, d, avoid) {
     let best = null;
     for (let x = -5; x <= 5; x += 0.5) {
       const y = b ? (d - a * x) / b : 0;
-      if (Math.abs(y) <= 5 && (!best || Math.abs(x) + Math.abs(y) < Math.abs(best.x) + Math.abs(best.y))) best = { x, y };
+      // `avoid(P)`: false for a dot that would put a drawn gradient across the y-axis on c (see the 'through' case)
+      if (Math.abs(y) <= 5 && (!avoid || avoid({ x, y })) && (!best || Math.abs(x) + Math.abs(y) < Math.abs(best.x) + Math.abs(best.y))) best = { x, y };
     }
     return best || { x: 0, y: b ? d / b : 0 };
   }
@@ -658,7 +673,11 @@ const Writer = (() => {
         const m = qn(r.m), c = qn(r.c);
         // the guess: what the line does when c grows by 2, or when m changes (the same two lines the picture shows)
         r.turned = Math.abs(L.num(m)) >= 3 ? L.div(m, 3) : L.mul(m, 2);
-        drawn(q.m, (v) => Dw.mc(v, c));
+        // m is asked before c: her gradient is drawn through a dot off the y-axis, never through (0, c), so the picture cannot give c away.
+        // `late` is the same answer through (0, c); the app swaps it in once c is answered (and at the stage-3 reveal).
+        const N = neutralDot(m, c, q.m.opts.map((o) => o.val));
+        drawn(q.m, (v) => later(Dw.slope(N, v), Dw.mc(v, c)));
+        q.m.drawLate = Dw.mc(m, c);
         drawn(q.c, (v) => Dw.mc(m, v));
         drawn(q.change, (v) => (v === 'slides' ? Dw.mc(m, L.add(c, 2)) : Dw.mc(r.turned, c)));
         break;
@@ -692,7 +711,11 @@ const Writer = (() => {
         break;
       case 'through': {
         const bis = r.kind === 'bisector';
-        const on = bis ? r.A : insidePoint(r.a, r.b, r.d);   // a point of AB, or of L, to hang the gradient on
+        // a point of AB, or of L, to hang the gradient on. The wrong gradients are drawn through it, and none may cross the y-axis on c
+        // (c is asked after): the dot is chosen so that none does, by at least 1. The right one is L / AB itself, a given line.
+        const wrongG = (q.gradL ? q.gradL.opts : []).filter((o) => !o.ok).map((o) => o.val);
+        const clear = (P) => wrongG.every((g) => C.isUndef(g) || Math.abs(P.y - L.num(qn(g)) * P.x - fl(r.c)) >= 1);
+        const on = bis ? (clear(r.A) ? r.A : r.B) : insidePoint(r.a, r.b, r.d, clear);
         drawn(q.mid, Dw.point);
         drawn(q.gradL, (g) => Dw.slope(on, g));
         drawn(q.want, (g) => Dw.slope(r.P, g));
@@ -701,7 +724,9 @@ const Writer = (() => {
         break;
       }
       case 'story': {
-        drawn(q.start, (v) => Dw.bar(v, r.rate));
+        // the start is asked before the rate: a wrong start is drawn as a flat bar (no rate), so it cannot give the rate away
+        drawn(q.start, (v) => later(Dw.bar(v, 0), Dw.bar(v, r.rate)));
+        if (q.start) q.start.drawLate = Dw.bar(r.S, r.rate);
         drawn(q.rate, (v) => Dw.bar(r.S, v));
         drawn(q.line, (e) => eqBar(e, r.x, r.y));
         break;
