@@ -716,7 +716,11 @@ const Coord = (() => {
     } else if (r.level === 'find') {
       const { A, B, unknown } = r, known = unknown === 'y1' ? B : A, hidden = unknown === 'y1' ? A : B;
       const c = unknown === 'y2' ? corner(A, B) : { x: A.x, y: B.y };
-      if (q.direction) drawn(q.direction, (d) => Dr.segment(known, { x: known.x + (d === 'right' ? 2 : d === 'left' ? -2 : 0), y: known.y + (d === 'higher' ? 2 : d === 'lower' ? -2 : 0) }));
+      // the guess is drawn on the hidden point's own line: from the known point's level (or column) to the edge, the side she
+      // picked. The right side holds the hidden point; the wrong side does not.
+      if (q.direction) drawn(q.direction, (d) => unknown === 'x2'
+        ? Dr.segment({ x: known.x, y: hidden.y }, { x: d === 'right' ? 5.8 : -5.8, y: hidden.y })
+        : Dr.segment({ x: hidden.x, y: known.y }, { x: hidden.x, y: d === 'higher' ? 5.8 : -5.8 }));
       if (q.step) drawn(q.step, (v) => {
         v = g2(v);
         if (unknown === 'x2') return Dr.segment(c, { x: c.x + v, y: c.y });

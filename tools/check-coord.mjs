@@ -978,8 +978,10 @@ function expectedDraw(r, id, val) {
     case 'steep:ystep': return seg(corner, { x: corner.x, y: corner.y + v });
     case 'steep:gradient': return C.isUndef(val) ? { kind: 'line', through: A, dx: 0, dy: 1 } : { kind: 'line', through: A, dx: val.d, dy: val.n };
     case 'find:direction': {
-      const known = r.unknown === 'y1' ? B : A;
-      return seg(known, { x: known.x + (val === 'right' ? 2 : val === 'left' ? -2 : 0), y: known.y + (val === 'higher' ? 2 : val === 'lower' ? -2 : 0) });
+      // on the hidden point's line, from the known point's level (column) to the edge on the side the word names
+      const known = r.unknown === 'y1' ? B : A, hid = r.unknown === 'y1' ? A : B;
+      return r.unknown === 'x2' ? seg({ x: known.x, y: hid.y }, { x: val === 'right' ? 5.8 : -5.8, y: hid.y })
+        : seg({ x: hid.x, y: known.y }, { x: hid.x, y: val === 'higher' ? 5.8 : -5.8 });
     }
     case 'find:step': {
       if (r.unknown === 'x2') return seg({ x: A.x, y: B.y }, { x: A.x + v, y: B.y });
@@ -1058,6 +1060,13 @@ function checkDraws(r, w) {
           ok(nums.length >= 1 && nums.length <= 2 && d.kind === 'line' && d.dx !== 0 && close(d.dy / d.dx, read) && d.through.x === r.A.x && d.through.y === r.A.y, where,
             `the button says ${words} (${read}) but the line drawn through A has gradient ${d.dy}/${d.dx}`);
         }
+      }
+      if (r.level === 'find' && q.id === 'direction') {
+        // geometry, not formulas: the side drawn for the right word holds the hidden point; a wrong word's side does not
+        const hid = r.unknown === 'y1' ? r.A : r.B, d = o.draw, [P, Q] = [d.from || d.a, d.to || d.b];
+        const on = P && Q && Math.abs((Q.x - P.x) * (hid.y - P.y) - (Q.y - P.y) * (hid.x - P.x)) < 1e-9
+          && Math.min(P.x, Q.x) - 1e-9 <= hid.x && hid.x <= Math.max(P.x, Q.x) + 1e-9 && Math.min(P.y, Q.y) - 1e-9 <= hid.y && hid.y <= Math.max(P.y, Q.y) + 1e-9;
+        ok(!!P && on === !!o.ok, where, `"${strip(o.text)}" drawn ${JSON.stringify(d)}: ${o.ok ? 'misses' : 'holds'} the hidden point (${hid.x}, ${hid.y})`);
       }
       if (o.ok) ok(G.sameDraw(o.draw, q.draw), where, `the right option is not drawn as the truth`);
       else ok(!G.sameDraw(o.draw, q.draw), where, `wrong option "${strip(o.text)}" (${o.trap}) is drawn exactly like the truth`);
