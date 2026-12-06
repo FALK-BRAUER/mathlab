@@ -300,10 +300,10 @@ const Stories = (() => {
     // chain: three unknowns, described from one of them, collapse to a single equation
     const skin = pick([
       { kinds: [['$1 notes', 1], ['$2 notes', 2], ['$5 notes', 5]], intro: 'A cashier puts', end: 'in notes into the drawer', money: true },
-      { kinds: [['$3 tickets', 3], ['$4 tickets', 4], ['$6 tickets', 6]], intro: 'A football club sold tickets worth', end: 'in total', money: true },
+      { kinds: [['$2 tickets', 2], ['$3 tickets', 3], ['$4 tickets', 4]], intro: 'A football club sold tickets worth', end: 'in total', money: true, only2: true },
     ]);
     const [[nA, vA], [nB, vB], [nC, vC]] = skin.kinds;
-    const k = pick([2, 3]);
+    const k = skin.only2 ? 2 : pick([2, 3]);          // keeps one round of counts worth 12 or less
     const per = vA * k + vB + vC;                       // what one set of counts is worth: k n + n + n
     const nMax = Math.min(14, Math.floor(100 / per) - 0);
     const d = rnd(1, Math.max(1, Math.min(6, nMax - 2)));
@@ -337,6 +337,7 @@ const Stories = (() => {
       ],
       sol: { n: Q(n) },
       whole: ['n'],
+      story: { kind: 'chain', vA, vB, vC, k, d, n, V, nA, nB, nC },
       sentence: `${cA} ${nA}, ${cB} ${nB} and ${cC} ${nC}.`,
       finalCounts: true,
     };
@@ -507,7 +508,7 @@ const Stories = (() => {
             ]) },
           { because: 'Left and right are opposite too. So left = right.', prompt: 'And left and right?', eq: e2,
             options: options({ eq: e2, disp: d2 }, [
-              { eq: Linear.tidy(E({ x: a, y: c }, -dd - b)), disp: { L: [T(a, 'x'), T(b)], R: [T(-c, 'y'), T(-dd)] }, trap: 'sign-copy', why: 'Copy each side exactly as it is written in the figure.' },
+              { eq: Linear.tidy(E({ x: a, y: c }, -dd - b)), disp: { L: [T(a, 'x'), T(b)], R: [T(-c, 'y'), T(-dd)] }, trap: 'sign-copy', why: 'A sign is different from the figure. Copy each side exactly as it is written there.' },
               { eq: Linear.tidy(E({ x: a, y: -r }, s2 - b)), disp: { L: [T(a, 'x'), T(b)], R: [T(r, 'y'), T(s2)] }, trap: 'adjacent-sides', why: 'Left pairs with right, not with the bottom.' },
             ]) },
         ],
@@ -588,7 +589,7 @@ const Stories = (() => {
             ]) },
           { because: 'All three angles of the triangle add up to 180°.', prompt: 'Which equation adds the angles?', eq: e2,
             options: options({ eq: e2, disp: { L: [B(1, [T(1, 'x'), T(1, 'y'), T(r)]), B(1, [T(1, 'x'), T(p)]), B(1, [T(1, 'y'), T(q)])], R: [T(180)] } }, [
-              { eq: E({ x: 2, y: 2 }, 360 - p - q - r), disp: { L: [B(1, [T(1, 'x'), T(1, 'y'), T(r)]), B(1, [T(1, 'x'), T(p)]), B(1, [T(1, 'y'), T(q)])], R: [T(360)] }, trap: 'angle-sum-360', why: 'A triangle\'s angles add to 180°.' },
+              { eq: E({ x: 2, y: 2 }, 360 - p - q - r), disp: { L: [B(1, [T(1, 'x'), T(1, 'y'), T(r)]), B(1, [T(1, 'x'), T(p)]), B(1, [T(1, 'y'), T(q)])], R: [T(360)] }, trap: 'angle-sum-360', why: 'That adds up to 360°. The angles of a triangle add up to 180°. Use 180.' },
             ]) },
         ],
         sol: { x: Q(x), y: Q(y) },
@@ -999,8 +1000,87 @@ const Stories = (() => {
     return [m, c, a, b, tot].every((n) => Math.abs(n) <= 12) && [b * m, b * c, k, k - b * c, m * fV].every((n) => Math.abs(n) <= 100);
   }
 
+  /** The one-letter chain ("twice as many as, 3 fewer than"): open the bracket, collect, move, divide. Numbers are head-sized by construction. */
+  function chainScript(st, stage) {
+    const L = Linear;
+    const { vA, vB, vC, k, d, n, V, nA, nC } = st;
+    const per = vA * k + vB + vC, X = vC * d, Y = V + X;
+    const R = [T(V)];
+    const D = (terms) => ({ L: terms, R });
+    const full = [T(vA * k, 'n'), T(vB, 'n'), T(vC, 'n'), T(-X)];
+    const steps = [];
+    steps.push({
+      kind: 'show', name: 'open', tag: 'open the bracket',
+      prompt: stage < 3 ? 'Open the bracket.' : 'Multiply out the brackets. What do you get?',
+      why: 'The ' + vC + ' multiplies both parts of (n ' + MINUS + ' ' + d + '). The ' + nA + ' count ' + k + 'n is multiplied by ' + vA + ' too.',
+      ladder: [
+        'Multiply the number outside each bracket by everything inside it.',
+        'Do it for the ' + nC + ' bracket: once for the n, once for the ' + d + '. Mind the sign.',
+        vA + ' × ' + k + 'n = ' + (vA * k) + 'n, and ' + vC + ' × ' + d + ' = ' + X + '. So ' + X + ' is taken away.',
+      ],
+      because: vA + ' × ' + k + 'n = ' + (vA * k) + 'n. ' + vC + '(n ' + MINUS + ' ' + d + ') = ' + vC + 'n ' + MINUS + ' ' + X + ': the ' + X + ' is ' + d + ' fewer ' + nC + ', ' + d + ' × ' + vC + '.',
+      options: [
+        { disp: D(full), ok: true },
+        { disp: D([T(vA * k, 'n'), T(vB, 'n'), T(vC, 'n'), T(X)]), ok: false, trap: 'expand-sign', why: 'The sign is wrong. There are ' + d + ' fewer ' + nC + ', so ' + vC + ' × ' + d + ' = ' + X + ' is taken away.' },
+        { disp: D([T(vA * k, 'n'), T(vB, 'n'), T(vC, 'n'), T(-d)]), ok: false, trap: 'expand-first-only', why: 'You missed the second part of the bracket. Multiply the ' + d + ' by ' + vC + ' too: ' + vC + ' × ' + d + ' = ' + X + '.' },
+        { disp: D([T(vA, 'n'), T(vB, 'n'), T(vC, 'n'), T(-X)]), ok: false, trap: 'times-dropped', why: 'There are ' + k + ' times as many ' + nA + '. Their count is ' + k + 'n, worth ' + vA + ' × ' + k + 'n = ' + (vA * k) + 'n.' },
+      ],
+      answer: L.tidy(L.E({ n: per }, Y - 0)), written: D(full),
+    });
+    steps.push({
+      kind: 'show', name: 'collect', tag: 'collect',
+      prompt: stage < 3 ? 'Collect the n terms.' : 'Collect the n-terms. Put them together.',
+      why: 'Add the matching letters together, so only one n is left.',
+      ladder: ['Find every term with n in it. Put them together.', 'Add the numbers in front of n. The plain number stays.', (vA * k) + ' + ' + vB + ' + ' + vC + ' = ' + per + ', so ' + per + 'n.'],
+      because: (vA * k) + 'n + ' + vB + 'n + ' + vC + 'n = ' + per + 'n. That is what one round of notes is worth: ' + (vA * k) + ' + ' + vB + ' + ' + vC + ' = ' + per + '.',
+      options: [
+        { disp: D([T(per, 'n'), T(-X)]), ok: true },
+        { disp: D([T(vA * k + vB, 'n'), T(-X)]), ok: false, trap: 'collect-skip', why: 'You left one n-term out. Add all three: ' + (vA * k) + 'n + ' + vB + 'n + ' + vC + 'n.' },
+        { disp: D([T(per, 'n'), T(X)]), ok: false, trap: 'collect-sign', why: 'The plain number keeps its sign. It is ' + MINUS + X + ', not +' + X + '.' },
+      ],
+      answer: L.E({ n: per }, Y - X + X), written: D([T(per, 'n'), T(-X)]),
+    });
+    steps.push({
+      kind: 'show', name: 'move', tag: 'move the number',
+      prompt: stage < 3 ? 'Get the n term on its own. Which line?' : 'Move the number to the other side.',
+      why: 'Letters go on one side, plain numbers on the other. The ' + X + ' moves across.',
+      ladder: ['The n term must stand alone on the left. Which number is in the way?', 'A number that crosses the = sign changes its sign.', V + ' + ' + X + ' = ' + Y + '.'],
+      because: 'The ' + X + ' moves across and its sign flips. ' + V + ' + ' + X + ' = ' + Y + '. That is the money with the ' + d + ' fewer ' + nC + ' put back.',
+      options: [
+        { disp: { L: [T(per, 'n')], R: [T(Y)] }, ok: true },
+        { disp: { L: [T(per, 'n')], R: [T(V - X)] }, ok: false, trap: 'move-sign', why: 'The sign did not flip. A number that crosses the = sign changes its sign. Work out ' + V + ' + ' + X + '.' },
+      ],
+      answer: L.E({ n: per }, Y), written: { L: [T(per, 'n')], R: [T(Y)] },
+    });
+    const val = L.valueStep(Q(per), 'n', Q(Y), { prompt: stage < 3 ? 'n = ?' : undefined });
+    val.name = 'value-free';
+    val.why = 'One n has a number in front of it. Divide to find n.';
+    val.ladder = [per + 'n means ' + per + ' × n. Undo the multiply.', 'Divide both sides by the number in front of n.', Y + ' ÷ ' + per + ' = ' + n + '. So n = ' + n + '.'];
+    steps.push(val);
+    if (stage === 2) {
+      steps.splice(0, steps.length);
+      steps.push({
+        kind: 'value', v: 'n', name: 'solve-free',
+        prompt: 'Solve for n. What is n?',
+        why: 'Open the brackets, collect the n terms, move the ' + X + ' across and divide.',
+        showContext: true,
+        context: L.dispHTML({ L: [B(vA, [T(k, 'n')]), T(vB, 'n'), B(vC, [T(1, 'n'), T(-d)])], R }),
+        because: 'Open: ' + per + 'n ' + MINUS + ' ' + X + ' = ' + V + '. Move: ' + per + 'n = ' + Y + '. Divide: ' + Y + ' ÷ ' + per + ' = ' + n + '.',
+        answer: Q(n),
+        options: L.choices({ value: Q(n) }, [
+          { value: L.div(Q(V - X), Q(per)), trap: 'move-sign', why: 'The sign did not flip. The ' + X + ' crosses the = sign, so it is added: ' + V + ' + ' + X + '.' },
+          { value: L.div(Q(V), Q(per)), trap: 'collect-skip', why: 'You forgot the ' + d + ' fewer ' + nC + '. Add their ' + X + ' back before you divide.' },
+          { value: L.neg(Q(n)), trap: 'value-sign', why: 'The sign is wrong. A plus divided by a plus gives a plus.' },
+        ], (a, b) => L.eq(a, b)),
+        ladder: ['Open the brackets first. Then collect the n terms.', 'Move the plain number across the = sign. Its sign flips. Then divide.', Y + ' ÷ ' + per + ' = ' + n + ' (because ' + per + 'n ' + MINUS + ' ' + X + ' = ' + V + ').'],
+      });
+    }
+    return { method: 'chain', steps, sol: { n: Q(n) } };
+  }
+
   /** The step script for a story, with the story's words in it. Null when the numbers are not head-sized. */
   function microScript(s, stage) {
+    if (s.story && s.story.kind === 'chain') return chainScript(s.story, stage);
     if (!s.eqs || s.eqs.length !== 2 || !s.order || s.order.length !== 2) return null;
     const [e1, e2] = s.eqs.map((e) => e.eq);
     const [u, v] = s.order;
@@ -1115,6 +1195,10 @@ const Stories = (() => {
     if (st && st.kind === 'more-value') {
       const { la, lb, pa, pb, k, a, b, V } = st;
       return pa + ' × ' + k + ' = ' + (pa * k) + ', ' + V + ' − ' + (pa * k) + ' = ' + (V - pa * k) + ', ' + (V - pa * k) + ' ÷ ' + (pa + pb) + ' = ' + b + '. So ' + lb + ' = ' + b + ' and ' + la + ' = ' + b + ' + ' + k + ' = ' + a + '.';
+    }
+    if (st && st.kind === 'chain') {
+      const { vA, vB, vC, k, d, n, V } = st, per = vA * k + vB + vC, X = vC * d;
+      return vC + ' × ' + d + ' = ' + X + ', ' + V + ' + ' + X + ' = ' + (V + X) + ', ' + (V + X) + ' ÷ ' + per + ' = ' + n + '.';
     }
     const script = microScript(s, 3);
     if (!script) return null;

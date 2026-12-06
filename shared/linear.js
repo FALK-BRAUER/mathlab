@@ -615,7 +615,7 @@ const Linear = (() => {
   function valueStep(a, v, k, extra = {}) {
     const right = div(k, a);
     const traps = [
-      { value: neg(right), trap: 'value-sign', why: 'Check the sign. Negative ÷ positive is negative. Negative ÷ negative is positive.' },
+      { value: neg(right), trap: 'value-sign', why: 'The sign is wrong. A minus divided by a plus gives a minus. A minus divided by a minus gives a plus.' },
       isZero(k) ? null : { value: div(a, k), trap: 'value-upside-down', why: 'That is upside down. To undo × ' + qText(a) + ', divide the other side by ' + qText(a) + '.' },
       { value: sub(k, a), trap: 'value-subtract', why: qText(a) + v + ' means ' + qText(a) + ' × ' + v + '. To undo a multiply, divide. Don\'t take away.' },
     ];
@@ -789,19 +789,19 @@ const Linear = (() => {
       traps.push({ value: tidy(E({ [w]: sub(coef(A, w), coef(B, w)) }, add(A.k, B.k))), trap: 'subtract-rhs',
         why: 'You forgot the right side. Subtract those numbers too: ' + qText(A.k) + ' − (' + qText(B.k) + ').' });
       traps.push({ value: tidy(E({ [w]: add(coef(A, w), coef(B, w)) }, C.k)), trap: 'subtract-negative',
-        why: 'Watch the sign. Taking away ' + qText(coef(B, w)) + w + ' flips its sign: ' + qText(coef(A, w)) + w + ' − (' + qText(coef(B, w)) + w + ').' });
+        why: 'The sign did not flip. Taking away ' + qText(coef(B, w)) + w + ' flips its sign: ' + qText(coef(A, w)) + w + ' − (' + qText(coef(B, w)) + w + ').' });
     } else {
       traps.push({ value: tidy(E({ [w]: add(coef(A, w), coef(B, w)) }, sub(A.k, B.k))), trap: 'add-rhs',
         why: 'You forgot the right side. Add the numbers on the right too.' });
     }
     traps.push({ value: tidy(E({ [w]: neg(coef(C, w)) }, C.k)), trap: 'collect-flip',
-      why: 'Check the sign of the ' + w + '-term: ' + qText(coef(A, w)) + w + (same ? ' − (' : ' + (') + qText(coef(B, w)) + w + ').' });
+      why: 'The sign of the ' + w + '-term is wrong. Do it slowly: ' + qText(coef(A, w)) + w + (same ? ' − (' : ' + (') + qText(coef(B, w)) + w + ').' });
     // the −4y + y = −5y slip: magnitudes added, sign of the first kept
     const aw = coef(A, w), bw = same ? neg(coef(B, w)) : coef(B, w);
     if (sign(aw) !== sign(bw) && !isZero(bw)) {
       const slip = Q(sign(aw) * (Math.abs(num(aw)) + Math.abs(num(bw))) * aw.d * bw.d, aw.d * bw.d);
       traps.push({ value: tidy(E({ [w]: slip }, C.k)), trap: 'collect-sign',
-        why: 'Use a number line. Start at ' + qText(aw) + ' and move ' + qText(bw) + '. Plus goes up, minus goes down.' });
+        why: 'That is not the sum. Use a number line. Start at ' + qText(aw) + ' and move ' + qText(bw) + '. Plus goes up, minus goes down.' });
     }
     steps.push({
       kind: 'eq',
@@ -853,7 +853,7 @@ const Linear = (() => {
     const right = { value: prod };
     const traps = [
       { value: val, trap: 'sub-coefficient', why: qText(cK) + known + ' means ' + qText(cK) + ' × ' + known + '. Multiply: ' + qText(cK) + ' × ' + qText(val) + '.' },
-      { value: neg(prod), trap: 'sub-sign', why: 'Check the sign when you work out ' + qText(cK) + ' × ' + qText(val) + '.' },
+      { value: neg(prod), trap: 'sub-sign', why: 'The sign is wrong. A plus times a minus gives a minus. Two minuses give a plus. Work out ' + qText(cK) + ' × ' + qText(val) + '.' },
     ];
     const s1 = {
       kind: 'line',
@@ -886,7 +886,7 @@ const Linear = (() => {
       '. Then divide by ' + qText(cU) + ': ' + unknown + ' = ' + qText(div(rest, cU)) + '.';
     // the extra slip here: moving the number across without changing its sign
     s2.options = choices({ value: div(rest, cU) }, [
-      { value: div(add(e.k, prod), cU), trap: 'move-sign', why: 'Watch the sign. Moving ' + qText(prod) + ' to the other side flips it.' },
+      { value: div(add(e.k, prod), cU), trap: 'move-sign', why: 'The sign did not flip. A number that crosses the = sign changes its sign. Moving ' + qText(prod) + ' makes it ' + qText(neg(prod)) + '.' },
       ...s2.options.filter((o) => !o.ok),
     ], sameQ);
     if (stage === 2) {
@@ -971,8 +971,8 @@ const Linear = (() => {
       // 2. what is that letter
       const exprT = (terms) => ({ value: terms, label: exprHTML(terms) });
       const slips = [
-        { terms: [T(neg(m), free), T(c)], trap: 'isolate-sign', why: 'Check the sign in front of ' + free + '. Read it again in ①.' },
-        { terms: [T(m, free), T(neg(c))], trap: 'isolate-sign', why: 'Check the sign of the plain number. Read it again in ①.' },
+        { terms: [T(neg(m), free), T(c)], trap: 'isolate-sign', why: 'The sign in front of ' + free + ' is wrong. Read ① again and copy the sign.' },
+        { terms: [T(m, free), T(neg(c))], trap: 'isolate-sign', why: 'The sign of the plain number is wrong. Read ① again and copy the sign.' },
         { terms: [T(m, free)], trap: 'isolate-dropped', why: 'You left out the plain number. ' + solved + ' equals the whole right side of ①.' },
         { terms: [T(c)], trap: 'isolate-dropped', why: 'You left out the ' + free + '-term. ' + solved + ' equals the whole right side of ①.' },
       ];
@@ -1017,7 +1017,7 @@ const Linear = (() => {
     const expRight = freeFirst ? [T(a, free), T(bm, free), T(bc)] : [T(bm, free), T(bc), T(a, free)];
     const expTraps = [
       { L: freeFirst ? [T(a, free), T(bm, free), T(neg(bc))] : [T(bm, free), T(neg(bc)), T(a, free)], trap: 'expand-sign',
-        why: 'Check the sign. ' + qText(b) + ' × ' + qText(c) + ' = ' + qText(bc) + '. The sign in front of the bracket goes to every term.' },
+        why: 'The sign is wrong. The number in front of the bracket multiplies every term: ' + qText(b) + ' × ' + qText(c) + ' = ' + qText(bc) + '.' },
       { L: freeFirst ? [T(a, free), T(bm, free), T(c)] : [T(bm, free), T(c), T(a, free)], trap: 'expand-first-only',
         why: 'You missed the second term. Multiply it too: ' + qText(b) + ' × ' + qText(c) + '.' },
       { L: freeFirst ? [T(a, free), T(m, free), T(bc)] : [T(m, free), T(bc), T(a, free)], trap: 'expand-skip-term',
@@ -1050,9 +1050,9 @@ const Linear = (() => {
     if (sign(a) !== sign(bm)) {
       const first = freeFirst ? a : bm;
       const slip = Q(sign(first) * (Math.abs(num(a)) + Math.abs(num(bm))) * a.d * bm.d, a.d * bm.d);
-      colTraps.push({ c: slip, trap: 'collect-sign', why: 'Use a number line. Start at ' + qText(freeFirst ? a : bm) + ', then move ' + qText(freeFirst ? bm : a) + '.' });
+      colTraps.push({ c: slip, trap: 'collect-sign', why: 'That is not the sum. Use a number line. Start at ' + qText(freeFirst ? a : bm) + ', then move ' + qText(freeFirst ? bm : a) + '.' });
     }
-    colTraps.push({ c: neg(tot), trap: 'collect-flip', why: qText(freeFirst ? a : bm) + ' and ' + qText(freeFirst ? bm : a) + ' together make ' + qText(tot) + '. Check the sign.' });
+    colTraps.push({ c: neg(tot), trap: 'collect-flip', why: qText(freeFirst ? a : bm) + ' and ' + qText(freeFirst ? bm : a) + ' together make ' + qText(tot) + '. The sign of your answer is the other way round.' });
     colTraps.push({ c: mul(a, bm), trap: 'collect-multiply', why: 'Add like terms. Don\'t multiply them. Work out ' + qText(a) + ' + (' + qText(bm) + ').' });
     const colRight = [T(tot, free), T(bc)];
     const colOpts = [{ disp: { L: colRight, R: [T(k)] }, ok: true }];
@@ -1074,7 +1074,7 @@ const Linear = (() => {
     const moveOpts = [{ disp: { L: [T(tot, free)], R: [T(rhs)] }, ok: true }];
     if (!isZero(bc)) {
       moveOpts.push({ disp: { L: [T(tot, free)], R: [T(add(k, bc))] }, ok: false, trap: 'move-sign',
-        why: 'Watch the sign. Moving ' + qText(bc) + ' to the other side flips it. Work out ' + qText(k) + ' − (' + qText(bc) + ').' });
+        why: 'The sign did not flip. Moving ' + qText(bc) + ' to the other side changes its sign. Work out ' + qText(k) + ' − (' + qText(bc) + ').' });
       steps.push({ kind: 'show', name: 'move', prompt: stage < 3 ? 'Get the ' + free + ' term on its own. Which line?' : 'Move the number to the other side.', tag: 'move the number', options: moveOpts,
         ladder: [
           'The ' + free + ' term must stand alone on the left. Which number is in the way?',
@@ -1100,10 +1100,10 @@ const Linear = (() => {
       const iOpen = steps.findIndex((x) => x.name === 'open');
       steps.splice(iOpen, steps.length - iOpen);
       const slipsX = [
-        { value: div(add(k, bc), tot), trap: 'move-sign', why: 'Check the sign when the plain number crosses the = sign. It flips.' },
-        { value: neg(fVal), trap: 'value-sign', why: 'Check the sign at the end. Negative ÷ positive is negative.' },
+        { value: div(add(k, bc), tot), trap: 'move-sign', why: 'The sign did not flip. A number that crosses the = sign changes its sign.' },
+        { value: neg(fVal), trap: 'value-sign', why: 'The sign at the end is wrong. A minus divided by a plus gives a minus. Work out the sign first, then divide.' },
         eq(b, 1) || eq(add(a, m), 0) ? null : { value: div(sub(k, c), add(a, m)), trap: 'sub-no-bracket', why: 'Keep the bracket when you open it. The number in front multiplies both terms.' },
-        { value: div(sub(k, mul(b, c)), a), trap: 'collect-skip', why: 'Collect all the ' + free + '-terms before you divide, not just the first one.' },
+        { value: div(sub(k, mul(b, c)), a), trap: 'collect-skip', why: 'You divided too early. First add up all the ' + free + '-terms. Then divide.' },
       ];
       steps.push({
         kind: 'value', v: free, name: 'solve-free',
@@ -1140,8 +1140,8 @@ const Linear = (() => {
       context: MathLab.mathHTML(solved + ' = ' + sideHTML([{ c: m, v: '(' + qText(fVal) + ')', raw: (eq(abs(m), 1) ? '' : qText(abs(m))) + '(' + qHTML(fVal) + ')' }, T(c)])),
       answer: sVal,
       options: choices({ value: sVal }, [
-        { value: add(neg(prod), c), trap: 'sub-sign', why: qText(m) + ' × ' + qText(fVal) + ' = ' + qText(prod) + '. Check the sign of that answer.' },
-        { value: add(fVal, c), trap: 'sub-coefficient', why: qText(m) + free + ' means ' + qText(m) + ' × ' + free + '. Multiply first.' },
+        { value: add(neg(prod), c), trap: 'sub-sign', why: 'The sign is wrong. ' + qText(m) + ' × ' + qText(fVal) + ' = ' + qText(prod) + '. Same signs give a plus, different signs give a minus.' },
+        { value: add(fVal, c), trap: 'sub-coefficient', why: 'You did not multiply. ' + qText(m) + free + ' means ' + qText(m) + ' × ' + free + '. Multiply the ' + qText(m) + ' by what ' + free + ' is.' },
         { value: sub(prod, c), trap: 'value-sign', why: 'Then add ' + qText(c) + ': ' + qText(prod) + ' + (' + qText(c) + ').' },
       ], sameQ),
     });
@@ -1403,6 +1403,6 @@ const Linear = (() => {
     parseLinear, parseEquation,
     lineMC, vertical, horizontal, normal, gradient, yIntercept, xIntercept, sameLine, SLOPES,
     mcLine, interceptLine, graphPair, elimPair, subPair, specialPair,
-    eliminationScript, substitutionScript, choices, present, checkHTML, checkDispHTML,
+    eliminationScript, substitutionScript, valueStep, choices, present, checkHTML, checkDispHTML,
   };
 })();

@@ -236,6 +236,8 @@ function checkMicro(name, script, stage, pair, kind) {
       'add-or-take combine value-first ' + (stage === 2 ? 'back-value' : 'back-line back-value') + (stage < 3 ? ' check' : '');
   }
   ok(names === want, where, 'the chain is complete and in order', names + '  <>  ' + want);
+  // a wrong answer says what went wrong, then what to do: never a bare "Check the sign."
+  for (const st of steps) for (const o of st.options.filter((x) => !x.ok && x.why)) ok(!/^(check|watch)\b/i.test(strip(o.why)) && wordsOf(o.why) >= 6, where + ':wrong-wording', 'a wrong answer explains what went wrong', st.name + ': ' + strip(o.why));
   // stages 1 and 2 say why before every question: one plain sentence, 30 words at most
   if (stage < 3) for (const st of steps) ok(!!st.why && wordsOf(st.why) <= 30, where + ':why', 'every step says why in 30 words or fewer', st.name + ': ' + st.why);
 
@@ -501,7 +503,7 @@ for (const fam of Object.keys(Stories.FAMILY)) {
       const steps = sc.steps.map(L.present);
       const [e1, e2] = s.eqs.map((e) => e.eq);
       // numbers in front of the letters: times-table size
-      for (const e of [e1, e2]) for (const v of s.order) ok(Math.abs(f(L.coef(e, v))) <= 12, where + ':coef', 'every number in front of a letter is 12 or less', JSON.stringify(e));
+      for (const e of s.eqs.map((x) => x.eq)) for (const v of s.order) ok(Math.abs(f(L.coef(e, v))) <= 12, where + ':coef', 'every number in front of a letter is 12 or less', JSON.stringify(e));
       // every number printed anywhere in the steps: 100 or less
       const bigs = [];
       for (const st of steps) {
@@ -531,6 +533,21 @@ for (const fam of Object.keys(Stories.FAMILY)) {
         const p = Stories.partials(s);
         ok(p.includes(pa + ' × ' + k + ' = ' + pa * k) && p.includes(V + ' − ' + pa * k + ' = ' + (V - pa * k)) && p.includes('÷ ' + (pa + pb) + ' = ' + b), where + ':partials', 'partial results are in the last rung', p);
       }
+      if (s.story && s.story.kind === 'chain') {
+        // each step's right line is true at the answer, every wrong line is false there (counted by hand, no Linear)
+        const atN = (terms) => terms.reduce((acc, t) => acc + f(t.c) * (t.v ? s.story.n : 1), 0);
+        for (const st of steps.filter((x) => x.kind === 'show')) {
+          for (const o of st.options) {
+            const holds = Math.abs(atN(o.disp.L) - atN(o.disp.R)) < 1e-9;
+            ok(holds === !!o.ok, where + ':chain-truth', 'the right line is true at n and each trap is false', st.name + ': ' + strip(o.html) + ' @n=' + s.story.n);
+          }
+        }
+        const nm = steps.map((x) => x.name).join();
+        ok(nm === (stage === 2 ? 'solve-free' : 'open,collect,move,value-free'), where + ':chain', 'one-letter chain in order', nm);
+        const { vA, vB, vC, k, d, n, V } = s.story;
+        ok(vA * k + vB + vC <= 12 && vC * d <= 100 && V + vC * d <= 100 && (V + vC * d) === (vA * k + vB + vC) * n, where + ':chain', 'chain numbers are head-sized and consistent', JSON.stringify(s.story));
+        if (stage === 3) ok(Stories.partials(s).includes(vC * d + ' ') && Stories.partials(s).includes('÷ ' + (vA * k + vB + vC) + ' = ' + n), where + ':partials', 'chain partials', Stories.partials(s));
+      }
       if (stage === 1 && s.story && s.story.kind === 'more-value') {
         const names = steps.map((x) => x.name);
         const want = ['which-line', 'what-is-letter', 'put-in', 'open', 'collect'].concat(names.includes('move') ? ['move'] : [], ['value-free', 'value-solved', 'check']);
@@ -544,7 +561,7 @@ for (const fam of Object.keys(Stories.FAMILY)) {
   }
 }
 // the generators build head-sized numbers themselves: a story that must have a script always has one
-for (const [fam, must] of [['count-value', () => true], ['age', () => true], ['relation', (s) => s.story && s.story.kind === 'more-value']]) {
+for (const [fam, must] of [['count-value', () => true], ['age', () => true], ['relation', (s) => !!s.story]]) {
   let missing = 0, total = 0;
   for (let i = 0; i < Math.min(N, 200); i++) { const s = Stories.make(fam); if (!must(s)) continue; total++; if (!Stories.microScript(s, 1)) missing++; }
   ok(missing === 0, 'story-micro:' + fam, 'every story is head-sized (built so, not filtered)', missing + ' of ' + total + ' have no step-by-step script');
