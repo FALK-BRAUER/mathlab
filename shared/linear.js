@@ -540,26 +540,37 @@ const Linear = (() => {
   /** Quicker = fewer equations to multiply; then the smaller matched number. */
   const easier = (p, q) => p.mults < q.mults || (p.mults === q.mults && p.L < q.L);
 
-  /** y = mx + c (or x = my + c) and a general line, through a whole-number point. */
-  function subPair({ range = 6, solved = pick(['y', 'y', 'x']) } = {}) {
+  /**
+   * y = mx + c (or x = my + c) and a general line, through a whole-number point.
+   * Head-sized, built backwards: pick x, the gradient m and the plain number c first, and y follows.
+   * Every factor she meets is 12 or less, every total is 100 or less, every division is exact:
+   * |x| <= 6, |m| <= 4, |c| <= 12, |y| <= 12, a and b up to 6, and the collected number a + b·m is 12 or less.
+   */
+  function subPair({ solved = pick(['y', 'y', 'x']) } = {}) {
     const free = solved === 'y' ? 'x' : 'y';
-    const p0 = { x: rndNonZero(-range, range), y: rndNonZero(-range, range) };
-    if (p0.x === p0.y) p0.y = p0.y > 0 ? -p0.y : p0.y - 1;   // x = y makes a wrong-letter swap look right
-    const m = rndNonZero(-4, 4);
-    const c = p0[solved] - m * p0[free];
-    if (c === 0) return subPair({ range, solved });
-    const eS = E({ [solved]: 1, [free]: -m }, c);       // solved = m·free + c
-    const opts = [];
-    for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
-      if (!a || !b) continue;
-      const aF = solved === 'y' ? a : b;                  // coefficient on the free letter
-      const aS = solved === 'y' ? b : a;                  // coefficient on the solved letter
-      if (aF + aS * m === 0) continue;                    // would be parallel
-      opts.push([a, b]);
+    for (let tries = 0; tries < 400; tries++) {
+      const f0 = rndNonZero(-6, 6), m = rndNonZero(-4, 4), c = rndNonZero(-12, 12);
+      const s0 = m * f0 + c;                                // the solved letter follows from the other three
+      if (!s0 || Math.abs(s0) > 12 || s0 === f0) continue;  // x = y makes a wrong-letter swap look right
+      const p0 = { [free]: f0, [solved]: s0 };
+      const opts = [];
+      for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) {
+        if (!a || !b) continue;
+        const aF = solved === 'y' ? a : b;                  // coefficient on the free letter
+        const aS = solved === 'y' ? b : a;                  // coefficient on the solved letter
+        const tot = aF + aS * m;
+        if (!tot || Math.abs(tot) > 12) continue;           // not parallel, and the last division is a times-table one
+        const k = aF * f0 + aS * s0;
+        if (Math.abs(k) > 100 || Math.abs(k - aS * c) > 100) continue;
+        opts.push([a, b]);
+      }
+      if (!opts.length) continue;
+      const [a, b] = pick(opts);
+      const eS = E({ [solved]: 1, [free]: -m }, c);         // solved = m·free + c
+      const eO = E({ x: a, y: b }, a * p0.x + b * p0.y);
+      return { eS, eO, solved, free, m: Q(m), c: Q(c), sol: { x: Q(p0.x), y: Q(p0.y) } };
     }
-    const [a, b] = pick(opts);
-    const eO = E({ x: a, y: b }, a * p0.x + b * p0.y);
-    return { eS, eO, solved, free, m: Q(m), c: Q(c), sol: { x: Q(p0.x), y: Q(p0.y) } };
+    throw new Error('subPair: nothing fits');
   }
 
   /** Two parallel lines (no solution) or one line written twice (infinitely many). */
@@ -624,7 +635,7 @@ const Linear = (() => {
    * Returns { method, sol, steps } — each step is shown, chosen (or typed), then written
    * into the working.
    */
-  function eliminationScript(e1, e2, target) {
+  function eliminationScript(e1, e2, target, stage = 3) {
     const plans = { x: planFor(num(coef(e1, 'x')), num(coef(e2, 'x'))), y: planFor(num(coef(e1, 'y')), num(coef(e2, 'y'))) };
     const best = easier(plans.x, plans.y) ? 'x' : easier(plans.y, plans.x) ? 'y' : null;
     if (best) target = best;                                   // always teach the quicker way
@@ -645,10 +656,34 @@ const Linear = (() => {
     };
 
     // 1. which letter to remove — the decision the worksheet never asks out loud
-    if (best) {
+    const pairHTML = (v) => MathLab.mathHTML(sideHTML([T(coef(e1, v), v)])) + ' and ' + MathLab.mathHTML(sideHTML([T(coef(e2, v), v)]));
+    if (stage < 3) {
+      const o = u === 'x' ? 'y' : 'x';
+      const already = !plans[u].mults;
+      const tie = !best;
+      steps.push({
+        kind: 'pick',
+        name: 'which-letter',
+        prompt: already ? 'Which letter has the same number in front, or the opposite number?' : 'Which letter is quicker to make match?',
+        options: [
+          { value: u, label: 'The ' + u + ' terms', ok: true,
+            because: already ? 'The ' + u + ' terms are ' + pairHTML(u) + '. The same size, so they can cancel.' : 'The ' + u + ' terms are ' + pairHTML(u) + '. ' + planText(u) },
+          { value: o, label: 'The ' + o + ' terms', ok: tie, trap: 'elim-letter',
+            because: 'That works too. We will take ' + u + '.',
+            why: already ? 'The ' + o + ' terms are ' + pairHTML(o) + '. They are not the same size. Look at the ' + u + ' terms.'
+              : 'That works, but it is more work. ' + planText(o) + ' Look at the ' + u + ' terms: ' + pairHTML(u) + '.' },
+        ],
+        ladder: [
+          'Look at the number in front of x in each line. Then do the same for y.',
+          already ? 'You need two numbers that are the same, or the same size with opposite signs.' : 'The easier letter needs fewer lines multiplied, and smaller numbers.',
+          'Look at the ' + u + ' terms: ' + pairHTML(u) + '.',
+        ],
+      });
+    } else if (best) {
       const o = u === 'x' ? 'y' : 'x';
       steps.push({
         kind: 'pick',
+        name: 'which-letter',
         prompt: 'Which letter is quicker to get rid of? The ' + u + '-terms are ' + termsOf(u) + '. The ' + o + '-terms are ' + termsOf(o) + '.',
         options: [
           { value: u, label: 'Get rid of ' + u, ok: true,
@@ -656,6 +691,11 @@ const Linear = (() => {
               (plans[o].mults > plans[u].mults ? 'multiply ' + (plans[o].mults === 2 ? 'both equations' : 'an equation') : 'need bigger numbers (' + plans[o].L + o + ')') + '.' },
           { value: o, label: 'Get rid of ' + o, ok: false, trap: 'elim-letter',
             why: 'That works, but it is more work. ' + planText(o) + ' Quicker: get rid of ' + u + '. ' + planText(u) },
+        ],
+        ladder: [
+          'Compare the numbers in front of x in both lines. Then compare the numbers in front of y.',
+          'The quicker letter needs fewer lines multiplied, and smaller numbers.',
+          'Look at the ' + u + '-terms: ' + termsOf(u) + '.',
         ],
       });
     }
@@ -677,6 +717,12 @@ const Linear = (() => {
         prompt: 'How do you make the ' + u + '-terms the same size? They are ' + termsOf(u) + '.',
         options: [{ value: mulLabel(n1, n2), label: mulLabel(n1, n2), ok: true,
           because: planText(u) + (n1 === Math.abs(num(s2)) && n2 === Math.abs(num(s1)) ? ' Each equation gets the other one\'s number.' : '') }, ...traps.slice(0, 3)],
+        name: 'multipliers',
+        ladder: [
+          'You want both ' + u + '-terms to reach the same size. Find a number that both numbers go into.',
+          'Use the smallest one. Then ask what each line must be multiplied by to get there.',
+          planText(u),
+        ],
       });
     }
 
@@ -701,6 +747,12 @@ const Linear = (() => {
         mustMatch: { [u]: coef(right, u) },
         options: choices({ value: right }, scaleTraps(e, f), sameEq),
         layout: (x) => layoutStd(x, order),
+        name: 'scale',
+        ladder: [
+          'Multiply every term in the line by ' + qText(f) + '. The number on the right too.',
+          'Go one term at a time. Mind the signs.',
+          qText(coef(e, u)) + u + ' × ' + qText(f) + ' = ' + qText(coef(right, u)) + u + '. Do the other two parts the same way.',
+        ],
       });
       if (idx === 1) { A = right; nameA = name; } else { B = right; nameB = name; }
     }
@@ -709,13 +761,21 @@ const Linear = (() => {
     const same = sign(coef(A, u)) === sign(coef(B, u));
     steps.push({
       kind: 'pick',
-      prompt: 'The ' + u + '-terms are ' + MathLab.mathHTML(sideHTML([T(coef(A, u), u)])) + ' and ' +
+      name: 'add-or-take',
+      prompt: stage < 3 ? 'Add or take away the lines?' : 'The ' + u + '-terms are ' + MathLab.mathHTML(sideHTML([T(coef(A, u), u)])) + ' and ' +
         MathLab.mathHTML(sideHTML([T(coef(B, u), u)])) + '. Do you add the equations or subtract them?',
+      showContext: stage < 3,
+      context: stage < 3 ? '<div>' + nameA + ' &nbsp;' + dispHTML(layoutStd(A, order)) + '</div><div>' + nameB + ' &nbsp;' + dispHTML(layoutStd(B, order)) + '</div>' : '',
+      ladder: [
+        'Look at the ' + u + ' terms in the two lines. Are the signs the same or opposite?',
+        'You want the ' + u + ' terms to cancel to 0. Which does that?',
+        same ? 'The signs are the same, so take the lines away.' : 'The signs are opposite, so add the lines.',
+      ],
       options: [
         { value: 'add', label: 'Add them', ok: !same, trap: 'add-vs-subtract',
           because: 'Opposite signs: ' + qText(coef(A, u)) + u + ' + (' + qText(coef(B, u)) + u + ') = 0. Adding makes ' + u + ' disappear.',
           why: 'Adding ' + qText(coef(A, u)) + u + ' and ' + qText(coef(B, u)) + u + ' gives ' + qText(add(coef(A, u), coef(B, u))) + u + '. Nothing disappears. The signs are the same, so subtract.' },
-        { value: 'sub', label: 'Subtract them', ok: same, trap: 'add-vs-subtract',
+        { value: 'sub', label: stage < 3 ? 'Take them away' : 'Subtract them', ok: same, trap: 'add-vs-subtract',
           because: 'Same signs: ' + qText(coef(A, u)) + u + ' − (' + qText(coef(B, u)) + u + ') = 0. Subtracting makes ' + u + ' disappear.',
           why: 'Subtracting gives ' + qText(sub(coef(A, u), coef(B, u))) + u + '. Nothing disappears. The signs are opposite, so add.' },
       ],
@@ -744,7 +804,13 @@ const Linear = (() => {
     }
     steps.push({
       kind: 'eq',
-      prompt: (same ? 'Subtract ' + nameB + ' from ' + nameA : 'Add ' + nameA + ' and ' + nameB) + '. What is left?',
+      prompt: stage < 3 ? 'What line is left?' : (same ? 'Subtract ' + nameB + ' from ' + nameA : 'Add ' + nameA + ' and ' + nameB) + '. What is left?',
+      name: 'combine',
+      ladder: [
+        'Work on each part: the ' + u + ' terms, the ' + w + ' terms, then the numbers on the right.',
+        same ? 'Taking away flips the signs of the second line. Minus a minus is plus.' : 'Add the numbers in front of ' + w + '. Then add the numbers on the right.',
+        'The ' + u + ' terms cancel. You get ' + dispHTML(layoutStd(one, order)) + '.',
+      ],
       tag: nameA + (same ? ' − ' : ' + ') + nameB,
       because: 'The ' + u + '-terms cancel. Then ' + qText(coef(A, w)) + w + (same ? ' − (' : ' + (') + qText(coef(B, w)) + w + ') = ' + qText(coef(one, w)) + w +
         '. On the right, ' + qText(A.k) + (same ? ' − (' : ' + (') + qText(B.k) + ') = ' + qText(one.k) + '. Only one letter is left.',
@@ -754,19 +820,32 @@ const Linear = (() => {
       layout: (x) => layoutStd(x, order),
     });
 
-    steps.push(valueStep(coef(one, w), w, one.k));
+    const vStep = valueStep(coef(one, w), w, one.k, { prompt: stage < 3 ? w + ' = ?' : undefined });
+    vStep.name = 'value-first';
+    vStep.ladder = [
+      qText(coef(one, w)) + w + ' means ' + qText(coef(one, w)) + ' × ' + w + '. Undo the multiply.',
+      'Divide both sides by the number in front of ' + w + '.',
+      qText(one.k) + ' ÷ ' + qText(coef(one, w)) + ' = ' + qText(div(one.k, coef(one, w))) + '.',
+    ];
+    steps.push(vStep);
     const wVal = div(one.k, coef(one, w));
 
     // back-substitute into whichever original equation is simpler
     const backEq = Math.abs(num(coef(e1, u))) <= Math.abs(num(coef(e2, u))) ? e1 : e2;
     const backTag = backEq === e1 ? '①' : '②';
-    steps.push(...backSteps(backEq, backTag, w, wVal, u));
+    const back = backSteps(backEq, backTag, w, wVal, u, stage);
+    steps.push(...back);
+    const sol = { [w]: wVal, [u]: div(sub(backEq.k, mul(coef(backEq, w), wVal)), coef(backEq, u)) };
+    if (stage < 3) {
+      const other = backEq === e1 ? e2 : e1;
+      steps.push(checkStep(other, sol, backEq === e1 ? '②' : '①'));
+    }
 
-    return { method: 'elimination', target: u, steps, sol: { [w]: wVal, [u]: div(sub(backEq.k, mul(coef(backEq, w), wVal)), coef(backEq, u)) } };
+    return { method: 'elimination', target: u, steps, sol };
   }
 
   /** Put a known value back into an equation, then solve for the other letter. */
-  function backSteps(e, tag, known, val, unknown) {
+  function backSteps(e, tag, known, val, unknown, stage = 3) {
     const cK = coef(e, known), cU = coef(e, unknown);
     const prod = mul(cK, val);
     const shown = (p) => [T(p), T(cU, unknown)];
@@ -777,7 +856,13 @@ const Linear = (() => {
     ];
     const s1 = {
       kind: 'line',
-      prompt: 'Put ' + known + ' = ' + qText(val) + ' into ' + tag + '. Which line do you get?',
+      name: 'back-line',
+      prompt: stage < 3 ? 'Now ' + unknown + '. Put ' + known + ' = ' + qText(val) + ' into ' + tag + '. Which line?' : 'Put ' + known + ' = ' + qText(val) + ' into ' + tag + '. Which line do you get?',
+      ladder: [
+        'Write ' + qText(val) + ' where ' + known + ' is in ' + tag + '. Leave the rest of the line as it is.',
+        'Multiply the number in front of ' + known + ' by ' + qText(val) + '. Mind the sign.',
+        qText(cK) + ' × ' + qText(val) + ' = ' + qText(prod) + '. The line is ' + dispHTML({ L: shown(prod), R: [T(e.k)] }) + '.',
+      ],
       tag: known + ' = ' + qText(val) + ' in ' + tag,
       because: 'Swap ' + known + ' for ' + qText(val) + '. Then ' + qText(cK) + ' × ' + qText(val) + ' = ' + qText(prod) + '. Everything else stays the same.',
       answer: E({ [unknown]: cU }, sub(e.k, prod)),
@@ -789,6 +874,13 @@ const Linear = (() => {
     const s2 = valueStep(cU, unknown, rest, {
       context: MathLab.mathHTML(sideHTML(shown(prod)) + ' = ' + qHTML(e.k)),
     });
+    s2.name = 'back-value';
+    s2.ladder = [
+      'Get ' + qText(cU) + unknown + ' on its own. The plain number must cross the = sign.',
+      'A number that crosses the = sign changes its sign. Then divide by the number in front of ' + unknown + '.',
+      qText(e.k) + ' − (' + qText(prod) + ') = ' + qText(rest) + '. Then ÷ ' + qText(cU) + ' gives ' + qText(div(rest, cU)) + '.',
+    ];
+    if (stage < 3) s2.prompt = unknown + ' = ?';
     s2.because = 'Move ' + qText(prod) + ' to the other side. Its sign flips. ' + qText(cU) + unknown + ' = ' + qText(e.k) + ' − (' + qText(prod) + ') = ' + qText(rest) +
       '. Then divide by ' + qText(cU) + ': ' + unknown + ' = ' + qText(div(rest, cU)) + '.';
     // the extra slip here: moving the number across without changing its sign
@@ -796,6 +888,23 @@ const Linear = (() => {
       { value: div(add(e.k, prod), cU), trap: 'move-sign', why: 'Watch the sign. Moving ' + qText(prod) + ' to the other side flips it.' },
       ...s2.options.filter((o) => !o.ok),
     ], sameQ);
+    if (stage === 2) {
+      // one step: she does "put it in, then solve" on paper and picks the value
+      return [{
+        kind: 'value', v: unknown, name: 'back-value',
+        prompt: 'Now ' + unknown + '. Put ' + known + ' = ' + qText(val) + ' into ' + tag + '. What is ' + unknown + '?',
+        showContext: true,
+        context: dispHTML(layoutStd(e, ['x', 'y'])),
+        because: s1.because + ' ' + s2.because,
+        answer: div(rest, cU),
+        options: s2.options,
+        ladder: [
+          'Write ' + qText(val) + ' where ' + known + ' is in ' + tag + '. Multiply first.',
+          'Then get ' + qText(cU) + unknown + ' on its own. A number that crosses the = sign changes its sign.',
+          qText(prod) + ' goes across: ' + qText(e.k) + ' − (' + qText(prod) + ') = ' + qText(rest) + '. ' + qText(rest) + ' ÷ ' + qText(cU) + ' = ' + qText(div(rest, cU)) + '.',
+        ],
+      }];
+    }
     return [s1, s2];
   }
 
@@ -804,7 +913,7 @@ const Linear = (() => {
    * The steps are exactly where the worksheet errors live: the bracket, the sign in front
    * of it, and collecting like terms with different signs.
    */
-  function substitutionScript(eS, eO, solved, free) {
+  function substitutionScript(eS, eO, solved, free, stage = 3) {
     const m = neg(coef(eS, free));                        // solved = m·free + c
     const c = eS.k;
     const a = coef(eO, free), b = coef(eO, solved);       // a·free + b·solved = k
@@ -824,19 +933,82 @@ const Linear = (() => {
       ? sub1([T(a, free), T(mul(b, m), free), T(c)])
       : sub1([T(mul(b, m), free), T(c), T(a, free)]);
     const wrongLetter = { L: [{ c: a, v: '(' + bracket + ')', raw: (eq(abs(a), 1) ? '' : qText(abs(a))) + '(' + bracketHTML + ')' }, T(b, solved)], R: [T(k)] };
+    // the numbers she works towards, known up front so every trap can be checked against them
+    const solFree = div(sub(k, mul(b, c)), add(a, mul(b, m)));
+    // forgot the bracket for real: b stands in front of the first term only, the plain number is left alone
+    const dropped = freeFirst ? sub1([T(a, free), T(b, free), T(c)]) : sub1([T(b, free), T(c), T(a, free)]);
+    const droppedHolds = eq(add(add(mul(a, solFree), mul(b, solFree)), c), k);
+    const droppedSig = (d) => d.L.map((t) => qText(t.c) + (t.v || '')).join(',');
+    const subOpts = [
+      { disp: withBracket, ok: true },
+      // with 1 in front, dropping the bracket changes nothing — so it is no mistake there
+      eq(b, 1) ? null : { disp: noBracket, ok: false, trap: 'sub-no-bracket', why: 'Keep the bracket. ' + qText(b) + ' multiplies all of (' + bracket + '), not just the first part.' },
+      eq(b, 1) || droppedHolds || droppedSig(dropped) === droppedSig(noBracket) ? null
+        : { disp: dropped, ok: false, trap: 'sub-bracket-forgotten', why: 'You left the bracket out. Put the whole ' + solved + ' = ' + bracket + ' in brackets, with ' + qText(b) + ' in front.' },
+      { disp: wrongLetter, ok: false, trap: 'sub-wrong-letter', why: 'Wrong letter. Swap out ' + solved + ', the letter ① tells you about. Leave ' + free + ' alone.' },
+    ].filter(Boolean);
+    const exprHTML = (terms) => MathLab.mathHTML(solved + ' = ' + sideHTML(terms));
+    const lineHTML = (e, how) => dispHTML(how === 'own' ? layoutFor(e, solved) : layoutStd(e, order));
+    if (stage < 3) {
+      // 1. which line already has a letter on its own
+      steps.push({
+        kind: 'pick',
+        name: 'which-line',
+        prompt: 'Which line already has a letter on its own?',
+        options: [
+          { value: 1, label: '① &nbsp;' + lineHTML(eS, 'own'), ok: true,
+            because: 'Yes. In ① ' + solved + ' stands alone on the left of the = sign.' },
+          { value: 2, label: '② &nbsp;' + lineHTML(eO, 'std'), ok: false, trap: 'which-line',
+            why: 'In ② the x and y sit together on the left. Look for the line where one letter stands alone.' },
+        ],
+        ladder: [
+          'Look at both lines. In one of them, a letter stands alone on the left of the = sign.',
+          'In the other line, x and y are added or taken away together on the left.',
+          'Line ① has ' + solved + ' on its own.',
+        ],
+      });
+      // 2. what is that letter
+      const exprT = (terms) => ({ value: terms, label: exprHTML(terms) });
+      const slips = [
+        { terms: [T(neg(m), free), T(c)], trap: 'isolate-sign', why: 'Check the sign in front of ' + free + '. Read it again in ①.' },
+        { terms: [T(m, free), T(neg(c))], trap: 'isolate-sign', why: 'Check the sign of the plain number. Read it again in ①.' },
+        { terms: [T(m, free)], trap: 'isolate-dropped', why: 'You left out the plain number. ' + solved + ' equals the whole right side of ①.' },
+        { terms: [T(c)], trap: 'isolate-dropped', why: 'You left out the ' + free + '-term. ' + solved + ' equals the whole right side of ①.' },
+      ];
+      const seen2 = new Set([sideText([T(m, free), T(c)])]);
+      const opts2 = [{ ...exprT([T(m, free), T(c)]), ok: true, because: 'Yes. ① says ' + solved + ' = ' + bracket + '.' }];
+      for (const sl of slips) {
+        const key = sideText(sl.terms);
+        if (seen2.has(key) || opts2.length >= 4) continue;
+        seen2.add(key);
+        opts2.push({ ...exprT(sl.terms), ok: false, trap: sl.trap, why: sl.why });
+      }
+      steps.push({
+        kind: 'pick',
+        name: 'what-is-letter',
+        prompt: 'In ①, what is ' + solved + '?',
+        options: opts2,
+        ladder: [
+          'Read line ①. Everything on the right of the = sign is what ' + solved + ' equals.',
+          'Copy it exactly. Each sign stays with its number.',
+          solved + ' = ' + bracket + '.',
+        ],
+      });
+    }
     steps.push({
       kind: 'show',
-      prompt: 'In ②, swap ' + solved + ' for what it equals in ①. Which line is that?',
+      name: 'put-in',
+      prompt: stage < 3 ? 'Put it into ② in place of ' + solved + '. Which line?' : 'Which line is ② once ' + solved + ' is written the way ① says?',
       tag: 'put ① into ②',
       because: '① says ' + solved + ' is the same as ' + bracket + '. Put that whole bracket where ' + solved + ' was. Now only ' + free + ' is left.',
-      options: [
-        { disp: withBracket, ok: true },
-        // with 1 in front, dropping the bracket changes nothing — so it is no mistake there
-        eq(b, 1) ? null : { disp: noBracket, ok: false, trap: 'sub-no-bracket', why: 'Keep the bracket. ' + qText(b) + ' multiplies all of (' + bracket + '), not just the first part.' },
-        { disp: wrongLetter, ok: false, trap: 'sub-wrong-letter', why: 'Wrong letter. Swap out ' + solved + ', the letter ① tells you about. Leave ' + free + ' alone.' },
-      ].filter(Boolean),
+      options: subOpts,
       answer: tidy(E({ [free]: add(a, mul(b, m)) }, sub(k, mul(b, c)))),
       written: withBracket,
+      ladder: [
+        'Look at ②. Find the ' + solved + ' in it.',
+        'Write what ' + solved + ' equals in its place. The whole thing goes in a bracket.',
+        '② becomes ' + dispHTML(withBracket) + '.',
+      ],
     });
 
     // 2. expand
@@ -856,8 +1028,14 @@ const Linear = (() => {
     const expKeep = expTraps.filter((t) => { const k = sig(t.L); if (seenExp.has(k)) return false; seenExp.add(k); return true; });
     steps.push({
       kind: 'show',
-      prompt: 'Multiply out the bracket. What do you get?',
+      name: 'open',
+      prompt: stage < 3 ? 'Open the bracket.' : 'Multiply out the bracket. What do you get?',
       tag: 'open the bracket',
+      ladder: [
+        'Multiply the number outside the bracket by each term inside it.',
+        'Do it twice: once for the ' + free + '-term, once for the plain number. Watch the signs.',
+        qText(b) + ' × ' + qText(m) + free + ' = ' + qText(bm) + free + ' and ' + qText(b) + ' × ' + qText(c) + ' = ' + qText(bc) + '.',
+      ],
       because: qText(b) + ' multiplies BOTH terms. ' + qText(b) + ' × ' + qText(m) + free + ' = ' + qText(bm) + free + ' and ' + qText(b) + ' × ' + qText(c) + ' = ' + qText(bc) + '.',
       options: [{ disp: { L: expRight, R: [T(k)] }, ok: true },
         ...expKeep.map((t) => ({ disp: { L: t.L, R: [T(k)] }, ok: false, trap: t.trap, why: t.why }))],
@@ -881,7 +1059,12 @@ const Linear = (() => {
       if (eq(t.c, tot) || colOpts.some((o) => eq(o.disp.L[0].c, t.c))) continue;
       colOpts.push({ disp: { L: [T(t.c, free), T(bc)], R: [T(k)] }, ok: false, trap: t.trap, why: t.why });
     }
-    steps.push({ kind: 'show', prompt: 'Collect the ' + free + '-terms. Put them together.', tag: 'collect', options: colOpts,
+    steps.push({ kind: 'show', name: 'collect', prompt: stage < 3 ? 'Collect the ' + free + ' terms.' : 'Collect the ' + free + '-terms. Put them together.', tag: 'collect', options: colOpts,
+      ladder: [
+        'Find the terms with ' + free + ' in them. Put them together.',
+        'Add the numbers in front of ' + free + '. Their signs count. The plain number stays as it is.',
+        qText(a) + ' + (' + qText(bm) + ') = ' + qText(tot) + ', so ' + qText(tot) + free + '.',
+      ],
       because: qText(a) + free + ' and ' + qText(bm) + free + ' are like terms (same letter). So ' + qText(a) + ' + (' + qText(bm) + ') = ' + qText(tot) + '.',
       answer: tidy(E({ [free]: tot }, sub(k, bc))), written: { L: colRight, R: [T(k)] } });
 
@@ -891,13 +1074,51 @@ const Linear = (() => {
     if (!isZero(bc)) {
       moveOpts.push({ disp: { L: [T(tot, free)], R: [T(add(k, bc))] }, ok: false, trap: 'move-sign',
         why: 'Watch the sign. Moving ' + qText(bc) + ' to the other side flips it. Work out ' + qText(k) + ' − (' + qText(bc) + ').' });
-      steps.push({ kind: 'show', prompt: 'Move the number to the other side.', tag: 'move the number', options: moveOpts,
+      steps.push({ kind: 'show', name: 'move', prompt: stage < 3 ? 'Get the ' + free + ' term on its own. Which line?' : 'Move the number to the other side.', tag: 'move the number', options: moveOpts,
+        ladder: [
+          'The ' + free + ' term must stand alone on the left. Which number is in the way?',
+          'A number that crosses the = sign changes its sign.',
+          qText(bc) + ' moves across. ' + qText(k) + ' − (' + qText(bc) + ') = ' + qText(rhs) + '.',
+        ],
         because: qText(bc) + ' moves across, so its sign flips. ' + qText(k) + ' − (' + qText(bc) + ') = ' + qText(rhs) + '.',
         answer: E({ [free]: tot }, rhs), written: { L: [T(tot, free)], R: [T(rhs)] } });
     }
 
-    steps.push(valueStep(tot, free, rhs));
+    const valStep = valueStep(tot, free, rhs, { prompt: stage < 3 ? free + ' = ?' : undefined });
+    valStep.name = 'value-free';
+    valStep.ladder = [
+      qText(tot) + free + ' means ' + qText(tot) + ' × ' + free + '. Undo the multiply.',
+      'Divide both sides by the number in front of ' + free + '.',
+      qText(rhs) + ' ÷ ' + qText(tot) + ' = ' + qText(div(rhs, tot)) + '. So ' + free + ' = ' + qText(div(rhs, tot)) + '.',
+    ];
+    steps.push(valStep);
     const fVal = div(rhs, tot);
+
+    if (stage === 2) {
+      // steps 4 to 6 in one: open, collect, move, divide. She does them on paper and picks x.
+      const iOpen = steps.findIndex((x) => x.name === 'open');
+      steps.splice(iOpen, steps.length - iOpen);
+      const slipsX = [
+        { value: div(add(k, bc), tot), trap: 'move-sign', why: 'Check the sign when the plain number crosses the = sign. It flips.' },
+        { value: neg(fVal), trap: 'value-sign', why: 'Check the sign at the end. Negative ÷ positive is negative.' },
+        eq(b, 1) || eq(add(a, m), 0) ? null : { value: div(sub(k, c), add(a, m)), trap: 'sub-no-bracket', why: 'Keep the bracket when you open it. The number in front multiplies both terms.' },
+        { value: div(sub(k, mul(b, c)), a), trap: 'collect-skip', why: 'Collect all the ' + free + '-terms before you divide, not just the first one.' },
+      ];
+      steps.push({
+        kind: 'value', v: free, name: 'solve-free',
+        prompt: 'Solve for ' + free + '. What is ' + free + '?',
+        showContext: true,
+        context: dispHTML(withBracket),
+        because: 'Open the bracket, collect the ' + free + '-terms, move the number across and divide: ' + qText(tot) + free + ' = ' + qText(rhs) + ', so ' + free + ' = ' + qText(fVal) + '.',
+        answer: fVal,
+        options: choices({ value: fVal }, slipsX, sameQ),
+        ladder: [
+          'Open the bracket first. Then collect the ' + free + '-terms.',
+          'Move the plain number across the = sign. Its sign flips. Then divide.',
+          'The line becomes ' + qText(tot) + free + ' = ' + qText(rhs) + '. ' + qText(rhs) + ' ÷ ' + qText(tot) + ' = ' + qText(fVal) + '.',
+        ],
+      });
+    }
 
     // 5. back into ①
     const sVal = add(mul(m, fVal), c);
@@ -905,7 +1126,14 @@ const Linear = (() => {
     steps.push({
       kind: 'value',
       v: solved,
-      prompt: 'Now put ' + free + ' = ' + qText(fVal) + ' back into ①. So ' + solved + ' = ?',
+      name: 'value-solved',
+      prompt: stage < 3 ? 'Now ' + solved + '. Put ' + free + ' = ' + qText(fVal) + ' into the line with ' + solved + ' on its own.'
+        : 'Now put ' + free + ' = ' + qText(fVal) + ' back into ①. So ' + solved + ' = ?',
+      ladder: [
+        'Use line ①. Write ' + qText(fVal) + ' where ' + free + ' is.',
+        'Multiply first. Then add the plain number. Mind the signs.',
+        qText(m) + ' × ' + qText(fVal) + ' = ' + qText(prod) + '. Then add ' + qText(c) + '. ' + solved + ' = ' + qText(sVal) + '.',
+      ],
       because: qText(m) + ' × ' + qText(fVal) + ' = ' + qText(prod) + '. Then add ' + qText(c) + '. That gives ' + qText(sVal) + '.',
       showContext: true,
       context: MathLab.mathHTML(solved + ' = ' + sideHTML([{ c: m, v: '(' + qText(fVal) + ')', raw: (eq(abs(m), 1) ? '' : qText(abs(m))) + '(' + qHTML(fVal) + ')' }, T(c)])),
@@ -917,7 +1145,41 @@ const Linear = (() => {
       ], sameQ),
     });
 
-    return { method: 'substitution', steps, sol: { [free]: fVal, [solved]: sVal } };
+    const sol = { [free]: fVal, [solved]: sVal };
+    if (stage < 3) steps.push(checkStep(eO, sol, '②'));
+    return { method: 'substitution', steps, sol };
+  }
+
+  /** "6(6) − 5(−1) = 36 + 5 = 41 ✓": each part worked out, then added up. Shown, then confirmed with one tap. */
+  function checkWorked(e, sol, tag) {
+    const vs = ['x', 'y'].filter((v) => !isZero(coef(e, v)));
+    const body = vs.map((v, i) => {
+      const c = coef(e, v);
+      return (i ? (c.n < 0 ? ' ' + MINUS + ' ' : ' + ') : (c.n < 0 ? MINUS : '')) + (eq(abs(c), 1) ? '' : qNice(abs(c))) + '(' + qNice(sol[v]) + ')';
+    }).join('');
+    const parts = vs.map((v) => mul(coef(e, v), sol[v]));
+    const sums = parts.map((p, i) => (i ? (p.n < 0 ? ' ' + MINUS + ' ' + qNice(abs(p)) : ' + ' + qNice(p)) : qNice(p))).join('');
+    const total = lhsAt(e, sol);
+    const holds = eq(total, e.k);
+    return { html: '<div class="' + (holds ? 'ok' : 'no') + '">' + tag + ' &nbsp;' + body + ' = ' + sums + ' = ' + qNice(total) + (holds ? ' ✓' : ' ✗') + '</div>', total, parts };
+  }
+
+  /** The last micro step: look at the numbers in one original equation, confirm they come out right. */
+  function checkStep(e, sol, tag) {
+    const w = checkWorked(e, sol, tag);
+    return {
+      kind: 'pick', confirm: true, name: 'check', eq: e, tag: tag,
+      prompt: 'Check in ' + tag + '. Do the numbers work?',
+      showContext: true,
+      context: w.html,
+      options: [{ value: 'yes', label: 'Yes, it works ✓', ok: true,
+        because: 'Both sides are ' + qNice(e.k) + '. Your x and y work in ' + tag + '.' }],
+      ladder: [
+        'Put your x and y into ' + tag + ' in place of the letters.',
+        'Multiply each number in front by its value. Then add the results.',
+        'Both sides should come to ' + qNice(e.k) + '.',
+      ],
+    };
   }
 
   /**

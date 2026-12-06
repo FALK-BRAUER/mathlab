@@ -17,7 +17,7 @@
 </main>
 
 <script src="../shared/engine.js?v=b7b1743a"></script>
-<script src="../shared/linear.js?v=89008891"></script>
+<script src="../shared/linear.js?v=ff96f85e"></script>
 <script>
 MathLab.app('two-equations', {
   emoji: '⚖️',
@@ -40,9 +40,12 @@ MathLab.app('two-equations', {
     return { kind: 'elim', e1: p.e1, e2: p.e2, sol: p.sol, show1: L.dispHTML(L.layoutStd(p.e1, ORDER)), show2: L.dispHTML(L.layoutStd(p.e2, ORDER)), p };
   }
 
-  function scriptFor(pr, method) {
-    if (method === 'sub') return L.substitutionScript(pr.p.eS, pr.p.eO, pr.p.solved, pr.p.free);
-    return L.eliminationScript(pr.e1, pr.e2, pr.p.target || pick(['x', 'y']));
+  // Stages (MathLab.stages): 1 asks every small decision, 2 merges the algebra into one "solve", 3 is like the test.
+  const S = MathLab.stages('two-equations');
+
+  function scriptFor(pr, method, stage = 3) {
+    if (method === 'sub') return L.substitutionScript(pr.p.eS, pr.p.eO, pr.p.solved, pr.p.free, stage);
+    return L.eliminationScript(pr.e1, pr.e2, pr.p.target || pick(['x', 'y']), stage);
   }
 
   /** The whole solution, every line with the reason it is allowed — the "How it works" panel. */
@@ -90,12 +93,12 @@ MathLab.app('two-equations', {
     };
   }
 
-  function makeRound(mode) {
+  function makeRound(mode, stg = 3) {
     const kind = mode === 'sub' ? 'sub' : mode === 'elim' ? 'elim' : mode === 'spicy' ? 'spicy'
       : pick(['sub', 'elim', 'elim']);
     const pr = problem(kind);
     const typed = mode === 'write';
-    const offerChoice = mode === 'mixed' && pr.kind === 'sub';
+    const offerChoice = mode === 'mixed' && pr.kind === 'sub' && stg === 3;
 
     // Stuck? is the engine's ladder (look, a common slip, the step); it no longer types the answer in
     let help = { key: 'start', rungs: [] };
@@ -138,7 +141,7 @@ MathLab.app('two-equations', {
         let script, steps, i = 0;
 
         function begin(method) {
-          script = scriptFor(pr, method);
+          script = scriptFor(pr, method, typed ? 3 : stg);
           steps = script.steps.map(L.present);
           round.explain = () => explainScript(pr, script, steps);
           i = 0;
@@ -195,11 +198,14 @@ MathLab.app('two-equations', {
             options: shuffle(st.options.map((o) => ({ html: o.html, ok: o.ok, why: o.why, trap: o.trap }))),
             onMiss() { misses++; },
             onDone: done,
+            cont: !st.confirm,
           });
         }
 
         /** Three rungs for one step: where to look, the slip people make here, then the step itself. */
         function ladderFor(st) {
+          // every step of the script brings its own three rungs: where to look, the slip, the step
+          if (st.ladder) return st.ladder.map((say, k) => (k === 0 ? { say, pulse: '.working li' } : { say }));
           const LOOK = {
             pick: 'Look at ① and ②. Find the number in front of each letter.',
             eq: 'Multiply every term in the line. The number on the right of = gets multiplied too.',
@@ -296,8 +302,8 @@ MathLab.app('two-equations', {
 
   return [
     { name: '📖 Worked example', make: workedRound },
-    { name: '① Substitution', make: () => makeRound('sub') },
-    { name: '② Elimination', make: () => makeRound('elim') },
+    S.level('① Substitution', (stg) => makeRound('sub', stg)),
+    S.level('② Elimination', (stg) => makeRound('elim', stg)),
     { name: 'Mixed', make: () => makeRound('mixed') },
     { name: '✍️ Write it yourself', make: () => makeRound('write') },
     { name: '🌶 Spicy', make: () => makeRound('spicy') },
