@@ -325,7 +325,7 @@ MathLab.app('rule-finder', {
      questions are built in Rules.guided (plain data, checked by tools/check-coord.mjs); this draws them. One grid, new
      picture for each step, sticky at the top; a wrong answer is drawn dashed next to the right one. */
 
-  const GUIDED = { point: true };
+  const GUIDED = { point: true, origin: true };
 
   /** The scene of one step: lines, dots, the walk arrows (stage 1 only) and the right-angle corner. */
   function paintScene(grid, specs, stg) {

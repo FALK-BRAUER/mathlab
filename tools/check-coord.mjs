@@ -2049,6 +2049,19 @@ function checkChoiceG(where, q) {
   for (const o of q.opts.filter((x) => !x.ok)) { gdWrong++; if (!G.sameDraw(o.draw, q.draw)) gdWrongApart++; }
 }
 for (let i = 0; i < N; i++) for (const kind of ['point', 'origin']) checkGuided(kind);
+// Dedicated sweep: the (h, k) dot and every table dot stay off L, the step-1 dot stays on it, in every generated round
+{
+  let swept = 0;
+  for (let i = 0; i < 20000; i++) {
+    const g = RF.guided('point'), l = eqnOf(g.Lt), w = 'rule-finder guided sweep';
+    swept++;
+    ok(l.a * g.H.x + l.b * g.H.y !== l.k, w, `(h, k) = ${JSON.stringify(g.H)} lies on L "${g.Lt}"`);
+    ok(Math.abs(l.a * g.H.x + l.b * g.H.y - l.k) >= 3, w, `(h, k) = ${JSON.stringify(g.H)} is less than 3 off L "${g.Lt}"`);
+    for (const t of g.T) ok(Math.abs(l.a * t.x + l.b * t.y - l.k) >= 3, w, `table dot ${JSON.stringify(t)} is less than 3 off L "${g.Lt}"`);
+    ok(l.a * g.X0.x + l.b * g.X0.y === l.k, w, `the step-1 dot ${JSON.stringify(g.X0)} is not on L "${g.Lt}"`);
+  }
+  ok(swept === 20000, 'rule-finder guided sweep', 'sweep did not run');
+}
 const EXPECTED_GUIDED = ['up-not-down', 'steps-swapped', 'both-wrong', 'swap-no-flip', 'flip-no-swap', 'h-k-swapped', 'sign-slip', 'L-side', 'carry-d', 'parallel'];
 for (const t of EXPECTED_GUIDED) ok(gdTraps.has(t), 'rule-finder guided traps', `trap "${t}" never offered`);
 for (const t of gdTraps) ok(EXPECTED_GUIDED.includes(t), 'rule-finder guided traps', `trap "${t}" offered but not on the list here`);
