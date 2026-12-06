@@ -1113,10 +1113,12 @@ MathLab.app('line-writer', {
   /** Draw every question of the round: hers (if it was wrong) dashed, the right one solid. The same drawing is shown once. */
   function drawLedger(p) {
     // several questions can end on the same line (m, then c, then the equation): her wrong lines are all drawn and numbered together, the right line once
+    // a drawing that held something back until a later question was answered carries its full form in `late`: the round is over, so it is used now
     const yours = [], right = [];
     for (const e of ledger) {
-      e.tried.forEach((d) => { if (!yours.some((x) => Pic.same(x, d))) yours.push(d); });
-      if (e.q.draw && !right.some((x) => Pic.same(x.d, e.q.draw))) right.push({ d: e.q.draw, any: !!e.tried.length });
+      e.tried.forEach((t) => { const d = t.late || t; if (!yours.some((x) => Pic.same(x, d))) yours.push(d); });
+      const rd = e.q.drawLate || e.q.draw;
+      if (rd && !right.some((x) => Pic.same(x.d, rd))) right.push({ d: rd, any: !!e.tried.length });
     }
     yours.forEach((d, i) => Pic.mark(p, d, { as: 'yours', label: yoursLabel(yours, i, d) }));
     right.forEach((x) => Pic.mark(p, x.d, { as: 'right', label: x.any ? 'right' : x.d.kind === 'tag' ? 'yours' : 'yours: right' }));
