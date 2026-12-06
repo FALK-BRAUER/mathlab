@@ -141,7 +141,7 @@ const Writer = (() => {
             ['question', 'Which number has no letter? Is there a minus before it?'],
             ['question', 'The number on its own is ' + n(c) + '. So c = ' + n(c) + '.']);
     const qs = [
-      { id: 'm', kind: 'num', rungs: mRungs, title: 'Gradient m?', truth: Q(m), opts: options([numOpt(m, { ok: true, why: 'm = ' + n(m) + ': the number in front of x.' }), ...mTraps], sameNum) },
+      { id: 'm', kind: 'num', rungs: mRungs, title: lead('In y = mx + c, m is the gradient: how steep the line is.', 'What is m?'), truth: Q(m), opts: options([numOpt(m, { ok: true, why: 'm = ' + n(m) + ': the number in front of x.' }), ...mTraps], sameNum) },
       { id: 'c', kind: 'num', rungs: cRungs, title: 'y-intercept c? (Where the line crosses the y-axis.)', truth: Q(c), opts: options([numOpt(c, { ok: true, why: 'c = ' + n(c) + '. The line crosses the y-axis at (0, ' + n(c) + ').' }), ...cTraps], sameNum) },
     ];
     // predict, then see: c slides the line, m turns it
@@ -266,6 +266,9 @@ const Writer = (() => {
     return { level: 'intercepts', stage, a, b, d, X, Y, text, qs, answer: '(' + n(X) + ', 0) and (0, ' + n(Y) + ')' };
   }
 
+  /** Why first, then the question (WRITING.md, Explain rule 1). */
+  const lead = (why, ask) => '<span style="font-weight:400">' + why + '</span> ' + ask;
+
   /* ---------- the line question, shared by ④ to ⑦ ---------- */
 
   /** Find c from a point, and the line, with her substitution mistakes as traps. */
@@ -274,9 +277,9 @@ const Writer = (() => {
     return { id: 'c', kind: 'num', rungs: ladder(
       [who.look, 'The line goes through ' + who.name + '. Its x and y make the equation true.'],
       ['question', 'Start with y = ' + term(m, 'x') + ' + c. Put in x = ' + n(P.x) + ' and y = ' + n(P.y) + '. What is left to find?'],
-      ['question', n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So ' + n(P.y) + ' = ' + L.qText(L.mul(m, P.x)) + ' + c, and c = ' + L.qText(c) + '.']), title: title || 'Put in (' + n(P.x) + ', ' + n(P.y) + '): ' + n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So c =',
+      ['question', n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So ' + n(P.y) + ' = ' + L.qText(L.mul(m, P.x)) + ' + c, and c = ' + L.qText(c) + '.']), title: title || lead('The point is on the line, so its x and y fit y = mx + c. Here y = ' + n(P.y) + ', m = ' + L.qText(m) + ' and x = ' + n(P.x) + '.', n(P.y) + ' = ' + L.qText(m) + ' × ' + br(P.x) + ' + c. So c ='),
       truth: c, opts: options([
-        numOpt(c, { ok: true, why: 'c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + ' = ' + L.qText(c) + '.' }),
+        numOpt(c, { ok: true, why: 'c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + ' = ' + L.qText(c) + '. The line crosses the y-axis at (0, ' + L.qText(c) + ').' }),
         numOpt(L.add(Q(P.y), L.mul(m, P.x)), { trap: 'c-sign', why: 'Take ' + L.qText(L.mul(m, P.x)) + ' away from both sides: c = ' + n(P.y) + ' ' + MINUS + ' ' + br(L.mul(m, P.x)) + '.' }),
         numOpt(L.sub(Q(P.x), L.mul(m, P.y)), { trap: 'swapped-xy', why: 'x goes with x: put ' + n(P.x) + ' in for x and ' + n(P.y) + ' in for y.' }),
         numOpt(P.y, { trap: 'c-is-y', why: 'c is where the line meets the y-axis, at x = 0. The point has x = ' + n(P.x) + '.' }),
@@ -285,7 +288,7 @@ const Writer = (() => {
   function lineQuestion(m, c, extra = [], title = 'The equation of the line?', rungs = assemble(m, c)) {
     const right = mcLine(m, c);
     return { id: 'line', kind: 'line', rungs, title, truth: right, opts: options([
-      lineOpt(right, { ok: true, why: mcText(m, c) + '.' }),
+      lineOpt(right, { ok: true, why: 'm = ' + L.qText(m) + ' and c = ' + L.qText(c) + '. Put them in y = mx + c: ' + mcText(m, c) + '.' }),
       ...extra,
       !L.isZero(c) && !L.eq(m, c) && lineOpt(mcLine(c, m), { trap: 'm-c-swapped', why: 'm goes in front of x, c stands on its own: ' + mcText(m, c) + '.' }),
       lineOpt(mcLine(L.mul(m, -1), c), { trap: 'gradient-sign', why: 'Keep the sign of the gradient: ' + L.qText(m) + '.' }),
@@ -327,9 +330,9 @@ const Writer = (() => {
     const dx = B.x - A.x, dy = B.y - A.y;
     return { id: 'grad', kind: 'gradient', rungs: ladder(
       [look, first],
-      ['question', 'Across: ' + n(dx) + '. Up: ' + n(dy) + '. The gradient is y-step ÷ x-step.'],
-      ['question', 'y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.']), title: 'Gradient? (y-step ÷ x-step)', truth: m, opts: options([
-      { text: gHTML(m), val: m, ok: true, why: 'y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.' },
+      ['question', 'x-step: ' + n(dx) + (dx > 0 ? ' (right)' : ' (left)') + '. y-step: ' + n(dy) + (dy > 0 ? ' (up)' : dy < 0 ? ' (down)' : '') + '. The gradient is y-step ÷ x-step.'],
+      ['question', 'y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.']), title: lead('To write the line you need m and c. First m: the gradient from A to B.', 'Gradient? (y-step ÷ x-step)'), truth: m, opts: options([
+      { text: gHTML(m), val: m, ok: true, why: 'x-step: ' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ' = ' + n(dx) + '. y-step: ' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ' = ' + n(dy) + '. So y-step ÷ x-step = ' + n(dy) + ' ÷ ' + br(dx) + ' = ' + L.qText(m) + '.' },
       { text: gHTML(L.div(Q(dx), Q(dy))), val: L.div(Q(dx), Q(dy)), trap: 'run-over-rise', why: 'Upside down. The y-step goes on top.' },
       { text: gHTML(L.mul(m, -1)), val: L.mul(m, -1), trap: 'subtraction-order', why: 'Take away in the same order on top and bottom: (' + n(B.y) + ' ' + MINUS + ' ' + br(A.y) + ') ÷ (' + n(B.x) + ' ' + MINUS + ' ' + br(A.x) + ').' },
     ], sameGradient) };
@@ -432,8 +435,8 @@ const Writer = (() => {
       if (stage < 3) qs.push({ id: 'gradL', kind: 'gradient', rungs: ladder(
         ['L', 'Get y on its own in L. The gradient is the number in front of x.'],
         ['question', 'Move the x-term across. It changes sign.' + (b === 1 ? ' y is already on its own.' : ' Then divide every term by ' + br(b) + '.')],
-        ['question', 'With y on its own, the gradient = ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.']), title: 'First: the gradient of L?', truth: g, opts: options([
-        { text: gHTML(g), val: g, ok: true, why: 'y on its own: the gradient is ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.' },
+        ['question', 'With y on its own, the gradient = ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.']), title: lead('We need L’s gradient first. Get y on its own.', 'What is the gradient of L?'), truth: g, opts: options([
+        { text: gHTML(g), val: g, ok: true, why: 'The x-term moves across: ' + MINUS + term(a, 'x') + '. Divide by ' + br(b) + '. The gradient is ' + MINUS + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '.' },
         { text: gHTML(Q(a, b)), val: Q(a, b), trap: 'rearrange-sign', why: 'Moving ' + term(a, 'x') + ' across changes its sign: the gradient is ' + L.qText(g) + '.' },
         { text: gHTML(Q(-b, a)), val: Q(-b, a), trap: 'b-over-a', why: 'Upside down: the x-number over the y-number, sign changed.' },
       ], sameGradient) });
@@ -446,7 +449,7 @@ const Writer = (() => {
       : ladder([lookL, 'Perpendicular means a right angle. Think of turning the line a quarter turn.'],
         ['question', 'Flip the fraction upside down. Then change the sign. What do you get from ' + L.qText(g) + '?'],
         ['question', 'Flip ' + L.qText(g) + ' and change the sign. The new gradient is ' + L.qText(w) + '.']),
-    title: 'So the new line has gradient…', truth: w,
+    title: lead(kind === 'parallel' ? 'Parallel lines go the same way.' : 'Perpendicular lines are at a right angle: flip the gradient and change its sign.', 'So the new line has gradient…'), truth: w,
       opts: kind === 'parallel' ? T.parallelOptions(g) : T.perpOptions(g) });
     const who = kind === 'bisector' ? { look: 'M', name: 'the midpoint M' } : { look: 'P', name: 'the point' };
     if (stage === 1) qs.push(cQuestion(w, P, undefined, who));

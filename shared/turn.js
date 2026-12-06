@@ -48,6 +48,8 @@ const Turn = (() => {
     line: '.grid-wrap .g-seg', turned: '.grid-wrap .g-good', hot: '.grid-wrap .g-pt-hot', grid: '.grid-wrap', turnBtn: '.turn-btn',
   };
   const TITLE = '@title';                                  // the question she is answering now: the app finds it
+  /** Why first, then the question (WRITING.md, Explain rule 1). */
+  const lead = (why, ask) => '<span style="font-weight:400">' + why + '</span> ' + ask;
   const rung = (say, pulse) => (pulse ? { say, pulse } : { say });
   const pic = (stage, sel) => (stage < 3 ? sel : SEL.question);
   const upDown = (v) => (v > 0 ? 'up' : 'down');
@@ -81,7 +83,7 @@ const Turn = (() => {
     const right = perp(g);
     const why = isUndef(g) ? 'A straight-up line turned a quarter lies flat. Its gradient is 0.'
       : L.isZero(g) ? 'A flat line turned a quarter stands straight up. Its gradient is undefined.'
-        : 'Flip ' + gText(g) + ' and change the sign: ' + gText(right) + '.';
+        : 'Flip ' + gText(g) + ' to get ' + gText(flip(g)) + '. Change the sign: ' + gText(right) + '.';
     return options([
       { text: gHTML(right), val: right, ok: true, why },
       ...extra,                                       // her own mistakes first: they name a shared value
@@ -284,7 +286,7 @@ const Turn = (() => {
         rung('A flat line turns straight up, and a straight-up line has an undefined gradient.'),
       ] : [
         rung(flipsFirst ? 'You flipped it. Now look at the sign of the number. A quarter turn changes the sign.' : 'Perpendicular needs two moves: flip it, then change the sign. Look at ' + text + '.', SEL.question),
-        rung(flipsFirst ? 'You have ' + L.qText(flip(g)) + '. Now change its sign. Is it positive or negative after that?' : 'Flip ' + base + ': top and bottom swap. Then change the sign. What number is that?'),
+        rung(flipsFirst ? 'You have ' + L.qText(flip(g)) + '. Now change its sign. Is it positive or negative after that?' : (kind === 'whole' ? base + ' is ' + base + '/1. Flip it: top and bottom swap. Then change the sign. What number is that?' : 'Flip ' + base + ': top and bottom swap. Then change the sign. What number is that?')),
         rung('Flip ' + base + ' to get ' + L.qText(flip(g)) + '. Change the sign: ' + L.qText(right) + '.'),
       ],
     };
@@ -349,8 +351,8 @@ const Turn = (() => {
       );
     }
     const qs = [];
-    if (stage < 3) qs.push({ id: 'gradL', kind: 'gradient', title: 'First: the gradient of L?', truth: g, opts: options([
-      { text: gHTML(g), val: g, ok: true, why: work[work.length - 1] + '.' }, ...gradTraps, ...steepExtras(g)], sameGradient) });
+    if (stage < 3) qs.push({ id: 'gradL', kind: 'gradient', title: lead('We need the gradient of L first. It is the number in front of x, once y is on its own.', 'What is it?'), truth: g, opts: options([
+      { text: gHTML(g), val: g, ok: true, why: form === 'general' ? 'Get y alone. ' + (a === 1 ? '' : a) + 'x moves across as −' + (a === 1 ? '' : a) + 'x. Divide by ' + br(b) + ': −' + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '. That is the gradient.' : work[work.length - 1] + '.' }, ...gradTraps, ...steepExtras(g)], sameGradient) });
     const slip = form === 'general' ? Q(a, b) : null;               // her Q2c: the sign lost while rearranging
     const slipOpt = slip && { text: gHTML(want === 'perpendicular' ? perp(slip) : slip), val: want === 'perpendicular' ? perp(slip) : slip, trap: 'rearrange-sign',
       why: 'Check the gradient of L first. Moving ' + (a === 1 ? '' : a) + 'x across makes it −' + (a === 1 ? '' : a) + 'x: gradient ' + L.qText(g) + '.' };
@@ -390,7 +392,7 @@ const Turn = (() => {
     const g = niceG(3);
     const m = want === 'perpendicular' ? perp(g) : g;
     const r = C.ROUNDS.find(stage, m);
-    const need = { id: 'need', kind: 'gradient', title: 'First: what must the gradient of AB be?', truth: m,
+    const need = { id: 'need', kind: 'gradient', title: lead('The ' + gText(g) + ' is the other line, not AB. AB is ' + want + ' to it' + (want === 'perpendicular' ? ': flip it and change the sign.' : ', so it goes the same way.'), 'What must the gradient of AB be?'), truth: m,
       opts: want === 'perpendicular' ? perpOptions(g) : parallelOptions(g) };
     const statement = r.statement.replace(/The gradient of AB is [^.]*\./, 'AB is ' + want + ' to a line with gradient ' + gText(g) + '.');
     const { A, B, dx, dy, unknown } = r, mT = gText(m), pos = L.sign(m) > 0;
@@ -467,24 +469,25 @@ const Turn = (() => {
     } while (!d1 || !d2 || (truth === 'parallel' && d2 * a1 === d1 * a2));
     const g1 = Q(-a1, b1), g2 = Q(-a2, b2), prod = L.mul(g1, g2);
     const t1 = general(a1, b1, d1), t2 = general(a2, b2, d2);
+    const gWhy = (a, b, g) => 'Get y alone. ' + (a === 1 ? '' : a) + 'x moves across as −' + (a === 1 ? '' : a) + 'x. Divide by ' + br(b) + '. The number in front of x is −' + a + ' ÷ ' + br(b) + ' = ' + L.qText(g) + '. That is the gradient.';
     const qs = [];
     if (stage === 1) {
-      qs.push({ id: 'g1', kind: 'gradient', title: 'Gradient of line 1?', truth: g1, opts: options([
-        { text: gHTML(g1), val: g1, ok: true, why: 'Get y alone: gradient = ' + L.qText(g1) + '.' },
+      qs.push({ id: 'g1', kind: 'gradient', title: lead('The gradient is the number in front of x once y is alone. Do line 1 first.', 'Gradient of line 1?'), truth: g1, opts: options([
+        { text: gHTML(g1), val: g1, ok: true, why: gWhy(a1, b1, g1) },
         { text: gHTML(neg(g1)), val: neg(g1), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
         { text: gHTML(flip(g1)), val: flip(g1), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
         ...steepExtras(g1),
       ], sameGradient) });
-      qs.push({ id: 'g2', kind: 'gradient', title: 'Gradient of line 2?', truth: g2, opts: options([
-        { text: gHTML(g2), val: g2, ok: true, why: 'Get y alone: gradient = ' + L.qText(g2) + '.' },
+      qs.push({ id: 'g2', kind: 'gradient', title: lead('Same again for line 2.', 'Gradient of line 2?'), truth: g2, opts: options([
+        { text: gHTML(g2), val: g2, ok: true, why: gWhy(a2, b2, g2) },
         { text: gHTML(neg(g2)), val: neg(g2), trap: 'rearrange-sign', why: 'Moving the x-term across changes its sign.' },
         { text: gHTML(flip(g2)), val: flip(g2), trap: 'b-over-a', why: 'Upside down: the number with x goes on top.' },
         ...steepExtras(g2),
       ], sameGradient) });
     }
     if (stage < 3) {
-      qs.push({ id: 'product', kind: 'num', title: 'Multiply the two gradients. ' + L.qText(g1) + ' × ' + br(g2) + ' = ?', truth: prod, opts: options([
-        { text: L.qText(prod), val: prod, ok: true, why: L.qText(g1) + ' × ' + br(g2) + ' = ' + L.qText(prod) + '.' },
+      qs.push({ id: 'product', kind: 'num', title: lead('Lines at right angles have gradients that multiply to −1.', 'Multiply the two gradients. ' + L.qText(g1) + ' × ' + br(g2) + ' = ?'), truth: prod, opts: options([
+        { text: L.qText(prod), val: prod, ok: true, why: L.qText(g1) + ' × ' + br(g2) + ' = ' + L.qText(prod) + (L.eq(prod, Q(-1)) ? '. It is −1, so the lines are perpendicular.' : '. That is not −1, so the lines are not perpendicular.') },
         { text: L.qText(neg(prod)), val: neg(prod), trap: 'product-sign', why: 'Check the sign: a negative times a positive is negative, two negatives make a positive.' },
         { text: L.qText(L.add(g1, g2)), val: L.add(g1, g2), trap: 'added-gradients', why: 'Multiply the gradients, do not add them.' },
         { text: L.qText(L.div(g1, g2)), val: L.div(g1, g2), trap: 'divided-gradients', why: 'Multiply the gradients, do not divide them.' },
@@ -498,7 +501,7 @@ const Turn = (() => {
     };
     const whyRight = truth === 'perpendicular' ? 'Yes. ' + L.qText(g1) + ' × ' + br(g2) + ' = −1: perpendicular.'
       : truth === 'parallel' ? 'Yes. Both gradients are ' + L.qText(g1) + ': parallel.' : 'Yes. ' + reason.neither;
-    qs.push({ id: 'verdict', kind: 'tag', title: 'Line 1 and line 2 are…', truth, opts: VERDICTS.map((v) => (v === truth
+    qs.push({ id: 'verdict', kind: 'tag', title: lead('Perpendicular: the gradients multiply to −1. Parallel: the gradients are equal.', 'Line 1 and line 2 are…'), truth, opts: VERDICTS.map((v) => (v === truth
       ? { text: v, val: v, ok: true, why: whyRight }
       : { text: v, val: v, trap: 'said-' + v, why: v === 'neither' ? (truth === 'perpendicular' ? 'Multiply the gradients: ' + L.qText(prod) + '. That means perpendicular.' : 'Both gradients are ' + L.qText(g1) + '. That means parallel.') : reason[v] })) });
     const gradRungs = (a, b, t, g, k) => [
