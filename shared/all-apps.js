@@ -4,7 +4,7 @@
 /*
  * Point Lab — chapter C, textbook 16A–C: distance, midpoint, gradient between two points,
  * plus finding an unknown coordinate and naming a triangle. The maths and every round live
- * in shared/coord.js?v=e535b0e7 (checked by tools/check-coord.mjs); this file only draws and asks.
+ * in shared/coord.js?v=52e633c8 (checked by tools/check-coord.mjs); this file only draws and asks.
  *
  * One picture for everything: the step triangle (x-step blue, y-step orange, words on the
  * arrows). Each level fades in three stages, because the test has no colours:
@@ -13,7 +13,7 @@
  *   3 Like the test  no grid at all
  * Five clean rights move a level up a stage (MathLab.stages counts them and draws the pips).
  * Stuck? gives three rungs for the question she is on: where to look (a part of the card
- * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=e535b0e7.
+ * lights up), a question with her numbers, then the step. The rungs come from shared/coord.js?v=52e633c8.
  */
 MathLab.app('point-lab', {
   emoji: '📍',
@@ -1653,7 +1653,7 @@ MathLab.app('rule-finder', {
 
   /** The empty window for triangle O, A(p, 0), B(0, q): 0 to 12, or 0 to 18 for a big one. */
   function triangleGrid(host, c) {
-    // her own cases stop at 16; the stage-3 check case can be as big as 30 and 48, and B must stay on the picture
+    // her own cases stop at 8 (OM needs no square above 64); the stage-3 check case can be as big as 30 and 48, and B must stay on the picture
     const big = Math.max(c.p, c.q);
     const [top, step, every] = big <= 10 ? [12, 1, 2] : big <= 16 ? [18, 2, 1] : big <= 28 ? [30, 5, 1] : [50, 10, 1];
     return Grid.create(host, { xMin: 0, xMax: top, yMin: 0, yMax: top, xStep: step, yStep: step, labelEvery: every, firstQuadrant: true });
@@ -1699,7 +1699,7 @@ MathLab.app('rule-finder', {
 
   /* ---------- her answer on the picture ----------
      A wrong answer is drawn dashed ("yours", numbered when she has given several), the right one joins it solid, with the
-     drawings built in shared/rules.js?v=8e796336 (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
+     drawings built in shared/rules.js?v=c31ca8ba (option.draw, q.drawFor). At stage 3 the picture is hidden while she thinks
      (Grid.cover) and appears when the round is over with every answer on it (Grid.reveal), the page no longer sticky. */
 
   const isStd = (grid) => grid.opts.xMin === -6 && grid.opts.xMax === 6 && grid.opts.yMin === -6 && grid.opts.yMax === 6;
@@ -1851,6 +1851,7 @@ MathLab.app('rule-finder', {
           : 'Here is the table. Write the rule, then use it.'),
         question: r.short,
         solution: rule.truth,
+        explain: r.explain,                                  // stage 3: the check case worked in small pieces
         stuck: help.stuck,
         mount(stage, submit) {
           const P = roundPicture(stage, stg, r);
