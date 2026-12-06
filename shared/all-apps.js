@@ -948,7 +948,7 @@ MathLab.app('turn-it', {
                 setTimeout(() => submit(false, undefined, r.answer + '. ' + r.say), 0);
                 return { ok: false, lock: true, why: (t ? t.why + ' ' : '') + r.answer + '. ' + r.say, wrong: ['k'] };
               }
-              return { ok: false, why: t ? t.why : 'Not quite. Use the gradient to find the missing step first.', wrong: ['k'] };
+              return { ok: false, why: t ? t.why : r.miss, wrong: ['k'] };
             },
           });
         };

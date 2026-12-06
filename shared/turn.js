@@ -423,14 +423,23 @@ const Turn = (() => {
         rung('Work it out. ' + (unknown === 'x2' ? 'x-step = ' + n(dy) + ' ÷ ' + br(m) + ' = ' + n(dx) + '.' : 'y-step = ' + mT + ' × ' + br(dx) + ' = ' + n(dy) + '.')),
       ];
     }
+    // where AB's gradient comes from: the number in the question belongs to the OTHER line
+    const whyM = want === 'perpendicular'
+      ? 'The ' + gText(g) + ' in the question is the other line. AB is perpendicular to it: flip and change the sign. AB has gradient ' + mT + '.'
+      : 'The ' + gText(g) + ' in the question is the other line. AB is parallel to it, so AB has the same gradient: ' + mT + '.';
+    const whyShort = 'AB is ' + want + ' to the ' + gText(g) + ' line, so its gradient is ' + mT + '.';
+    const otherK = unknown === 'x2' ? L.add(A.x, L.div(Q(dy), g)) : unknown === 'y2' ? L.add(A.y, L.mul(g, Q(dx))) : L.sub(Q(B.y), L.mul(g, Q(dx)));
+    if (want === 'perpendicular' && !L.eq(otherK, byId.a.truth) && !byId.a.typed.some((t) => L.eq(t.val, otherK)))
+      byId.a.typed.push({ val: otherK, trap: 'used-other-gradient', why: 'You used ' + gText(g) + '. ' + whyM + ' Use ' + mT + ' to find the step.', draw: byId.a.drawOf ? byId.a.drawOf(otherK) : undefined });
     byId.a.rungs = [
-      rung('Look at the question. Which point has k in it, and which coordinate of the other point do you know?', SEL.question),
+      rung('First: AB is ' + want + ' to a line with gradient ' + gText(g) + '. What is the gradient of AB? ' + (want === 'perpendicular' ? 'Flip it and change the sign.' : 'Parallel lines have the same gradient.'), SEL.question),
       rung(stage === 1 ? 'The ' + (unknown === 'x2' ? 'x' : 'y') + '-step is ' + n(unknown === 'x2' ? dx : dy) + '. ' + (unknown === 'y1' ? 'Go from B back to A, so take the step away from ' : 'Add the step to ') + n(known) + '. What do you get?'
-        : 'Find the step first: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(known) + '.'),
-      rung('k is ' + (unknown === 'x2' ? 'how far across B is' : 'how high ' + (unknown === 'y1' ? 'A' : 'B') + ' is') + '. ' + r.say),
+        : 'AB has gradient ' + mT + '. Find the step with it: gradient = y-step ÷ x-step. Then ' + (unknown === 'y1' ? 'take it away from' : 'add it to') + ' the ' + coord + ' you know, ' + n(known) + '.'),
+      rung(want[0].toUpperCase() + want.slice(1) + ' to ' + gText(g) + ', so AB has gradient ' + mT + '. ' + r.say),
     ];
     return { ...r, level: 'findk', want, g, statement, qs: [need, ...r.qs],   // need first, then Point Lab's letter question: k is a number of the hidden point
-      say: 'Gradient of AB = ' + gText(m) + '. ' + r.say };
+      say: whyShort + ' ' + r.say,
+      miss: 'Not quite. ' + whyM + ' Use ' + mT + ' to find the step.' };
   }
 
   /* ================= ⑥ Perpendicular? ================= */
